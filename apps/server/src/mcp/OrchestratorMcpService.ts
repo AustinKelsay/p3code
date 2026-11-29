@@ -156,6 +156,11 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import {
+  assertCanAccessThreadIfConfigured,
+  canAccessThreadIfConfigured,
+  isCallerPrivateIfConfigured,
+} from "../fencing/FencingService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
@@ -1926,6 +1931,8 @@ const make = Effect.gen(function* () {
         `Thread ${threadId} was not found.`,
       );
     }
+    yield* assertCanAccessThreadIfConfigured(scope, shell);
+    // Keeps legacy import and project validation; callers read only the thread row.
     return yield* threadManagement
       .getProjectThreadRecords(
         { projectId: shell.projectId, threadId },
@@ -2041,6 +2048,7 @@ const make = Effect.gen(function* () {
           : `Thread ${threadId} was not found.`,
       );
     }
+    yield* assertCanAccessThreadIfConfigured(scope, shell);
     const input = { projectId: shell.projectId, threadId: shell.id };
     // Acknowledging a caller's child-task result matches it against every run and transfer.
     if (
@@ -4266,7 +4274,9 @@ const make = Effect.gen(function* () {
         [...statuses].every((status) => LIVE_LISTED_THREAD_STATUSES.has(status));
       const cursor = input.cursor ?? 0;
       const limit = input.limit ?? DEFAULT_THREAD_LIST_LIMIT;
+      const callerPrivate = yield* isCallerPrivateIfConfigured(scope);
       const unfiltered =
+        callerPrivate &&
         !archived &&
         threadId === undefined &&
         input.includeSubagents !== false &&
@@ -4335,28 +4345,44 @@ const make = Effect.gen(function* () {
             ({ knownStatus }) =>
               statuses === null || knownStatus === undefined || statuses.has(knownStatus),
           );
-        // Status and snooze state are derived from the shell where the listing cannot settle them.
-        const undecided = candidates.filter(
-          (thread) =>
-            (statuses !== null && thread.knownStatus === undefined) ||
-            (input.snoozed !== undefined && maySnooze(thread)),
-        );
-        const undecidedIds = new Set(undecided.map(({ id }) => id));
-        const shells = new Map(
-          (yield* shellsOf(undecided))
+        if (callerPrivate) {
+          // Status and snooze state are derived from the shell where the listing cannot settle them.
+          const undecided = candidates.filter(
+            (thread) =>
+              (statuses !== null && thread.knownStatus === undefined) ||
+              (input.snoozed !== undefined && maySnooze(thread)),
+          );
+          const undecidedIds = new Set(undecided.map(({ id }) => id));
+          const shells = new Map(
+            (yield* shellsOf(undecided))
+              .filter((thread) => statuses === null || statuses.has(threadStatus(thread)))
+              .filter(
+                (thread) => input.snoozed === undefined || isSnoozed(thread, nowMs) === input.snoozed,
+              )
+              .map((shell) => [shell.id, shell]),
+          );
+          const matches = candidates.filter(({ id }) => !undecidedIds.has(id) || shells.has(id));
+          total = matches.length;
+          counted = matches.slice(cursor, cursor + limit);
+          for (const shell of yield* shellsOf(counted.filter(({ id }) => !shells.has(id)))) {
+            shells.set(shell.id, shell);
+          }
+          page = counted.flatMap(({ id }) => shells.get(id) ?? []);
+        } else {
+          // Status, snooze, and provider-history fencing state are derived from the shell.
+          const loadedShells = yield* shellsOf(candidates);
+          const visibleShells = yield* Effect.filter(loadedShells, (shell) =>
+            canAccessThreadIfConfigured(scope, shell),
+          );
+          const filtered = visibleShells
             .filter((thread) => statuses === null || statuses.has(threadStatus(thread)))
             .filter(
               (thread) => input.snoozed === undefined || isSnoozed(thread, nowMs) === input.snoozed,
-            )
-            .map((shell) => [shell.id, shell]),
-        );
-        const matches = candidates.filter(({ id }) => !undecidedIds.has(id) || shells.has(id));
-        total = matches.length;
-        counted = matches.slice(cursor, cursor + limit);
-        for (const shell of yield* shellsOf(counted.filter(({ id }) => !shells.has(id)))) {
-          shells.set(shell.id, shell);
+            );
+          total = filtered.length;
+          counted = filtered.slice(cursor, cursor + limit);
+          page = counted;
         }
-        page = counted.flatMap(({ id }) => shells.get(id) ?? []);
       }
       const currentThreadId = parent?.thread.id ?? null;
       const rows = page.map((shell) =>
