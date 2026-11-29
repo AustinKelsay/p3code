@@ -316,6 +316,16 @@ const withLinkLabel = (
     : { ...invocation, client: { ...invocation.client, label } };
 };
 
+const withCallerPrivate = (
+  invocation: McpInvocationContext.McpInvocationScope,
+  request: HttpServerRequest.HttpServerRequest,
+): McpInvocationContext.McpInvocationScope => {
+  if (invocation.client?.linked !== true) return invocation;
+  const header = request.headers[McpInvocationContext.CALLER_PRIVATE_HEADER];
+  if (header?.trim().toLowerCase() !== "true") return invocation;
+  return { ...invocation, client: { ...invocation.client, callerPrivate: true } };
+};
+
 // Unanswered by then, the request goes on with forge tools listed, as when the lookup fails.
 const FORGE_LOOKUP_WAIT = Duration.seconds(1);
 
@@ -413,7 +423,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       });
     }
     const asked = withModeLimit(
-      withLinkLabel(withSenderThread(invocation, request), request),
+      withCallerPrivate(withLinkLabel(withSenderThread(invocation, request), request), request),
       request,
     );
     if (asked === undefined) return invalidModeLimit;

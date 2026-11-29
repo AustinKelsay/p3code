@@ -55,6 +55,8 @@ export interface McpClientCaller {
   readonly narrowedTo?: ClientModes | undefined;
   /** A linked environment's thread this request is made for (`T3-Sender-Thread`). */
   readonly senderThread?: OrchestrationV2LinkedSender | undefined;
+  /** Whether the linked caller runs on a private provider (`T3-Caller-Private`). */
+  readonly callerPrivate?: boolean | undefined;
   /** An outside client's thread links go through this hosted app, as Copy thread's do. */
   readonly hostedAppUrl?: string | undefined;
 }
@@ -86,6 +88,9 @@ export const SENDER_THREAD_HEADER = "t3-sender-thread";
  * Read only from a linked client.
  */
 export const LINK_LABEL_HEADER = "t3-link-label";
+
+/** `T3-Caller-Private: true` carries a linked caller's private-provider status for thread fencing. */
+export const CALLER_PRIVATE_HEADER = "t3-caller-private";
 
 export interface ClientModes {
   readonly runtimeMode: RuntimeMode;
