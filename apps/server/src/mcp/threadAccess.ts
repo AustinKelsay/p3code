@@ -35,6 +35,10 @@ import * as PeerLinks from "../peer/PeerLinks.ts";
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import { fencingLinkOrigin } from "./linkOrigin.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import {
+  assertCanAccessThreadIfConfigured,
+  canAccessThreadIfConfigured,
+} from "../fencing/FencingService.ts";
 
 const delegatedTaskPrefix = "thread:delegated-task:";
 
@@ -121,7 +125,11 @@ export const threadNotFound = Effect.fn("OrchestratorMcpService.threadNotFound")
   let suggested: ThreadId | null = null;
   for (const candidate of candidateThreadIds(threadId, scope.environmentId)) {
     const shell = yield* threads.getThreadShell(candidate).pipe(Effect.orElseSucceed(() => null));
-    if (shell !== null && shell.deletedAt === null) {
+    if (
+      shell !== null &&
+      shell.deletedAt === null &&
+      (yield* canAccessThreadIfConfigured(scope, shell))
+    ) {
       suggested = candidate;
       break;
     }
@@ -371,6 +379,7 @@ export const readThread = Effect.fn("mcp.readThread")(function* <
       "The thread was not found.",
     );
   }
+  yield* assertCanAccessThreadIfConfigured(context.scope, shell);
   const projection = yield* context.threads
     .getProjectThreadRecords({ projectId: shell.projectId, threadId: targetId }, fields, {
       turnItemTypes: ["user_input_request"],

@@ -131,6 +131,11 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import {
+  assertCanAccessThreadIfConfigured,
+  canAccessThreadIfConfigured,
+  isCallerPrivateIfConfigured,
+} from "../fencing/FencingService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
@@ -1729,6 +1734,7 @@ const make = Effect.gen(function* () {
         `Thread ${threadId} was not found.`,
       );
     }
+    yield* assertCanAccessThreadIfConfigured(scope, shell);
     // Keeps legacy import and project validation; callers read only the thread row.
     return yield* threadManagement
       .getProjectThreadRecords({ projectId: shell.projectId, threadId }, [])
@@ -1838,6 +1844,7 @@ const make = Effect.gen(function* () {
         `Thread ${threadId} is no longer available.`,
       );
     }
+    yield* assertCanAccessThreadIfConfigured(scope, shell);
     const input = { projectId: shell.projectId, threadId: shell.id };
     // Acknowledging a caller's child-task result matches it against every run and transfer.
     if (
@@ -4032,7 +4039,9 @@ const make = Effect.gen(function* () {
             );
       const cursor = input.cursor ?? 0;
       const limit = input.limit ?? DEFAULT_THREAD_LIST_LIMIT;
+      const callerPrivate = yield* isCallerPrivateIfConfigured(scope);
       const unfiltered =
+        callerPrivate &&
         !archived &&
         threadId === undefined &&
         input.includeSubagents !== false &&
@@ -4101,13 +4110,19 @@ const make = Effect.gen(function* () {
               input.snoozed !== true ||
               (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs),
           );
-        if (statuses === null && input.snoozed === undefined) {
+        if (callerPrivate && statuses === null && input.snoozed === undefined) {
           total = candidates.length;
           counted = candidates.slice(cursor, cursor + limit);
           page = yield* shellsOf(counted);
         } else {
-          // Status and snooze state are derived from the shell.
-          const filtered = (yield* shellsOf(candidates))
+          // Status, snooze, and provider-history fencing state are derived from the shell.
+          const loadedShells = yield* shellsOf(candidates);
+          const visibleShells = callerPrivate
+            ? loadedShells
+            : yield* Effect.filter(loadedShells, (shell) =>
+                canAccessThreadIfConfigured(scope, shell),
+              );
+          const filtered = visibleShells
             .filter((thread) => statuses === null || statuses.has(threadStatus(thread)))
             .filter(
               (thread) => input.snoozed === undefined || isSnoozed(thread, nowMs) === input.snoozed,
