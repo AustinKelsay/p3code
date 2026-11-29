@@ -702,7 +702,10 @@ it.layer(NodeServices.layer)("t3 update with a background service", (it) => {
       );
     }).pipe(
       Effect.provideService(HostProcess.Platform, "linux"),
-      Effect.provideService(HostProcess.Environment, { PATH: "" }),
+      Effect.provideService(HostProcess.Environment, {
+        PATH: "",
+        P3CODE_ALLOW_UPSTREAM_UPDATES: "1",
+      }),
     ),
   );
 });
@@ -780,7 +783,10 @@ it.layer(NodeServices.layer)("t3 update with a service whose home it cannot read
       );
     }).pipe(
       Effect.provideService(HostProcess.Platform, "linux"),
-      Effect.provideService(HostProcess.Environment, { PATH: "" }),
+      Effect.provideService(HostProcess.Environment, {
+        PATH: "",
+        P3CODE_ALLOW_UPSTREAM_UPDATES: "1",
+      }),
     ),
   );
 });
@@ -911,7 +917,10 @@ it.layer(NodeServices.layer)("t3 update checks the database before switching", (
       ]);
     }).pipe(
       Effect.provideService(HostProcess.Platform, "linux"),
-      Effect.provideService(HostProcess.Environment, { PATH: "" }),
+      Effect.provideService(HostProcess.Environment, {
+        PATH: "",
+        P3CODE_ALLOW_UPSTREAM_UPDATES: "1",
+      }),
     ),
   );
 
@@ -966,7 +975,10 @@ it.layer(NodeServices.layer)("t3 update checks the database before switching", (
     }).pipe(
       Effect.provideService(HostProcess.Platform, "linux"),
       Effect.provideService(HostProcess.Architecture, "x64"),
-      Effect.provideService(HostProcess.Environment, { PATH: "" }),
+      Effect.provideService(HostProcess.Environment, {
+        PATH: "",
+        P3CODE_ALLOW_UPSTREAM_UPDATES: "1",
+      }),
     ),
   );
 
@@ -1026,6 +1038,7 @@ it.layer(NodeServices.layer)("t3 update checks the database before switching", (
         PATH: "",
         GH_TOKEN: "gh-secret",
         T3CODE_RELEASE_BASE_URL: "https://mirror.example.com/t3code",
+        P3CODE_ALLOW_UPSTREAM_UPDATES: "1",
       }),
     ),
   );
