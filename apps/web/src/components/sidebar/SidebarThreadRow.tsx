@@ -55,6 +55,7 @@ import {
   ClockIcon,
   FolderGit2Icon,
   GitBranchIcon,
+  LockIcon,
   PinIcon,
   PinOffIcon,
   SquarePenIcon,
@@ -172,6 +173,7 @@ import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
+import { resolveThreadFenceInSnapshot, useFencingSnapshot } from "../../state/fencing";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
 // status and auth on every provider; leaving those out keeps each
@@ -1381,6 +1383,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     (["top", "middle", "bottom"] as const).some((line) =>
       props.layout[line].some((token) => token.id === "title" && token.form === "wrap"),
     );
+  const fencingSnapshot = useFencingSnapshot(thread.environmentId);
+  const threadFence = resolveThreadFenceInSnapshot(fencingSnapshot, thread);
   const title = isRenaming ? (
     <ThreadRenameInput
       title={renamingTitle}
@@ -1429,6 +1433,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
       dir={textDirection(thread.title)}
     >
+      {threadFence.fenced ? (
+        <LockIcon
+          aria-label={gt("Fenced thread")}
+          className="mr-1 inline-block size-3 shrink-0 align-[-0.1em] text-warning"
+        />
+      ) : null}
       {thread.title}
       {isRegeneratingTitle ? (
         <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>

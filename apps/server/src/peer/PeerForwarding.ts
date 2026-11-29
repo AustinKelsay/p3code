@@ -32,6 +32,7 @@ import {
   validateThreadWaitTimeoutMs,
 } from "../mcp/threadAccess.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { isCallerPrivateIfConfigured } from "../fencing/FencingService.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 
@@ -200,6 +201,7 @@ const make = Effect.gen(function* () {
             threadId: caller.id,
             title: caller.title,
           };
+    const callerPrivate = yield* isCallerPrivateIfConfigured(scope);
     return yield* peers.call({
       environmentId,
       tool: toolName,
@@ -207,6 +209,7 @@ const make = Effect.gen(function* () {
       arguments: args,
       limits,
       ...(sender === undefined ? {} : { sender }),
+      ...(callerPrivate ? { callerPrivate: true } : {}),
       success: success as Schema.Decoder<A>,
     });
   });
