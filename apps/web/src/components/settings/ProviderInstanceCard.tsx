@@ -106,6 +106,45 @@ import {
 } from "./customModelSaves.logic";
 import { PROVIDER_STATUS_STYLES } from "./providerStatus";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import {
+  isProviderPrivateInSnapshot,
+  setProviderPrivate,
+  useFencingSnapshot,
+} from "../../state/fencing";
+
+function ProviderPrivacySettingsRow({
+  environmentId,
+  instanceId,
+  displayName,
+  disabled,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly instanceId: ProviderInstanceId;
+  readonly displayName: string;
+  readonly disabled: boolean;
+}) {
+  const gt = useGT();
+  const snapshot = useFencingSnapshot(environmentId);
+  const isPrivate = isProviderPrivateInSnapshot(snapshot, instanceId, displayName);
+  return (
+    <SettingsRow
+      title={gt("Private provider (fenced)")}
+      description={gt(
+        "Threads that use this provider are fenced automatically and hidden from non-private cloud agents.",
+      )}
+      control={
+        <Switch
+          checked={isPrivate}
+          disabled={disabled}
+          onCheckedChange={(checked) => {
+            void setProviderPrivate(environmentId, instanceId, Boolean(checked));
+          }}
+          aria-label={gt("Private provider fencing for {provider}", { provider: displayName })}
+        />
+      }
+    />
+  );
+}
 
 function ProviderStatusDiagnostic({
   detail,
@@ -1186,6 +1225,14 @@ export function ProviderInstanceCard({
                 aria-label={gt`Usage access for ${{ provider: displayName }}`}
               />
             }
+          />
+        ) : null}
+        {environmentId ? (
+          <ProviderPrivacySettingsRow
+            environmentId={environmentId}
+            instanceId={instanceId}
+            displayName={displayName}
+            disabled={readOnly}
           />
         ) : null}
       </SettingsSection>
