@@ -41,6 +41,11 @@ import {
   useProjects,
 } from "../state/entities";
 import { usePrimaryEnvironmentId } from "../state/environments";
+import {
+  readFencingSnapshot,
+  resolveThreadFenceInSnapshot,
+  setThreadFenced,
+} from "../state/fencing";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import {
@@ -142,6 +147,8 @@ export function useThreadActionMenu(input: {
       branch: thread.branch ?? null,
       projectFilter: null,
       isPinned: thread.pinnedAt != null,
+      isFenced: resolveThreadFenceInSnapshot(readFencingSnapshot(threadRef.environmentId), thread)
+        .fenced,
       isSettled: supports.settlement && thread.settledOverride === "settled",
       autoSettleEnabled: thread.autoSettleDisabledAt == null,
       isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
@@ -248,6 +255,12 @@ export function useThreadActionMenu(input: {
           );
           return;
         }
+        case "fence":
+          await setThreadFenced(threadRef.environmentId, threadRef.threadId, true);
+          return;
+        case "unfence":
+          await setThreadFenced(threadRef.environmentId, threadRef.threadId, false);
+          return;
         case "auto-settle:enabled":
         case "auto-settle:disabled":
           await reportFailure(m(msg("Failed to update auto-settle")), () =>
