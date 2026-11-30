@@ -142,6 +142,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     readonly safe?: boolean;
     readonly probeUsage?: Effect.Effect<ServerProviderUsageLimits>;
     readonly savedSignIn?: boolean;
+    readonly clearUsage?: Effect.Effect<void>;
     readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   } = {},
 ) {
@@ -160,6 +161,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
       ...(options.auth ? { auth: options.auth } : {}),
       ...(options.probeUsage ? { probeUsage: options.probeUsage } : {}),
       ...(options.savedSignIn ? { savedSignIn: true } : {}),
+      ...(options.clearUsage ? { clearUsage: options.clearUsage } : {}),
       ...(options.rememberedRuntimeModes
         ? { rememberedRuntimeModes: options.rememberedRuntimeModes }
         : {}),
@@ -1118,6 +1120,33 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       expect(
         events.filter((event) => event.auth.status === "unauthenticated" && event.usageLimits),
       ).toEqual([]);
+    }),
+  );
+
+  it.effect("a limits refresh during sign-out cleanup neither reads nor publishes", () =>
+    Effect.gen(function* () {
+      const reads = yield* Ref.make(0);
+      const clearing = yield* Deferred.make<void>();
+      const cleared = yield* Deferred.make<void>();
+      const harness = yield* makeHarness({
+        probeUsage: Ref.update(reads, (count) => count + 1).pipe(
+          Effect.as({ checkedAt: "2026-10-09T12:00:00.000Z", windows: [] }),
+        ),
+        clearUsage: Deferred.succeed(clearing, undefined).pipe(
+          Effect.andThen(Deferred.await(cleared)),
+        ),
+      });
+      yield* harness.initialize;
+      yield* harness.provider.onSessionStarted(started);
+      yield* harness.refreshUsage;
+      const before = yield* Ref.get(reads);
+      const signOut = yield* harness.provider.onSignedOut.pipe(Effect.forkChild);
+      yield* Deferred.await(clearing);
+      yield* harness.refreshUsage;
+      yield* Deferred.succeed(cleared, undefined);
+      yield* Fiber.join(signOut);
+      expect(yield* Ref.get(reads)).toBe(before);
+      expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toBeUndefined();
     }),
   );
 

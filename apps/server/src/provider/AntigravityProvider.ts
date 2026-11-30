@@ -321,25 +321,19 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   const usageRead = yield* FiberHandle.make();
   // Enrichment ignores limits, so it does not publish a change to them alone.
   const usageChanges = yield* PubSub.unbounded<void>();
-  const refreshUsage = Effect.fn("AntigravityProvider.refreshUsage")(function* (
-    expectedAuthRevision?: number,
-  ) {
+  const refreshUsage = Effect.fn("AntigravityProvider.refreshUsage")(function* () {
     if (!options.probeUsage) return;
-    const isStaleSignOut = (state: AntigravityProviderState) =>
-      expectedAuthRevision !== undefined &&
-      state.authRevision !== expectedAuthRevision &&
-      state.draft.auth.status === "unauthenticated";
     const current = yield* SubscriptionRef.get(metadata);
     // Signed out, agy would start an interactive Google sign-in instead of answering.
     const { status } = current.draft.auth;
     const signedIn = status === "authenticated" || (status === "unknown" && options.savedSignIn);
-    if (!signedIn || isStaleSignOut(current)) return;
+    if (!signedIn) return;
     yield* FiberHandle.run(
       usageRead,
       Effect.gen(function* () {
         const probed = yield* options.probeUsage!;
         yield* SubscriptionRef.updateSome(metadata, (state) =>
-          isStaleSignOut(state)
+          state.draft.auth.status === "unauthenticated"
             ? Option.none()
             : Option.some({
                 ...state,
@@ -448,7 +442,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       return [checked, stored === state ? Option.none() : Option.some(stored)];
     });
     if (initialized !== undefined && next.authRevision === before.authRevision) {
-      yield* refreshUsage(before.authRevision);
+      yield* refreshUsage();
     }
     return yield* options.stampIdentity(next.draft);
   });
@@ -604,8 +598,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   });
 
   const clearAccountMetadata = Effect.fn("AntigravityProvider.clearAccountMetadata")(function* () {
-    yield* resetUsage;
-    if (!settings.enabled) return;
+    if (!settings.enabled) return yield* resetUsage;
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
     const previousModes = yield* SubscriptionRef.modify(metadata, (state) => [
       state.draft.supportedRuntimeModes,
@@ -630,6 +623,8 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         },
       } satisfies AntigravityProviderState,
     ]);
+    // After the state is signed out, so no read can start or publish while this cleans up.
+    yield* resetUsage;
     yield* rememberRuntimeModes(previousModes, RUNTIME_MODES_WITHOUT_AUTO);
     discoveredSkills.clear();
     workspaceCommands.clear();

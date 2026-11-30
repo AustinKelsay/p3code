@@ -576,7 +576,12 @@ describe("makeAntigravityUsageProbe", () => {
       yield* fileSystem.remove(tokenPath);
       yield* usage.clear;
       duringRead = fileSystem.writeFileString(tokenPath, "{}").pipe(Effect.orDie);
+      const before = spawns;
       expect((yield* usage.probe).unavailable?.reason).toBe("unsupported");
+      // That read still counts toward the interval.
+      yield* fileSystem.remove(tokenPath);
+      yield* usage.probe;
+      expect(spawns).toBe(before + 1);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

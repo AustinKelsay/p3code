@@ -561,8 +561,8 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     if (lastRead !== undefined && now - lastRead.at < READ_INTERVAL_MS) return lastRead.limits;
     const readGeneration = generation;
     const limits = yield* readOrFail;
-    if (usesKeyring && (yield* hasOwnSignIn)) return yield* ownSignInLimits;
     if (readGeneration === generation) lastRead = { limits, at: now };
+    if (usesKeyring && (yield* hasOwnSignIn)) return yield* ownSignInLimits;
     return limits;
   });
 
