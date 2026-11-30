@@ -37,6 +37,7 @@ import {
   createInboxReturnTracker,
   inboxActiveOrder,
   isThreadWorking,
+  sortInboxThreadsByReturn,
 } from "@t3tools/client-runtime/state/thread-inbox";
 import {
   deriveThreadListShelves,
@@ -456,6 +457,7 @@ interface SidebarThreadPartitionInput {
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
   readonly workingShelfEnabled: boolean;
+  readonly activeTimeOrdered: boolean;
   /** Both tabs' threads, so changing tabs keeps the inbox's return order. Null without a Working shelf. */
   readonly inboxThreads: readonly EnvironmentThreadShell[] | null;
   /** Boring mode: folders list active threads by the user's latest message. */
@@ -580,9 +582,10 @@ function useSidebarThreads(input: {
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
   // Folders already separate the work, so boring mode has no Working shelf.
   const workingShelfSetting = useClientSettings((s) => s.sidebarWorkingShelfEnabled);
-  const workingShelfEnabled = workingShelfSetting && folderGroups === null && !isBotsTab;
-  const inboxThreads =
-    workingShelfEnabled || (workingShelfSetting && isBotsTab) ? allThreads : null;
+  const activeTimeOrdered = workingShelfSetting && folderGroups === null;
+  // Bots list by recent activity too, but a working bot stays in its list.
+  const workingShelfEnabled = activeTimeOrdered && !isBotsTab;
+  const inboxThreads = activeTimeOrdered ? allThreads : null;
   const inboxReturnsVersion = useSyncExternalStore(
     inboxReturns.subscribe,
     inboxReturns.getSnapshot,
@@ -628,6 +631,7 @@ function useSidebarThreads(input: {
     connectedEnvironmentIds,
     optimisticDrop,
     workingShelfEnabled,
+    activeTimeOrdered,
     inboxThreads,
     sortActiveBySend: folderGroups !== null,
     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
@@ -776,6 +780,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     serverConfigs,
     optimisticDrop,
     workingShelfEnabled,
+    activeTimeOrdered,
     sortActiveBySend,
   } = input;
   const preciseNow = new Date().toISOString();
@@ -840,6 +845,10 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     serverConfigs,
     connectedEnvironmentIds: input.connectedEnvironmentIds,
   });
+  const sortedActiveThreads =
+    !sortActiveBySend && activeTimeOrdered && !workingShelfEnabled
+      ? sortInboxThreadsByReturn(partition.activeThreads, inboxObservation.returnedAt)
+      : partition.activeThreads;
   return {
     pinnedThreads:
       optimisticDrop?.section !== "pinned" || optimisticDrop.order === null
@@ -852,9 +861,9 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     draggableThreadKeys,
     activeThreads:
       optimisticDrop?.section !== "active" || optimisticDrop.order === null
-        ? partition.activeThreads
+        ? sortedActiveThreads
         : orderItemsByPreferredIds({
-            items: partition.activeThreads,
+            items: sortedActiveThreads,
             preferredIds: optimisticDrop.order,
             getId: threadShellKey,
           }),
