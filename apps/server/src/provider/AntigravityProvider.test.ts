@@ -9,7 +9,6 @@ import {
   ProviderInstanceId,
   ProviderSetupError,
   type RuntimeMode,
-  type ServerProviderUsageLimits,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -140,9 +139,6 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     readonly auth?: { readonly type: string; readonly label: string };
     readonly enabled?: boolean;
     readonly safe?: boolean;
-    readonly probeUsage?: Effect.Effect<ServerProviderUsageLimits>;
-    readonly savedSignIn?: boolean;
-    readonly clearUsage?: Effect.Effect<void>;
     readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   } = {},
 ) {
@@ -159,9 +155,6 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     {
       stampIdentity: (snapshot) => Effect.succeed({ ...snapshot, instanceId, driver }),
       ...(options.auth ? { auth: options.auth } : {}),
-      ...(options.probeUsage ? { probeUsage: options.probeUsage } : {}),
-      ...(options.savedSignIn ? { savedSignIn: true } : {}),
-      ...(options.clearUsage ? { clearUsage: options.clearUsage } : {}),
       ...(options.rememberedRuntimeModes
         ? { rememberedRuntimeModes: options.rememberedRuntimeModes }
         : {}),
@@ -192,7 +185,6 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     );
   return {
     provider,
-    refreshUsage: provider.snapshot.refreshUsage ?? Effect.void,
     probe,
     probeCalls,
     safety,
@@ -1036,276 +1028,6 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       expect(snapshot.workspaceSnapshots?.[0]?.cwd).toBe("/workspace-3");
       expect(snapshot.slashCommands).toEqual(expectedCommands);
       expect(yield* Ref.get(harness.probeCalls)).toBe(1);
-    }),
-  );
-
-  it.effect(
-    "publishes limits, retains a successful read on failure, and clears them on sign-out",
-    () =>
-      Effect.gen(function* () {
-        const limits: ServerProviderUsageLimits = {
-          checkedAt: "2026-10-09T12:00:00.000Z",
-          windows: [
-            {
-              id: "3p-weekly",
-              kind: "weekly",
-              label: "Claude & GPT (shared) · Weekly",
-              usedPercent: 75,
-            },
-          ],
-        };
-        const usage = yield* Ref.make(limits);
-        const harness = yield* makeHarness({ probeUsage: Ref.get(usage) });
-        const published = yield* harness.nextPublish((snapshot) => !!snapshot.usageLimits);
-        yield* harness.initialize;
-        yield* harness.provider.onSessionStarted(started);
-        expect((yield* published)?.usageLimits).toEqual(limits);
-        yield* Ref.set(usage, {
-          checkedAt: "2026-10-09T12:01:00.000Z",
-          windows: [],
-          unavailable: { reason: "probeFailed" },
-        });
-        yield* harness.refreshUsage;
-        expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(limits);
-        // Clients render the streamed snapshot, so it must drop the account's limits too.
-        const cleared = yield* harness.nextPublish(
-          (snapshot) => snapshot.auth.status === "unauthenticated" && !snapshot.usageLimits,
-        );
-        yield* harness.provider.onSignedOut;
-        expect((yield* cleared)?.auth.status).toBe("unauthenticated");
-        expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toBeUndefined();
-        // Signed out, a health check must not start agy: it would open a Google sign-in.
-        yield* Ref.set(usage, limits);
-        yield* harness.provider.snapshot.refresh;
-        yield* Effect.yieldNow;
-        expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toBeUndefined();
-      }),
-  );
-
-  it.effect("a delayed sign-out event does not carry the next account's limits", () =>
-    Effect.gen(function* () {
-      const limits = (usedPercent: number): ServerProviderUsageLimits => ({
-        checkedAt: "2026-10-09T12:00:00.000Z",
-        windows: [{ id: "gemini-5h", kind: "session", label: "Gemini · 5-hour", usedPercent }],
-      });
-      const usage = yield* Ref.make(limits(25));
-      const harness = yield* makeHarness({ probeUsage: Ref.get(usage) });
-      yield* harness.initialize;
-      yield* harness.provider.onSessionStarted(started);
-      yield* harness.refreshUsage;
-      const seenFirst = yield* Deferred.make<void>();
-      const resume = yield* Deferred.make<void>();
-      const events: Array<ServerProvider> = [];
-      yield* harness.provider.snapshot.streamChanges.pipe(
-        Stream.runForEach((event) =>
-          Effect.gen(function* () {
-            if (yield* Deferred.succeed(seenFirst, undefined)) yield* Deferred.await(resume);
-            events.push(event);
-          }),
-        ),
-        Effect.forkChild,
-      );
-      yield* Effect.yieldNow;
-      yield* Ref.set(harness.probe, Effect.succeed(initializeResult));
-      yield* harness.provider.snapshot.refresh;
-      yield* Deferred.await(seenFirst);
-      yield* harness.provider.onSignedOut;
-      yield* harness.provider.onSignedIn;
-      yield* Ref.set(usage, limits(75));
-      yield* harness.provider.onSessionStarted(started);
-      yield* harness.refreshUsage;
-      yield* Deferred.succeed(resume, undefined);
-      yield* Effect.yieldNow.pipe(Effect.repeat({ times: 20 }));
-      expect(events.at(-1)?.usageLimits?.windows[0]?.usedPercent).toBe(75);
-      expect(
-        events.filter((event) => event.auth.status === "unauthenticated" && event.usageLimits),
-      ).toEqual([]);
-    }),
-  );
-
-  it.effect("a limits refresh during sign-out cleanup neither reads nor publishes", () =>
-    Effect.gen(function* () {
-      const reads = yield* Ref.make(0);
-      const clearing = yield* Deferred.make<void>();
-      const cleared = yield* Deferred.make<void>();
-      const harness = yield* makeHarness({
-        probeUsage: Ref.update(reads, (count) => count + 1).pipe(
-          Effect.as({ checkedAt: "2026-10-09T12:00:00.000Z", windows: [] }),
-        ),
-        clearUsage: Deferred.succeed(clearing, undefined).pipe(
-          Effect.andThen(Deferred.await(cleared)),
-        ),
-      });
-      yield* harness.initialize;
-      yield* harness.provider.onSessionStarted(started);
-      yield* harness.refreshUsage;
-      const before = yield* Ref.get(reads);
-      const signOut = yield* harness.provider.onSignedOut.pipe(Effect.forkChild);
-      yield* Deferred.await(clearing);
-      yield* harness.refreshUsage;
-      yield* Deferred.succeed(cleared, undefined);
-      yield* Fiber.join(signOut);
-      expect(yield* Ref.get(reads)).toBe(before);
-      expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toBeUndefined();
-    }),
-  );
-
-  it.effect("after a restart, reads limits only if the last run ended signed in", () =>
-    Effect.gen(function* () {
-      const limits: ServerProviderUsageLimits = {
-        checkedAt: "2026-10-09T12:00:00.000Z",
-        windows: [{ id: "gemini-5h", kind: "session", label: "Gemini · 5-hour", usedPercent: 10 }],
-      };
-      const unknown = yield* makeHarness({ probeUsage: Effect.succeed(limits) });
-      yield* unknown.initialize;
-      yield* unknown.refreshUsage;
-      expect((yield* unknown.provider.snapshot.getSnapshot).usageLimits).toBeUndefined();
-
-      const saved = yield* makeHarness({ probeUsage: Effect.succeed(limits), savedSignIn: true });
-      const published = yield* saved.nextPublish((snapshot) => !!snapshot.usageLimits);
-      yield* saved.initialize;
-      expect((yield* published)?.usageLimits).toEqual(limits);
-      yield* saved.provider.onSignedOut;
-      yield* saved.refreshUsage;
-      expect((yield* saved.provider.snapshot.getSnapshot).usageLimits).toBeUndefined();
-    }),
-  );
-
-  it.effect("a quota read finishing after sign-out cannot restore account limits", () =>
-    Effect.gen(function* () {
-      const readStarted = yield* Deferred.make<void>();
-      const readResult = yield* Deferred.make<ServerProviderUsageLimits>();
-      const usage = yield* Ref.make<Effect.Effect<ServerProviderUsageLimits>>(
-        Effect.succeed({ checkedAt: "2026-10-09T12:00:00.000Z", windows: [] }),
-      );
-      const harness = yield* makeHarness({ probeUsage: Ref.get(usage).pipe(Effect.flatten) });
-      yield* harness.initialize;
-      yield* harness.provider.onSessionStarted(started);
-      yield* Ref.set(harness.probe, Effect.succeed(initializeResult));
-      yield* Ref.set(
-        usage,
-        Deferred.succeed(readStarted, undefined).pipe(Effect.andThen(Deferred.await(readResult))),
-      );
-      const refresh = yield* harness.provider.snapshot.refresh.pipe(Effect.forkChild);
-      yield* Deferred.await(readStarted);
-      yield* harness.provider.onSignedOut;
-      yield* Deferred.succeed(readResult, {
-        checkedAt: "2026-10-09T12:01:00.000Z",
-        windows: [{ id: "gemini-5h", kind: "session", label: "Gemini · 5-hour", usedPercent: 10 }],
-      });
-      yield* Fiber.join(refresh);
-      expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toBeUndefined();
-    }),
-  );
-
-  it.effect("reports ready and starts sessions while one shared quota read is pending", () =>
-    Effect.gen(function* () {
-      const reads = yield* Ref.make(0);
-      const readStarted = yield* Deferred.make<void>();
-      const readResult = yield* Deferred.make<ServerProviderUsageLimits>();
-      const harness = yield* makeHarness({
-        probeUsage: Ref.update(reads, (count) => count + 1).pipe(
-          Effect.andThen(Deferred.succeed(readStarted, undefined)),
-          Effect.andThen(Deferred.await(readResult)),
-        ),
-      });
-      const published = yield* harness.nextPublish((snapshot) => !!snapshot.usageLimits);
-      yield* harness.initialize;
-      yield* harness.provider.onSessionStarted(started);
-      yield* Deferred.await(readStarted);
-      yield* harness.provider.onSessionStarted(started, "/workspace");
-      yield* harness.provider.onSessionStarted(started, "/other");
-      const ready = yield* harness.provider.snapshot.getSnapshot;
-      expect(ready).toMatchObject({ status: "ready", auth: { status: "authenticated" } });
-      expect(ready.usageLimits).toBeUndefined();
-      expect(yield* Ref.get(reads)).toBe(1);
-      // Refreshing limits joins the pending read and returns once it lands.
-      const refresh = yield* harness.refreshUsage.pipe(Effect.forkChild);
-      yield* Effect.yieldNow;
-      expect(refresh.pollUnsafe()).toBeUndefined();
-      const limits = {
-        checkedAt: "2026-10-09T12:00:00.000Z",
-        windows: [{ id: "gemini-5h", kind: "session", label: "Gemini · 5-hour", usedPercent: 10 }],
-      } satisfies ServerProviderUsageLimits;
-      yield* Deferred.succeed(readResult, limits);
-      yield* Fiber.join(refresh);
-      expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(limits);
-      expect(yield* Ref.get(reads)).toBe(1);
-      expect((yield* published)?.usageLimits).toEqual(limits);
-    }),
-  );
-
-  it.effect("a quota read for the previous account is dropped after a new sign-in", () =>
-    Effect.gen(function* () {
-      const oldReadStarted = yield* Deferred.make<void>();
-      const newLimits = {
-        checkedAt: "2026-10-09T12:01:00.000Z",
-        windows: [{ id: "3p-weekly", kind: "weekly", label: "Weekly", usedPercent: 40 }],
-      } satisfies ServerProviderUsageLimits;
-      const usage = yield* Ref.make<Effect.Effect<ServerProviderUsageLimits>>(
-        Deferred.succeed(oldReadStarted, undefined).pipe(Effect.andThen(Effect.never)),
-      );
-      const harness = yield* makeHarness({ probeUsage: Ref.get(usage).pipe(Effect.flatten) });
-      const published = yield* harness.nextPublish((snapshot) => !!snapshot.usageLimits);
-      yield* harness.initialize;
-      yield* harness.provider.onSessionStarted(started);
-      yield* Deferred.await(oldReadStarted);
-      yield* Ref.set(usage, Effect.succeed(newLimits));
-      yield* harness.provider.onSignedIn;
-      yield* harness.provider.onSessionStarted(started);
-      expect((yield* published)?.usageLimits).toEqual(newLimits);
-      // Switching again must not republish the previous account's limits, even if the read fails.
-      const failed = {
-        checkedAt: "2026-10-09T12:02:00.000Z",
-        windows: [],
-        unavailable: { reason: "probeFailed" },
-      } satisfies ServerProviderUsageLimits;
-      yield* Ref.set(usage, Effect.succeed(failed));
-      const republished = yield* harness.nextPublish(
-        (snapshot) => snapshot.usageLimits?.unavailable?.reason === "probeFailed",
-      );
-      yield* harness.provider.onSignedIn;
-      expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toBeUndefined();
-      yield* harness.provider.onSessionStarted(started);
-      expect((yield* republished)?.usageLimits).toEqual(failed);
-    }),
-  );
-
-  it.effect("skips starting a quota read when sign-out happens during a health check", () =>
-    Effect.gen(function* () {
-      const reads = yield* Ref.make(0);
-      const probeStarted = yield* Deferred.make<void>();
-      const probeRelease = yield* Deferred.make<void>();
-      const harness = yield* makeHarness({
-        probeUsage: Ref.update(reads, (count) => count + 1).pipe(
-          Effect.as({
-            checkedAt: "2026-10-09T12:00:00.000Z",
-            windows: [
-              { id: "gemini-5h", kind: "session", label: "Gemini · 5-hour", usedPercent: 10 },
-            ],
-          }),
-        ),
-      });
-      const published = yield* harness.nextPublish((snapshot) => !!snapshot.usageLimits);
-      yield* harness.initialize;
-      yield* harness.provider.onSessionStarted(started);
-      yield* published;
-      expect(yield* Ref.get(reads)).toBe(1);
-      yield* Ref.set(
-        harness.probe,
-        Deferred.succeed(probeStarted, undefined).pipe(
-          Effect.andThen(Deferred.await(probeRelease)),
-          Effect.as(initializeResult),
-        ),
-      );
-      const refresh = yield* harness.provider.snapshot.refresh.pipe(Effect.forkChild);
-      yield* Deferred.await(probeStarted);
-      yield* harness.provider.onSignedOut;
-      yield* Deferred.succeed(probeRelease, undefined);
-      yield* Fiber.join(refresh);
-      yield* Effect.yieldNow;
-      expect(yield* Ref.get(reads)).toBe(1);
-      expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toBeUndefined();
     }),
   );
 });
