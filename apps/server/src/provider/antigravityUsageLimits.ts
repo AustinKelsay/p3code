@@ -284,18 +284,24 @@ function buildUsageCliEnv(baseEnv: NodeJS.ProcessEnv): Record<string, string> {
   return env;
 }
 
+const SIGNED_OUT_MESSAGE = "Sign in to the Antigravity CLI to view usage limits.";
+export const isAntigravitySignedOutUsage = (limits: ServerProviderUsageLimits | undefined) =>
+  limits?.unavailable?.message === SIGNED_OUT_MESSAGE;
+
 // Not `probeFailed`: that keeps showing the limits of the account that just signed out.
 const signedOutLimits = (checkedAt: string) =>
   makeUnavailableUsageLimits({
     checkedAt,
     reason: "unsupported",
-    message: "Sign in to the Antigravity CLI to view usage limits.",
+    message: SIGNED_OUT_MESSAGE,
   });
 
 export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(function* (input: {
   readonly authMethod: AntigravitySettings["authMethod"];
   readonly baseEnv: NodeJS.ProcessEnv;
   readonly profileDirectory: string;
+  /** The last run ended with agy signed out. Asking again would restart its interactive sign-in. */
+  readonly signedOut?: boolean;
   readonly resolveExecutable: Effect.Effect<AntigravityExecutable, AntigravityInstallationError>;
 }) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -311,7 +317,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     "antigravity-oauth-token",
   );
   let latchedModelTurn: string | undefined;
-  let signedOutHoldPath: string | undefined;
+  let signedOutHold = input.signedOut === true;
 
   const checkVersion = Effect.fn("antigravityUsageLimits.checkVersion")(function* (
     executable: AntigravityExecutable,
@@ -368,16 +374,6 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
     }
 
-    // Print mode only reads the shared OS keyring, so a profile with its own sign-in would show
-    // another account's limits.
-    if (yield* fileSystem.exists(profileTokenPath)) {
-      return makeUnavailableUsageLimits({
-        checkedAt,
-        reason: "unsupported",
-        message: "Antigravity limits are not available for a profile with its own saved sign-in.",
-      });
-    }
-
     const executableOption = yield* input.resolveExecutable.pipe(Effect.option);
     if (Option.isNone(executableOption)) {
       return makeUnavailableUsageLimits({
@@ -388,7 +384,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     }
     const executable = executableOption.value;
 
-    if (signedOutHoldPath === executable.executablePath) return signedOutLimits(checkedAt);
+    if (signedOutHold) return signedOutLimits(checkedAt);
 
     const env = buildUsageCliEnv(input.baseEnv);
     const { status: versionStatus, version } = yield* checkVersion(executable, env);
@@ -467,6 +463,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
                 stderrChunks.join("").includes(INTERACTIVE_SIGN_IN_MARKER)
               ) {
                 interactiveSignIn = true;
+                if (readGeneration === generation) signedOutHold = true;
                 yield* child.kill({ forceKillAfter: "1 second" }).pipe(Effect.ignore);
               }
             }),
@@ -503,7 +500,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       outputLooksSignedOut(outcome.stderr) ||
       outputLooksSignedOut(outcome.stdout)
     ) {
-      if (readGeneration === generation) signedOutHoldPath = executable.executablePath;
+      if (readGeneration === generation) signedOutHold = true;
       return signedOutLimits(checkedAt);
     }
 
@@ -516,17 +513,18 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       });
     }
 
-    const limits = makeUsageLimits({ checkedAt, windows });
-    if (readGeneration === generation) signedOutHoldPath = undefined;
-    return limits;
+    return makeUsageLimits({ checkedAt, windows });
   });
 
   const readOrFail = read().pipe(
     Effect.timeout(USAGE_PROBE_TIMEOUT),
     Effect.catch(() =>
       Effect.gen(function* () {
+        const checkedAt = DateTime.formatIso(yield* DateTime.now);
+        // agy asked for a sign-in, then kept its output open until the read timed out.
+        if (signedOutHold) return signedOutLimits(checkedAt);
         return makeUnavailableUsageLimits({
-          checkedAt: DateTime.formatIso(yield* DateTime.now),
+          checkedAt,
           reason: "probeFailed",
           message: "Could not read Antigravity limits. Refresh provider status to retry.",
         });
@@ -536,6 +534,18 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
 
   const probe: Effect.Effect<ServerProviderUsageLimits> = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
+    // Print mode only reads the shared OS keyring, so a profile with its own sign-in would show
+    // another account's limits. Checked before the held reading, which predates that sign-in.
+    if (
+      input.authMethod === "oauth-personal" &&
+      (yield* fileSystem.exists(profileTokenPath).pipe(Effect.orElseSucceed(() => true)))
+    ) {
+      return makeUnavailableUsageLimits({
+        checkedAt: DateTime.formatIso(yield* DateTime.now),
+        reason: "unsupported",
+        message: "Antigravity limits are not available for a profile with its own saved sign-in.",
+      });
+    }
     if (lastRead !== undefined && now - lastRead.at < READ_INTERVAL_MS) return lastRead.limits;
     const readGeneration = generation;
     const limits = yield* readOrFail;
@@ -547,11 +557,11 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     probe,
     /** A session proved the sign-in works, so the next read may ask agy again. */
     releaseSignedOutHold: Effect.sync(() => {
-      signedOutHoldPath = undefined;
+      signedOutHold = false;
     }),
     clear: Effect.sync(() => {
       lastRead = undefined;
-      signedOutHoldPath = undefined;
+      signedOutHold = false;
       generation++;
     }),
   };

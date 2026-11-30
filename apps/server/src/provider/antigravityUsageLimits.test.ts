@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -13,6 +14,7 @@ import * as TestClock from "effect/testing/TestClock";
 import {
   antigravityCliUsageWindows,
   antigravityOutputShowsModelTurn,
+  isAntigravitySignedOutUsage,
   makeAntigravityUsageProbe,
 } from "./antigravityUsageLimits.ts";
 
@@ -82,6 +84,7 @@ function makeMockHandle(input: {
   readonly stderr?: string;
   readonly exitCode?: number;
   readonly onKill?: () => void;
+  readonly stdoutStaysOpen?: boolean;
 }): ChildProcessSpawner.ChildProcessHandle {
   const encoder = new TextEncoder();
   return ChildProcessSpawner.makeHandle({
@@ -94,7 +97,11 @@ function makeMockHandle(input: {
       }),
     unref: Effect.succeed(Effect.void),
     stdin: Sink.drain,
-    stdout: input.stdout ? Stream.make(encoder.encode(input.stdout)) : Stream.empty,
+    stdout: input.stdoutStaysOpen
+      ? Stream.never
+      : input.stdout
+        ? Stream.make(encoder.encode(input.stdout))
+        : Stream.empty,
     stderr: input.stderr ? Stream.make(encoder.encode(input.stderr)) : Stream.empty,
     all: Stream.empty,
     getInputFd: () => Sink.drain,
@@ -315,6 +322,7 @@ describe("makeAntigravityUsageProbe", () => {
     Effect.gen(function* () {
       let spawns = 0;
       let killed = false;
+      let hang = false;
       const spawner = ChildProcessSpawner.make(() => {
         spawns++;
         return Effect.succeed(
@@ -324,28 +332,32 @@ describe("makeAntigravityUsageProbe", () => {
             onKill: () => {
               killed = true;
             },
+            stdoutStaysOpen: hang,
           }),
         );
       });
-      const usage = yield* makeAntigravityUsageProbe({
-        authMethod: "oauth-personal",
-        profileDirectory: "/tmp/t3-profile-missing",
-        baseEnv: {},
-        resolveExecutable: Effect.succeed({
-          executablePath: "/opt/agy",
-          source: "managed",
-          version: "1.5.14",
-          managedVersionDirectory: null,
-        }),
-      }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            NodeServices.layer,
-            Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
-            Layer.succeed(HostProcess.Platform, "win32"),
+      const makeUsage = (signedOut: boolean) =>
+        makeAntigravityUsageProbe({
+          signedOut,
+          authMethod: "oauth-personal",
+          profileDirectory: "/tmp/t3-profile-missing",
+          baseEnv: {},
+          resolveExecutable: Effect.succeed({
+            executablePath: "/opt/agy",
+            source: "managed",
+            version: "1.5.14",
+            managedVersionDirectory: null,
+          }),
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              NodeServices.layer,
+              Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+              Layer.succeed(HostProcess.Platform, "win32"),
+            ),
           ),
-        ),
-      );
+        );
+      const usage = yield* makeUsage(false);
       const first = yield* usage.probe;
       expect(killed).toBe(true);
       expect(first.unavailable?.reason).toBe("unsupported");
@@ -368,6 +380,20 @@ describe("makeAntigravityUsageProbe", () => {
       yield* usage.clear;
       yield* usage.probe;
       expect(spawns).toBe(3);
+
+      // A restart restores the hold from the saved limits, so it does not start another sign-in.
+      const restarted = yield* makeUsage(isAntigravitySignedOutUsage(second));
+      expect((yield* restarted.probe).unavailable).toEqual(second.unavailable);
+      expect(spawns).toBe(3);
+
+      // agy can keep its output open after the kill; the read still reports the sign-out.
+      hang = true;
+      killed = false;
+      yield* usage.clear;
+      const timedOut = yield* usage.probe.pipe(Effect.forkChild);
+      yield* Effect.yieldNow.pipe(Effect.repeat({ until: () => killed }));
+      yield* TestClock.adjust("2 minutes");
+      expect((yield* Fiber.join(timedOut)).unavailable).toEqual(second.unavailable);
     }),
   );
 
@@ -531,6 +557,12 @@ describe("makeAntigravityUsageProbe", () => {
       }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
       expect((yield* usage.probe).unavailable?.reason).toBe("unsupported");
       expect(spawns).toBe(0);
+      // A reading held from before the profile had its own sign-in is not shown either.
+      const tokenPath = path.join(acpDirectory, "antigravity-oauth-token");
+      yield* fileSystem.remove(tokenPath);
+      expect((yield* usage.probe).windows).toHaveLength(4);
+      yield* fileSystem.writeFileString(tokenPath, "{}");
+      expect((yield* usage.probe).unavailable?.reason).toBe("unsupported");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

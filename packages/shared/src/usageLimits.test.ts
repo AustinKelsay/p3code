@@ -58,6 +58,30 @@ function provider(overrides: Partial<ServerProvider>): ServerProvider {
 }
 
 describe("new thread model fallback", () => {
+  it("matches Antigravity's default to the pool of the model it stands for", () => {
+    const antigravity = (slug: string) =>
+      provider({
+        driver: ProviderDriverKind.make("antigravity"),
+        models: [
+          {
+            slug,
+            name: slug,
+            isCustom: false,
+            capabilities: null,
+            aliases: ["antigravity-default"],
+          },
+        ],
+        usageLimits: {
+          checkedAt: "2026-09-03T11:00:00.000Z",
+          windows: [{ ...window, id: "3p-5h", usedPercent: 100 }],
+        },
+      });
+    const exhausted = (slug: string) =>
+      exhaustedUsageWindow(antigravity(slug), 0, "antigravity-default")?.id;
+    expect(exhausted("gemini-3.8-flash-high")).toBeUndefined();
+    expect(exhausted("claude-opus-5-5")).toBe("3p-5h");
+  });
+
   const selection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.1-sol" };
   const fallback = { instanceId: ProviderInstanceId.make("claude"), model: "claude-fable-5-1" };
   const limited = provider({

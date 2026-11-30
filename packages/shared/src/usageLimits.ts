@@ -56,7 +56,8 @@ export function exhaustedUsageWindow(
       return /^(auto|default|grok|composer)/.test(model) ? auto && api : api;
     }
     case "antigravity": {
-      const family = antigravityQuotaFamily(model);
+      const slug = provider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model;
+      const family = antigravityQuotaFamily(slug);
       // Argon and Carbon share the Gemini pool unless the account meters them apart.
       const pool =
         family?.startsWith("gemini-") &&
