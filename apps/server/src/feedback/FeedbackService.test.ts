@@ -32,6 +32,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerConfig from "../config.ts";
+import * as Fencing from "../fencing/FencingService.ts";
 import * as ToolFailures from "../mcp/ToolFailures.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -252,6 +253,7 @@ const withHarness = <A, E>(
     | Analytics.AnalyticsService
     | Providers.ProviderRegistry
     | ProjectionStore.ProjectionStoreV2
+    | Fencing.FencingService
   >,
 ) =>
   Effect.gen(function* () {
@@ -292,6 +294,13 @@ const withHarness = <A, E>(
         }),
       ),
     ).pipe(Layer.provide(layerCore));
+    const layerServerConfig = ServerConfig.layerTest(process.cwd(), {
+      prefix: "feedback-service-test-",
+    });
+    const layerFencing = Fencing.layer.pipe(
+      Layer.provide(layerServerConfig),
+      Layer.provide(NodeServices.layer),
+    );
     const layerProjects = RuntimeLayer.layerProjectService.pipe(
       Layer.provideMerge(ProjectEnrichmentService.layer),
       Layer.provideMerge(
@@ -324,7 +333,7 @@ const withHarness = <A, E>(
       ),
       Layer.provideMerge(layerDb),
       Layer.provideMerge(layerSettings),
-      Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "feedback-service-test-" })),
+      Layer.provide(layerServerConfig),
       Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     );
     const layerProviders = Layer.effect(
@@ -356,6 +365,7 @@ const withHarness = <A, E>(
       layerProjects,
       layerProviders,
       layerAnalytics,
+      layerFencing,
       NodeCrypto.layerSecureRandom,
       ToolFailures.layer,
     );
@@ -1082,6 +1092,26 @@ it.effect("Send refuses while Off and closes the card; When I ask and Automatic 
       yield* answer(onRequest, "send");
       expect((yield* Queue.take(cards)).feedbackStatus).toBe("sent");
       expect(yield* Ref.get(events)).toHaveLength(1);
+    }),
+  ),
+);
+it.effect("refuses agent feedback from fenced threads even when agent feedback is enabled", () =>
+  withHarness(({ setMode, events }) =>
+    Effect.gen(function* () {
+      const fencing = yield* Fencing.FencingService;
+      const feedback = yield* Feedback.FeedbackService;
+      yield* fencing.setThreadFence(threadId, true);
+      yield* setMode("auto");
+      expect(yield* Effect.result(feedback.submit(input, fromThread))).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "FeedbackOffError" },
+      });
+      expect(yield* Effect.result(feedback.submit(requested, fromThread))).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "FeedbackOffError" },
+      });
+      expect(yield* listFeedbackReports).toEqual([]);
+      expect(yield* Ref.get(events)).toEqual([]);
     }),
   ),
 );
