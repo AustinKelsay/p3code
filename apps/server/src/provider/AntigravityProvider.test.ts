@@ -190,6 +190,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     );
   return {
     provider,
+    refreshUsage: provider.snapshot.refreshUsage ?? Effect.void,
     probe,
     probeCalls,
     safety,
@@ -1062,7 +1063,7 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
           windows: [],
           unavailable: { reason: "probeFailed" },
         });
-        yield* harness.provider.snapshot.refreshUsage;
+        yield* harness.refreshUsage;
         expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(limits);
         // Clients render the streamed snapshot, so it must drop the account's limits too.
         const cleared = yield* harness.nextPublish(
@@ -1089,7 +1090,7 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       const harness = yield* makeHarness({ probeUsage: Ref.get(usage) });
       yield* harness.initialize;
       yield* harness.provider.onSessionStarted(started);
-      yield* harness.provider.snapshot.refreshUsage;
+      yield* harness.refreshUsage;
       const seenFirst = yield* Deferred.make<void>();
       const resume = yield* Deferred.make<void>();
       const events: Array<ServerProvider> = [];
@@ -1110,7 +1111,7 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       yield* harness.provider.onSignedIn;
       yield* Ref.set(usage, limits(75));
       yield* harness.provider.onSessionStarted(started);
-      yield* harness.provider.snapshot.refreshUsage;
+      yield* harness.refreshUsage;
       yield* Deferred.succeed(resume, undefined);
       yield* Effect.yieldNow.pipe(Effect.repeat({ times: 20 }));
       expect(events.at(-1)?.usageLimits?.windows[0]?.usedPercent).toBe(75);
@@ -1128,7 +1129,7 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       };
       const unknown = yield* makeHarness({ probeUsage: Effect.succeed(limits) });
       yield* unknown.initialize;
-      yield* unknown.provider.snapshot.refreshUsage;
+      yield* unknown.refreshUsage;
       expect((yield* unknown.provider.snapshot.getSnapshot).usageLimits).toBeUndefined();
 
       const saved = yield* makeHarness({ probeUsage: Effect.succeed(limits), savedSignIn: true });
@@ -1136,7 +1137,7 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       yield* saved.initialize;
       expect((yield* published)?.usageLimits).toEqual(limits);
       yield* saved.provider.onSignedOut;
-      yield* saved.provider.snapshot.refreshUsage;
+      yield* saved.refreshUsage;
       expect((yield* saved.provider.snapshot.getSnapshot).usageLimits).toBeUndefined();
     }),
   );
@@ -1190,7 +1191,7 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       expect(ready.usageLimits).toBeUndefined();
       expect(yield* Ref.get(reads)).toBe(1);
       // Refreshing limits joins the pending read and returns once it lands.
-      const refresh = yield* harness.provider.snapshot.refreshUsage.pipe(Effect.forkChild);
+      const refresh = yield* harness.refreshUsage.pipe(Effect.forkChild);
       yield* Effect.yieldNow;
       expect(refresh.pollUnsafe()).toBeUndefined();
       const limits = {
