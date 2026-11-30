@@ -14,7 +14,6 @@ import * as TestClock from "effect/testing/TestClock";
 import {
   antigravityCliUsageWindows,
   antigravityOutputShowsModelTurn,
-  isAntigravitySignedOutUsage,
   makeAntigravityUsageProbe,
 } from "./antigravityUsageLimits.ts";
 
@@ -320,6 +319,8 @@ describe("makeAntigravityUsageProbe", () => {
 
   it.effect("kills child and holds off polling when agy asks for interactive sign-in", () =>
     Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const profileDirectory = yield* fileSystem.makeTempDirectoryScoped();
       let spawns = 0;
       let killed = false;
       let hang = false;
@@ -336,11 +337,10 @@ describe("makeAntigravityUsageProbe", () => {
           }),
         );
       });
-      const makeUsage = (signedOut: boolean) =>
+      const makeUsage = () =>
         makeAntigravityUsageProbe({
-          signedOut,
           authMethod: "oauth-personal",
-          profileDirectory: "/tmp/t3-profile-missing",
+          profileDirectory,
           baseEnv: {},
           resolveExecutable: Effect.succeed({
             executablePath: "/opt/agy",
@@ -357,7 +357,7 @@ describe("makeAntigravityUsageProbe", () => {
             ),
           ),
         );
-      const usage = yield* makeUsage(false);
+      const usage = yield* makeUsage();
       const first = yield* usage.probe;
       expect(killed).toBe(true);
       expect(first.unavailable?.reason).toBe("unsupported");
@@ -381,8 +381,8 @@ describe("makeAntigravityUsageProbe", () => {
       yield* usage.probe;
       expect(spawns).toBe(3);
 
-      // A restart restores the hold from the saved limits, so it does not start another sign-in.
-      const restarted = yield* makeUsage(isAntigravitySignedOutUsage(second));
+      // A restart keeps the hold, so it does not start another sign-in.
+      const restarted = yield* makeUsage();
       expect((yield* restarted.probe).unavailable).toEqual(second.unavailable);
       expect(spawns).toBe(3);
 
@@ -394,7 +394,15 @@ describe("makeAntigravityUsageProbe", () => {
       yield* Effect.yieldNow.pipe(Effect.repeat({ until: () => killed }));
       yield* TestClock.adjust("2 minutes");
       expect((yield* Fiber.join(timedOut)).unavailable).toEqual(second.unavailable);
-    }),
+
+      // Signing in through T3 ends the hold for later runs too.
+      hang = false;
+      yield* usage.clear;
+      const signedIn = yield* makeUsage();
+      const before = spawns;
+      yield* signedIn.probe;
+      expect(spawns).toBe(before + 1);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.effect("latches off permanently for a binary that executes /usage as a model turn", () =>
@@ -540,9 +548,10 @@ describe("makeAntigravityUsageProbe", () => {
       yield* fileSystem.makeDirectory(acpDirectory);
       yield* fileSystem.writeFileString(path.join(acpDirectory, "antigravity-oauth-token"), "{}");
       let spawns = 0;
+      let duringRead: Effect.Effect<void> = Effect.void;
       const spawner = ChildProcessSpawner.make(() => {
         spawns++;
-        return Effect.succeed(makeMockHandle({ stdout: SAMPLE_USAGE_STDOUT }));
+        return duringRead.pipe(Effect.as(makeMockHandle({ stdout: SAMPLE_USAGE_STDOUT })));
       });
       const usage = yield* makeAntigravityUsageProbe({
         authMethod: "oauth-personal",
@@ -562,6 +571,11 @@ describe("makeAntigravityUsageProbe", () => {
       yield* fileSystem.remove(tokenPath);
       expect((yield* usage.probe).windows).toHaveLength(4);
       yield* fileSystem.writeFileString(tokenPath, "{}");
+      expect((yield* usage.probe).unavailable?.reason).toBe("unsupported");
+      // Nor is a reading that was in flight when the profile got its own sign-in.
+      yield* fileSystem.remove(tokenPath);
+      yield* usage.clear;
+      duringRead = fileSystem.writeFileString(tokenPath, "{}").pipe(Effect.orDie);
       expect((yield* usage.probe).unavailable?.reason).toBe("unsupported");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

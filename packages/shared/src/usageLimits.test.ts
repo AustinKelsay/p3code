@@ -157,7 +157,7 @@ describe("new thread model fallback", () => {
     ["cursor", ["autoPercentUsed", "apiPercentUsed"], "composer-2.5", true, undefined, undefined],
     ["antigravity", ["gemini-weekly"], "claude-opus-5-5", false, undefined, undefined],
     ["antigravity", ["3p-weekly"], "claude-opus-5-5", true, undefined, undefined],
-    ["antigravity", ["gemini-weekly"], "antigravity-default", true, undefined, undefined],
+    ["antigravity", ["gemini-weekly"], "antigravity-default", false, undefined, undefined],
     ["antigravity", ["gemini-argon-5h"], "gemini-3.8-flash-high", false, undefined, undefined],
     ["antigravity", ["gemini-argon-5h"], "gemini-4-argon", true, undefined, undefined],
     ["antigravity", ["gemini-weekly"], "gemini-4-argon", true, undefined, undefined],

@@ -64,9 +64,9 @@ export function exhaustedUsageWindow(
         !windows.some((window) => antigravityQuotaFamily(window.id) === family)
           ? "gemini"
           : family;
-      return exhausted.find(
-        (window) => pool === undefined || antigravityQuotaFamily(window.id) === pool,
-      );
+      // A model in no known pool, such as an unresolved default, is never rerouted.
+      if (pool === undefined) return undefined;
+      return exhausted.find((window) => antigravityQuotaFamily(window.id) === pool);
     }
     case "codex": {
       // Seat-based plans spend credits only past their plan windows, so the credit cap blocks only plans without them.
