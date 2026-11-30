@@ -11,14 +11,14 @@ import {
   type ServerProviderUsageLimits,
 } from "@t3tools/contracts";
 import { createModelCapabilities } from "@t3tools/shared/model";
-import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
+import * as Fiber from "effect/Fiber";
 import * as FiberHandle from "effect/FiberHandle";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import * as PubSub from "effect/PubSub";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -52,10 +52,6 @@ const HEALTH_CHECK_TIMEOUT_MS = 90_000;
 const SIGN_IN_MESSAGE = "Sign in with Google to use Antigravity.";
 const AUTH_UNCHECKED_MESSAGE =
   "Antigravity is installed. Google account access is not checked yet.";
-// Set while a finished quota read republishes, so that health check does not read again.
-const PublishingUsage = Context.Reference<boolean>("t3/provider/AntigravityPublishingUsage", {
-  defaultValue: () => false,
-});
 
 type SessionSetupResult = Pick<
   AcpSessionRuntime.AcpSessionRuntimeStartResult["sessionSetupResult"],
@@ -320,12 +316,12 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   // The quota read can take 30 seconds, so it never blocks readiness or a session start.
   // One read runs at a time; sign-in and sign-out interrupt it so a stale account never lands.
   const usageRead = yield* FiberHandle.make();
-  const republish = yield* Deferred.make<Effect.Effect<ServerProvider>>();
-  const scope = yield* Effect.scope;
+  // Enrichment ignores limits, so it does not publish a change to them alone.
+  const usageChanges = yield* PubSub.unbounded<void>();
   const refreshUsage = Effect.fn("AntigravityProvider.refreshUsage")(function* (
     expectedAuthRevision?: number,
   ) {
-    if (!options.probeUsage || (yield* PublishingUsage)) return;
+    if (!options.probeUsage) return;
     const isStaleSignOut = (state: AntigravityProviderState) =>
       expectedAuthRevision !== undefined &&
       state.authRevision !== expectedAuthRevision &&
@@ -335,15 +331,12 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     if (current.draft.auth.status !== "authenticated" || isStaleSignOut(current)) return;
     yield* FiberHandle.run(
       usageRead,
-      options.probeUsage.pipe(
-        Effect.flatMap((probed) =>
-          SubscriptionRef.modify(metadata, (state) => {
-            if (isStaleSignOut(state)) {
-              return [false, state] as const;
-            }
-            return [
-              true,
-              {
+      Effect.gen(function* () {
+        const probed = yield* options.probeUsage!;
+        yield* SubscriptionRef.updateSome(metadata, (state) =>
+          isStaleSignOut(state)
+            ? Option.none()
+            : Option.some({
                 ...state,
                 draft: {
                   ...state.draft,
@@ -352,26 +345,19 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
                     probed,
                   }),
                 },
-              },
-            ] as const;
-          }),
-        ),
-        // Enrichment cannot change published limits; a health check publishes them.
-        Effect.flatMap((applied) =>
-          applied
-            ? Deferred.await(republish).pipe(
-                Effect.flatten,
-                Effect.provideService(PublishingUsage, true),
-                Effect.ignoreCause({ log: true }),
-                Effect.forkIn(scope),
-                Effect.asVoid,
-              )
-            : Effect.void,
-        ),
-      ),
+              }),
+        );
+        yield* PubSub.publish(usageChanges, undefined);
+      }),
       // Store the fiber before it runs, so a sign-out during the read can interrupt it.
       { onlyIfMissing: true, startImmediately: false },
     );
+  });
+  const checkUsageLimits = Effect.gen(function* () {
+    yield* refreshUsage();
+    const read = yield* FiberHandle.get(usageRead);
+    if (Option.isSome(read)) yield* Fiber.await(read.value);
+    return (yield* SubscriptionRef.get(metadata)).draft.usageLimits;
   });
   const resetUsage = Effect.gen(function* () {
     yield* FiberHandle.clear(usageRead);
@@ -475,6 +461,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     haveSettingsChanged: () => false,
     initialSnapshot: () => getSnapshot,
     checkProvider: checkProvider(),
+    ...(options.probeUsage ? { checkUsageLimits } : {}),
     enrichSnapshot: ({ publishSnapshot }) =>
       SubscriptionRef.changes(metadata).pipe(
         Stream.runForEach((state) =>
@@ -482,7 +469,15 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         ),
       ),
   });
-  yield* Deferred.succeed(republish, managed.refresh);
+  // The managed provider keeps its own copy of the limits, which can outlive a sign-out.
+  const withCurrentUsage = (snapshot: ServerProvider) =>
+    SubscriptionRef.get(metadata).pipe(
+      Effect.map((state): ServerProvider => {
+        const { usageLimits: _managed, ...rest } = snapshot;
+        const { usageLimits } = state.draft;
+        return usageLimits ? { ...rest, usageLimits } : rest;
+      }),
+    );
 
   const onSessionStarted = Effect.fn("AntigravityProvider.onSessionStarted")(function* (
     started: AcpSessionRuntime.AcpSessionRuntimeStartResult,
@@ -675,12 +670,20 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   });
 
   return {
-    snapshot: { ...managed, getSnapshot },
+    snapshot: {
+      ...managed,
+      getSnapshot,
+      refresh: managed.refresh.pipe(Effect.flatMap(withCurrentUsage)),
+      streamChanges: Stream.merge(
+        managed.streamChanges,
+        Stream.fromPubSub(usageChanges).pipe(Stream.mapEffect(() => getSnapshot)),
+      ).pipe(Stream.mapEffect(withCurrentUsage)),
+    },
     onSessionStarted,
     onConfigOptionsUpdated,
     onAvailableCommands,
-    // The new sign-in may be another account. Clear and republish its limits so a failed read
-    // cannot fall back to them; the session start then reads the new account's limits.
+    // The new sign-in may be another account, so a failed read must not fall back to its limits.
+    // The session start then reads the new account's limits.
     onSignedIn: resetUsage.pipe(
       Effect.andThen(
         SubscriptionRef.update(metadata, (state) => {
@@ -688,12 +691,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
           return { ...state, draft };
         }),
       ),
-      Effect.andThen(
-        Deferred.await(republish).pipe(
-          Effect.flatten,
-          Effect.provideService(PublishingUsage, true),
-        ),
-      ),
+      Effect.andThen(PubSub.publish(usageChanges, undefined)),
       Effect.asVoid,
     ),
     onSignedOut: clearAccountMetadata(),

@@ -24,6 +24,13 @@ import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 
 const MINUTE = 60_000;
 
+/** The quota pool of an Antigravity model or window id. */
+function antigravityQuotaFamily(id: string) {
+  if (/^(3p|claude|gpt)-/.test(id)) return "shared";
+  if (!id.startsWith("gemini-")) return undefined;
+  return id.includes("argon") ? "gemini-argon" : id.includes("carbon") ? "gemini-carbon" : "gemini";
+}
+
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,
@@ -49,16 +56,16 @@ export function exhaustedUsageWindow(
       return /^(auto|default|grok|composer)/.test(model) ? auto && api : api;
     }
     case "antigravity": {
-      const family = model.match(/^(gemini|claude|gpt)-/)?.[1];
-      return exhausted.find((window) => {
-        const pool = window.id.match(/^(gemini|claude|gpt|3p)-/)?.[1];
-        return (
-          pool === undefined ||
-          family === undefined ||
-          pool === family ||
-          (pool === "3p" && (family === "claude" || family === "gpt"))
-        );
-      });
+      const family = antigravityQuotaFamily(model);
+      // Argon and Carbon share the Gemini pool unless the account meters them apart.
+      const pool =
+        family?.startsWith("gemini-") &&
+        !windows.some((window) => antigravityQuotaFamily(window.id) === family)
+          ? "gemini"
+          : family;
+      return exhausted.find(
+        (window) => pool === undefined || antigravityQuotaFamily(window.id) === pool,
+      );
     }
     case "codex": {
       // Seat-based plans spend credits only past their plan windows, so the credit cap blocks only plans without them.

@@ -194,36 +194,38 @@ describe("antigravityCliUsageWindows", () => {
 });
 
 describe("makeAntigravityUsageProbe", () => {
-  it.effect("returns unsupported without spawning for API key auth methods", () =>
-    Effect.gen(function* () {
-      let spawns = 0;
-      const spawner = ChildProcessSpawner.make(() => {
-        spawns++;
-        return Effect.succeed(makeMockHandle({ stdout: SAMPLE_USAGE_STDOUT }));
-      });
-      const probe = yield* makeAntigravityUsageProbe({
-        authMethod: "gemini-api-key",
-        profileDirectory: "/tmp/t3-profile-missing",
-        baseEnv: {},
-        resolveExecutable: Effect.succeed({
-          executablePath: "/usr/bin/agy",
-          source: "managed",
-          version: "1.5.14",
-          managedVersionDirectory: null,
-        }),
-      }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            NodeServices.layer,
-            Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
-            Layer.succeed(HostProcess.Platform, "linux"),
+  it.effect.each(["gemini-api-key", "agent-platform", "oauth-business"] as const)(
+    "returns unsupported without spawning for %s",
+    (authMethod) =>
+      Effect.gen(function* () {
+        let spawns = 0;
+        const spawner = ChildProcessSpawner.make(() => {
+          spawns++;
+          return Effect.succeed(makeMockHandle({ stdout: SAMPLE_USAGE_STDOUT }));
+        });
+        const probe = yield* makeAntigravityUsageProbe({
+          authMethod,
+          profileDirectory: "/tmp/t3-profile-missing",
+          baseEnv: {},
+          resolveExecutable: Effect.succeed({
+            executablePath: "/usr/bin/agy",
+            source: "managed",
+            version: "1.5.14",
+            managedVersionDirectory: null,
+          }),
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              NodeServices.layer,
+              Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+              Layer.succeed(HostProcess.Platform, "linux"),
+            ),
           ),
-        ),
-      );
-      const limits = yield* probe.probe;
-      expect(limits.unavailable?.reason).toBe("unsupported");
-      expect(spawns).toBe(0);
-    }),
+        );
+        const limits = yield* probe.probe;
+        expect(limits.unavailable?.reason).toBe("unsupported");
+        expect(spawns).toBe(0);
+      }),
   );
 
   it.effect(
@@ -279,6 +281,8 @@ describe("makeAntigravityUsageProbe", () => {
         ]);
         expect(calls).toHaveLength(1);
         expect(calls[0]?.args).toEqual([
+          "--settings",
+          '{"disableSlashCommands":false}',
           "-p",
           "/usage",
           "--output-format",

@@ -354,7 +354,8 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     const checkedAt = DateTime.formatIso(yield* DateTime.now);
     const requestedAt = yield* Clock.currentTimeMillis;
 
-    if (input.authMethod !== "oauth-personal" && input.authMethod !== "oauth-business") {
+    // Enterprise quota depends on the instance's Google Cloud project, which print mode cannot take.
+    if (input.authMethod !== "oauth-personal") {
       return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
     }
 
@@ -421,6 +422,9 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
           ChildProcess.make(
             executable.executablePath,
             [
+              // A saved `disableSlashCommands` would send "/usage" to a model as a billed prompt; this overrides it.
+              "--settings",
+              '{"disableSlashCommands":false}',
               "-p",
               "/usage",
               "--output-format",

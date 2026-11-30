@@ -1055,27 +1055,19 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
         yield* harness.initialize;
         yield* harness.provider.onSessionStarted(started);
         expect((yield* published)?.usageLimits).toEqual(limits);
-        // The second health check is the one the failed background read triggers.
-        const checks = yield* Ref.make(0);
-        const failedReadApplied = yield* Deferred.make<void>();
-        yield* Ref.set(
-          harness.probe,
-          Ref.updateAndGet(checks, (count) => count + 1).pipe(
-            Effect.tap((count) =>
-              count === 2 ? Deferred.succeed(failedReadApplied, undefined) : Effect.void,
-            ),
-            Effect.as(initializeResult),
-          ),
-        );
         yield* Ref.set(usage, {
           checkedAt: "2026-10-09T12:01:00.000Z",
           windows: [],
           unavailable: { reason: "probeFailed" },
         });
-        yield* harness.provider.snapshot.refresh;
-        yield* Deferred.await(failedReadApplied);
+        yield* harness.provider.snapshot.refreshUsage;
         expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(limits);
+        // Clients render the streamed snapshot, so it must drop the account's limits too.
+        const cleared = yield* harness.nextPublish(
+          (snapshot) => snapshot.auth.status === "unauthenticated" && !snapshot.usageLimits,
+        );
         yield* harness.provider.onSignedOut;
+        expect((yield* cleared)?.auth.status).toBe("unauthenticated");
         expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toBeUndefined();
         // Signed out, a health check must not start agy: it would open a Google sign-in.
         yield* Ref.set(usage, limits);
@@ -1133,11 +1125,18 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       expect(ready).toMatchObject({ status: "ready", auth: { status: "authenticated" } });
       expect(ready.usageLimits).toBeUndefined();
       expect(yield* Ref.get(reads)).toBe(1);
+      // Refreshing limits joins the pending read and returns once it lands.
+      const refresh = yield* harness.provider.snapshot.refreshUsage.pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      expect(refresh.pollUnsafe()).toBeUndefined();
       const limits = {
         checkedAt: "2026-10-09T12:00:00.000Z",
         windows: [{ id: "gemini-5h", kind: "session", label: "Gemini · 5-hour", usedPercent: 10 }],
       } satisfies ServerProviderUsageLimits;
       yield* Deferred.succeed(readResult, limits);
+      yield* Fiber.join(refresh);
+      expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(limits);
+      expect(yield* Ref.get(reads)).toBe(1);
       expect((yield* published)?.usageLimits).toEqual(limits);
     }),
   );
