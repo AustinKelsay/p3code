@@ -58,6 +58,30 @@ function provider(overrides: Partial<ServerProvider>): ServerProvider {
 }
 
 describe("new thread model fallback", () => {
+  it("matches Antigravity's default to the pool of the model it stands for", () => {
+    const antigravity = (slug: string) =>
+      provider({
+        driver: ProviderDriverKind.make("antigravity"),
+        models: [
+          {
+            slug,
+            name: slug,
+            isCustom: false,
+            capabilities: null,
+            aliases: ["antigravity-default"],
+          },
+        ],
+        usageLimits: {
+          checkedAt: "2026-09-03T11:00:00.000Z",
+          windows: [{ ...window, id: "3p-5h", usedPercent: 100 }],
+        },
+      });
+    const exhausted = (slug: string) =>
+      exhaustedUsageWindow(antigravity(slug), 0, "antigravity-default")?.id;
+    expect(exhausted("gemini-3.8-flash-high")).toBeUndefined();
+    expect(exhausted("claude-opus-5-5")).toBe("3p-5h");
+  });
+
   const selection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.1-sol" };
   const fallback = { instanceId: ProviderInstanceId.make("claude"), model: "claude-fable-5-1" };
   const limited = provider({
@@ -131,6 +155,13 @@ describe("new thread model fallback", () => {
     ["cursor", ["autoPercentUsed"], "claude-opus-5-5", false, undefined, undefined],
     ["cursor", ["autoPercentUsed"], "composer-2.5", false, undefined, undefined],
     ["cursor", ["autoPercentUsed", "apiPercentUsed"], "composer-2.5", true, undefined, undefined],
+    ["antigravity", ["gemini-weekly"], "claude-opus-5-5", false, undefined, undefined],
+    ["antigravity", ["3p-weekly"], "claude-opus-5-5", true, undefined, undefined],
+    ["antigravity", ["gemini-weekly"], "antigravity-default", false, undefined, undefined],
+    ["antigravity", ["gemini-argon-5h"], "gemini-3.8-flash-high", false, undefined, undefined],
+    ["antigravity", ["gemini-argon-5h"], "gemini-4-argon", true, undefined, undefined],
+    ["antigravity", ["gemini-weekly"], "gemini-4-argon", true, undefined, undefined],
+    ["antigravity", ["other-weekly"], "gemini-4-neon", false, undefined, undefined],
     ["codex", ["individual"], "gpt-5.5", true, undefined, undefined],
     ["opencode", ["go_weekly"], "opencode/big-pickle", false, undefined, undefined],
     ["opencode", ["go_weekly"], "opencode-go/big-pickle", true, undefined, undefined],
