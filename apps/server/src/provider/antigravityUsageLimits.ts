@@ -284,6 +284,14 @@ function buildUsageCliEnv(baseEnv: NodeJS.ProcessEnv): Record<string, string> {
   return env;
 }
 
+// Not `probeFailed`: that keeps showing the limits of the account that just signed out.
+const signedOutLimits = (checkedAt: string) =>
+  makeUnavailableUsageLimits({
+    checkedAt,
+    reason: "unsupported",
+    message: "Sign in to the Antigravity CLI to view usage limits.",
+  });
+
 export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(function* (input: {
   readonly authMethod: AntigravitySettings["authMethod"];
   readonly baseEnv: NodeJS.ProcessEnv;
@@ -302,21 +310,24 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     "antigravity-acp",
     "antigravity-oauth-token",
   );
-  let verifiedVersion: { readonly path: string; readonly supported: boolean } | undefined;
-  let latchedModelTurnPath: string | undefined;
+  let latchedModelTurn: string | undefined;
   let signedOutHoldPath: string | undefined;
 
   const checkVersion = Effect.fn("antigravityUsageLimits.checkVersion")(function* (
     executable: AntigravityExecutable,
     env: Record<string, string>,
-  ): Effect.fn.Return<"supported" | "unsupported" | "failed"> {
+  ): Effect.fn.Return<{
+    readonly status: "supported" | "unsupported" | "failed";
+    readonly version?: string;
+  }> {
     if (executable.version !== null) {
       const classified = classifyCliVersion(executable.version);
-      return classified === "supported" ? "supported" : "unsupported";
+      return {
+        status: classified === "supported" ? "supported" : "unsupported",
+        version: executable.version,
+      };
     }
-    if (verifiedVersion?.path === executable.executablePath) {
-      return verifiedVersion.supported ? "supported" : "unsupported";
-    }
+    // An external binary can be replaced in place, so its version is checked before every read.
     const versionProbe = yield* Effect.scoped(
       Effect.gen(function* () {
         const child = yield* spawner.spawn(
@@ -339,14 +350,12 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       }),
     ).pipe(Effect.timeout(VERSION_TIMEOUT), Effect.option);
     if (Option.isNone(versionProbe) || versionProbe.value.exitCode !== 0) {
-      return "failed";
+      return { status: "failed" };
     }
     const classified = classifyCliVersion(versionProbe.value.output);
-    if (classified === "unknown") {
-      return "failed";
-    }
-    verifiedVersion = { path: executable.executablePath, supported: classified === "supported" };
-    return classified;
+    return classified === "unknown"
+      ? { status: "failed" }
+      : { status: classified, version: versionProbe.value.output.trim() };
   });
 
   const read = Effect.fn("antigravityUsageLimits.read")(function* () {
@@ -379,24 +388,10 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     }
     const executable = executableOption.value;
 
-    if (latchedModelTurnPath === executable.executablePath) {
-      return makeUnavailableUsageLimits({
-        checkedAt,
-        reason: "unsupported",
-        message: "Antigravity CLI did not handle /usage as a quota command.",
-      });
-    }
-
-    if (signedOutHoldPath === executable.executablePath) {
-      return makeUnavailableUsageLimits({
-        checkedAt,
-        reason: "probeFailed",
-        message: "Sign in to the Antigravity CLI to view usage limits.",
-      });
-    }
+    if (signedOutHoldPath === executable.executablePath) return signedOutLimits(checkedAt);
 
     const env = buildUsageCliEnv(input.baseEnv);
-    const versionStatus = yield* checkVersion(executable, env);
+    const { status: versionStatus, version } = yield* checkVersion(executable, env);
     if (versionStatus === "unsupported") {
       return makeUnavailableUsageLimits({
         checkedAt,
@@ -409,6 +404,15 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
         checkedAt,
         reason: "probeFailed",
         message: "Could not verify the Antigravity CLI version. Refresh provider status to retry.",
+      });
+    }
+
+    const binary = `${executable.executablePath}@${version}`;
+    if (latchedModelTurn === binary) {
+      return makeUnavailableUsageLimits({
+        checkedAt,
+        reason: "unsupported",
+        message: "Antigravity CLI did not handle /usage as a quota command.",
       });
     }
 
@@ -486,7 +490,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     );
 
     if (antigravityOutputShowsModelTurn(outcome.stdout)) {
-      if (readGeneration === generation) latchedModelTurnPath = executable.executablePath;
+      if (readGeneration === generation) latchedModelTurn = binary;
       return makeUnavailableUsageLimits({
         checkedAt,
         reason: "unsupported",
@@ -500,11 +504,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       outputLooksSignedOut(outcome.stdout)
     ) {
       if (readGeneration === generation) signedOutHoldPath = executable.executablePath;
-      return makeUnavailableUsageLimits({
-        checkedAt,
-        reason: "probeFailed",
-        message: "Sign in to the Antigravity CLI to view usage limits.",
-      });
+      return signedOutLimits(checkedAt);
     }
 
     const windows = antigravityCliUsageWindows(outcome.stdout, requestedAt);
@@ -545,6 +545,10 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
 
   return {
     probe,
+    /** A session proved the sign-in works, so the next read may ask agy again. */
+    releaseSignedOutHold: Effect.sync(() => {
+      signedOutHoldPath = undefined;
+    }),
     clear: Effect.sync(() => {
       lastRead = undefined;
       signedOutHoldPath = undefined;

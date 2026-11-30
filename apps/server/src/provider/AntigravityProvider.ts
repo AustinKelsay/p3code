@@ -211,6 +211,9 @@ interface AntigravityProviderOptions {
   readonly supportsTextGeneration: Effect.Effect<boolean>;
   readonly probeUsage?: Effect.Effect<ServerProviderUsageLimits>;
   readonly clearUsage?: Effect.Effect<void>;
+  readonly releaseUsageHold?: Effect.Effect<void>;
+  /** The last run ended signed in. Health checks do not verify the account after a restart. */
+  readonly savedSignIn?: boolean;
   readonly maintenanceCapabilities?: ProviderMaintenanceCapabilities;
   readonly auth?: { readonly type: string; readonly label: string };
   /** Modes the last session advertised, saved because initialize alone does not report them. */
@@ -328,7 +331,9 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       state.draft.auth.status === "unauthenticated";
     const current = yield* SubscriptionRef.get(metadata);
     // Signed out, agy would start an interactive Google sign-in instead of answering.
-    if (current.draft.auth.status !== "authenticated" || isStaleSignOut(current)) return;
+    const { status } = current.draft.auth;
+    const signedIn = status === "authenticated" || (status === "unknown" && options.savedSignIn);
+    if (!signedIn || isStaleSignOut(current)) return;
     yield* FiberHandle.run(
       usageRead,
       Effect.gen(function* () {
@@ -469,15 +474,6 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         ),
       ),
   });
-  // The managed provider keeps its own copy of the limits, which can outlive a sign-out.
-  const withCurrentUsage = (snapshot: ServerProvider) =>
-    SubscriptionRef.get(metadata).pipe(
-      Effect.map((state): ServerProvider => {
-        const { usageLimits: _managed, ...rest } = snapshot;
-        const { usageLimits } = state.draft;
-        return usageLimits ? { ...rest, usageLimits } : rest;
-      }),
-    );
 
   const onSessionStarted = Effect.fn("AntigravityProvider.onSessionStarted")(function* (
     started: AcpSessionRuntime.AcpSessionRuntimeStartResult,
@@ -545,7 +541,10 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       return [draft.supportedRuntimeModes, next] as const;
     });
     yield* rememberRuntimeModes(previousModes, supportedRuntimeModes);
-    if (!before.draft.usageLimits || before.draft.usageLimits.unavailable) yield* refreshUsage();
+    if (!before.draft.usageLimits || before.draft.usageLimits.unavailable) {
+      if (options.releaseUsageHold) yield* options.releaseUsageHold;
+      yield* refreshUsage();
+    }
   });
 
   const onConfigOptionsUpdated = Effect.fn("AntigravityProvider.onConfigOptionsUpdated")(function* (
@@ -673,11 +672,12 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     snapshot: {
       ...managed,
       getSnapshot,
-      refresh: managed.refresh.pipe(Effect.flatMap(withCurrentUsage)),
-      streamChanges: Stream.merge(
-        managed.streamChanges,
-        Stream.fromPubSub(usageChanges).pipe(Stream.mapEffect(() => getSnapshot)),
-      ).pipe(Stream.mapEffect(withCurrentUsage)),
+      // The managed provider keeps its own copy of the limits, which can outlive a sign-out, so
+      // every snapshot comes from the metadata that holds the account and its limits together.
+      refresh: managed.refresh.pipe(Effect.andThen(getSnapshot)),
+      streamChanges: Stream.merge(managed.streamChanges, Stream.fromPubSub(usageChanges)).pipe(
+        Stream.mapEffect(() => getSnapshot),
+      ),
     },
     onSessionStarted,
     onConfigOptionsUpdated,

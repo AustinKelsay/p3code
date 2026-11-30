@@ -348,17 +348,26 @@ describe("makeAntigravityUsageProbe", () => {
       );
       const first = yield* usage.probe;
       expect(killed).toBe(true);
-      expect(first.unavailable?.reason).toBe("probeFailed");
+      expect(first.unavailable?.reason).toBe("unsupported");
       expect(spawns).toBe(1);
 
       // Hold suppresses further spawns until clear().
       const second = yield* usage.probe;
-      expect(second.unavailable?.reason).toBe("probeFailed");
+      expect(second.unavailable?.reason).toBe("unsupported");
       expect(spawns).toBe(1);
+
+      // The hold outlasts the read interval, until a session proves the sign-in works again.
+      yield* TestClock.adjust("5 minutes");
+      yield* usage.probe;
+      expect(spawns).toBe(1);
+      yield* usage.releaseSignedOutHold;
+      yield* TestClock.adjust("5 minutes");
+      yield* usage.probe;
+      expect(spawns).toBe(2);
 
       yield* usage.clear;
       yield* usage.probe;
-      expect(spawns).toBe(2);
+      expect(spawns).toBe(3);
     }),
   );
 
@@ -456,6 +465,44 @@ describe("makeAntigravityUsageProbe", () => {
       expect(second.windows).toHaveLength(4);
       expect(versionCalls).toBe(2);
     }),
+  );
+
+  it.effect("checks an external binary again after it is replaced in place", () =>
+    Effect.gen(function* () {
+      let version = "1.5.18";
+      let turns = 0;
+      const usage = yield* makeAntigravityUsageProbe({
+        authMethod: "oauth-personal",
+        profileDirectory: "/tmp/t3-profile-missing",
+        baseEnv: {},
+        resolveExecutable: Effect.succeed({
+          executablePath: "/usr/local/bin/agy",
+          source: "path",
+          version: null,
+          managedVersionDirectory: null,
+        }),
+      }).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make((command) => {
+            if (command._tag !== "StandardCommand") return Effect.die("Expected StandardCommand");
+            if (command.args[0] === "--version") {
+              return Effect.succeed(makeMockHandle({ stdout: `agy v${version}\n` }));
+            }
+            turns++;
+            return Effect.succeed(makeMockHandle({ stdout: SAMPLE_USAGE_STDOUT }));
+          }),
+        ),
+      );
+      expect((yield* usage.probe).windows).toHaveLength(4);
+      version = "1.1.0";
+      yield* TestClock.adjust("5 minutes");
+      expect((yield* usage.probe).unavailable?.reason).toBe("unsupported");
+      expect(turns).toBe(1);
+      version = "1.5.18";
+      yield* TestClock.adjust("5 minutes");
+      expect((yield* usage.probe).windows).toHaveLength(4);
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("does not read the shared keyring for a profile with its own sign-in", () =>

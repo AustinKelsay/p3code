@@ -141,6 +141,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     readonly enabled?: boolean;
     readonly safe?: boolean;
     readonly probeUsage?: Effect.Effect<ServerProviderUsageLimits>;
+    readonly savedSignIn?: boolean;
     readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   } = {},
 ) {
@@ -158,6 +159,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
       stampIdentity: (snapshot) => Effect.succeed({ ...snapshot, instanceId, driver }),
       ...(options.auth ? { auth: options.auth } : {}),
       ...(options.probeUsage ? { probeUsage: options.probeUsage } : {}),
+      ...(options.savedSignIn ? { savedSignIn: true } : {}),
       ...(options.rememberedRuntimeModes
         ? { rememberedRuntimeModes: options.rememberedRuntimeModes }
         : {}),
@@ -1075,6 +1077,68 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
         yield* Effect.yieldNow;
         expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toBeUndefined();
       }),
+  );
+
+  it.effect("a delayed sign-out event does not carry the next account's limits", () =>
+    Effect.gen(function* () {
+      const limits = (usedPercent: number): ServerProviderUsageLimits => ({
+        checkedAt: "2026-10-09T12:00:00.000Z",
+        windows: [{ id: "gemini-5h", kind: "session", label: "Gemini · 5-hour", usedPercent }],
+      });
+      const usage = yield* Ref.make(limits(25));
+      const harness = yield* makeHarness({ probeUsage: Ref.get(usage) });
+      yield* harness.initialize;
+      yield* harness.provider.onSessionStarted(started);
+      yield* harness.provider.snapshot.refreshUsage;
+      const seenFirst = yield* Deferred.make<void>();
+      const resume = yield* Deferred.make<void>();
+      const events: Array<ServerProvider> = [];
+      yield* harness.provider.snapshot.streamChanges.pipe(
+        Stream.runForEach((event) =>
+          Effect.gen(function* () {
+            if (yield* Deferred.succeed(seenFirst, undefined)) yield* Deferred.await(resume);
+            events.push(event);
+          }),
+        ),
+        Effect.forkChild,
+      );
+      yield* Effect.yieldNow;
+      yield* Ref.set(harness.probe, Effect.succeed(initializeResult));
+      yield* harness.provider.snapshot.refresh;
+      yield* Deferred.await(seenFirst);
+      yield* harness.provider.onSignedOut;
+      yield* harness.provider.onSignedIn;
+      yield* Ref.set(usage, limits(75));
+      yield* harness.provider.onSessionStarted(started);
+      yield* harness.provider.snapshot.refreshUsage;
+      yield* Deferred.succeed(resume, undefined);
+      yield* Effect.yieldNow.pipe(Effect.repeat({ times: 20 }));
+      expect(events.at(-1)?.usageLimits?.windows[0]?.usedPercent).toBe(75);
+      expect(
+        events.filter((event) => event.auth.status === "unauthenticated" && event.usageLimits),
+      ).toEqual([]);
+    }),
+  );
+
+  it.effect("after a restart, reads limits only if the last run ended signed in", () =>
+    Effect.gen(function* () {
+      const limits: ServerProviderUsageLimits = {
+        checkedAt: "2026-10-09T12:00:00.000Z",
+        windows: [{ id: "gemini-5h", kind: "session", label: "Gemini · 5-hour", usedPercent: 10 }],
+      };
+      const unknown = yield* makeHarness({ probeUsage: Effect.succeed(limits) });
+      yield* unknown.initialize;
+      yield* unknown.provider.snapshot.refreshUsage;
+      expect((yield* unknown.provider.snapshot.getSnapshot).usageLimits).toBeUndefined();
+
+      const saved = yield* makeHarness({ probeUsage: Effect.succeed(limits), savedSignIn: true });
+      const published = yield* saved.nextPublish((snapshot) => !!snapshot.usageLimits);
+      yield* saved.initialize;
+      expect((yield* published)?.usageLimits).toEqual(limits);
+      yield* saved.provider.onSignedOut;
+      yield* saved.provider.snapshot.refreshUsage;
+      expect((yield* saved.provider.snapshot.getSnapshot).usageLimits).toBeUndefined();
+    }),
   );
 
   it.effect("a quota read finishing after sign-out cannot restore account limits", () =>
