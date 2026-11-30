@@ -48,6 +48,7 @@ import {
   resolveThreadFenceInSnapshot,
   setThreadFenced,
 } from "../state/fencing";
+import { moveProjectToBots, readProjectIsBot } from "../state/botProjects";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import {
@@ -151,6 +152,7 @@ export function useThreadActionMenu(input: {
       isPinned: thread.pinnedAt != null,
       isFenced: resolveThreadFenceInSnapshot(readFencingSnapshot(threadRef.environmentId), thread)
         .fenced,
+      isBot: readProjectIsBot(projects, thread),
       isSettled: supports.settlement && thread.settledOverride === "settled",
       autoSettleEnabled: thread.autoSettleDisabledAt == null,
       isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
@@ -264,6 +266,10 @@ export function useThreadActionMenu(input: {
           return;
         case "unfence":
           await setThreadFenced(threadRef.environmentId, threadRef.threadId, false);
+          return;
+        case "move-to-bots":
+        case "move-to-threads":
+          await moveProjectToBots(thread, action === "move-to-bots");
           return;
         case "auto-settle:enabled":
         case "auto-settle:disabled":
