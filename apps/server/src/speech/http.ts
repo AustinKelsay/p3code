@@ -399,6 +399,9 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
           if (Option.isNone(decoded)) return yield* failEnvironmentInvalidRequest("invalid_audio");
           if (decoded.value.encoding === "m4a" && !hasM4aHeader(decoded.value.audio))
             return yield* failEnvironmentInvalidRequest("invalid_audio");
+          if (yield* SpeechPostProcessing.isSpeechContextFenced(decoded.value.options)) {
+            return yield* failEnvironmentInvalidRequest("speech_unavailable");
+          }
           const text = yield* cloud
             .transcribe(
               args.params.provider,

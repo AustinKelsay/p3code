@@ -51,6 +51,7 @@ import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as FencingService from "../fencing/FencingService.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
@@ -188,9 +189,10 @@ const makeVoiceRoutes = (options: {
   readonly streams?: Partial<SpeechSynthesisStreams.SpeechSynthesisStreams["Service"]>;
   readonly speech?: Partial<SpeechService.SpeechService["Service"]>;
   readonly speechLayer?: Layer.Layer<SpeechService.SpeechService>;
+  readonly fencing?: Layer.Layer<FencingService.FencingService>;
 }) => {
   const cloudLayer = makeCloudSpeech(options.cloud);
-  return HttpApiBuilder.layer(HttpApi.make("environment").add(EnvironmentVoiceHttpApi)).pipe(
+  const routes = HttpApiBuilder.layer(HttpApi.make("environment").add(EnvironmentVoiceHttpApi)).pipe(
     Layer.provide(speechHttpApiLayer),
     Layer.provide(
       OpenRouterSignIn.layer.pipe(
@@ -206,6 +208,7 @@ const makeVoiceRoutes = (options: {
     Layer.provide(options.auth),
     Layer.provide(baseDependencies),
   );
+  return options.fencing === undefined ? routes : routes.pipe(Layer.provide(options.fencing));
 };
 
 effectIt.effect.each([false, true])(
@@ -635,7 +638,6 @@ effectIt.effect.each([
     });
   }),
 );
-
 effectIt.effect(
   "surfaces safe download failure detail on /api/voice/models/download and omits raw defects",
   () =>
@@ -731,4 +733,37 @@ effectIt.effect(
         "The environment failed to answer this request (internal_error).",
       );
     }),
+);
+
+effectIt.scoped("blocks cloud voice transcription when the request is fenced", () =>
+  Effect.gen(function* () {
+    const cloudTranscribe = vi.fn(() => Effect.succeed("should not run"));
+    const fencingLayer = FencingService.FencingService.layerTest({});
+    const { handler, dispose } = HttpRouter.toWebHandler(
+      makeVoiceRoutes({
+        auth: principal(AuthOrchestrationOperateScope),
+        cloud: { transcribe: cloudTranscribe as never },
+        fencing: fencingLayer,
+      }).pipe(Layer.provide(HttpServer.layerServices), Layer.provide(NodeServices.layer)),
+      { disableLogger: true },
+    );
+    yield* Effect.addFinalizer(() => Effect.promise(dispose));
+    const context = yield* Layer.build(Layer.mergeAll(fencingLayer, NodeServices.layer));
+    const body = encodeSpeechPcmRequest(new Uint8Array(3200), {
+      ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+      fenced: true,
+    });
+    const response = yield* Effect.promise(() =>
+      handler(
+        new Request("http://localhost/api/voice/cloud/openai/transcribe", {
+          method: "POST",
+          headers: { "content-type": "application/octet-stream" },
+          body,
+        }),
+        context,
+      ),
+    );
+    expect(response.status).toBe(400);
+    expect(cloudTranscribe).not.toHaveBeenCalled();
+  }),
 );

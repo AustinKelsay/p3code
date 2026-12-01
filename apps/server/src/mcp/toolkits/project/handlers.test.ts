@@ -28,6 +28,7 @@ import * as ThreadImportService from "../../../orchestration-v2/ThreadImportServ
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
+import * as FencingService from "../../../fencing/FencingService.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ProviderRegistryMock from "../../../provider/testUtils/providerRegistryMock.ts";
@@ -61,6 +62,8 @@ const clientLaunchHarness = (input: {
   readonly callerThread?: OrchestrationV2ThreadShell;
   readonly isScratchProject?: (projectId: ProjectId) => boolean;
   readonly onDeleteProject?: (projectId: ProjectId) => void;
+  readonly onUpdateProject?: (projectId: ProjectId) => void;
+  readonly fencing?: Layer.Layer<FencingService.FencingService>;
   readonly importThread?: ThreadImportService.ThreadImportService["Service"]["importThread"];
 }) => {
   const projectId = ProjectId.make("project:client-target");
@@ -210,6 +213,14 @@ const clientLaunchHarness = (input: {
                   input.onDeleteProject!(deleteInput.projectId);
                 }).pipe(Effect.andThen(real.delete(deleteInput))),
             }),
+        ...(input.onUpdateProject === undefined
+          ? {}
+          : {
+              update: (updateInput) =>
+                Effect.sync(() => {
+                  input.onUpdateProject!(updateInput.projectId);
+                }).pipe(Effect.andThen(real.update(updateInput))),
+            }),
       }),
     ),
   ).pipe(Layer.provide(layerSupport));
@@ -274,6 +285,7 @@ const clientLaunchHarness = (input: {
       ]),
     }),
     DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer)),
+    ...(input.fencing === undefined ? [] : [input.fencing]),
   );
 
   return Effect.gen(function* () {
@@ -1066,7 +1078,6 @@ it.effect("an agent cannot delete the built-in scratch project, even with force"
     }),
   ),
 );
-
 it.effect("a project read reports the automatic pull that Settings applies", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -1081,4 +1092,43 @@ it.effect("a project read reports the automatic pull that Settings applies", () 
       expect(result.at(-1)?.result).toMatchObject({ id: projectId, autoPull: true });
     }),
   ),
+);
+
+it.effect(
+  "blocks cloud callers from updating or deleting a fenced project via MCP while exposing fenced:true to private callers",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const projectId = ProjectId.make("project:client-target");
+        const touched: string[] = [];
+        const fencingLayer = FencingService.FencingService.layerTest(
+          { fencedProjectIds: [projectId] },
+          [{ instanceId: "codex", driver: "codex" }],
+        );
+        const { call } = yield* clientLaunchHarness({
+          runtimeModeCeiling: "full-access",
+          launched: [],
+          fencing: fencingLayer,
+          onUpdateProject: () => {
+            touched.push("update");
+          },
+          onDeleteProject: () => {
+            touched.push("delete");
+          },
+        });
+
+        const updateDenied = yield* call("t3_project_update", {
+          projectId,
+          title: "Hijacked",
+        });
+        expect(updateDenied.at(-1)?.result).toMatchObject({ code: "capability_denied" });
+
+        const deleteDenied = yield* call("t3_project_delete", {
+          projectId,
+          force: true,
+        });
+        expect(deleteDenied.at(-1)?.result).toMatchObject({ code: "capability_denied" });
+        expect(touched).toEqual([]);
+      }),
+    ),
 );
