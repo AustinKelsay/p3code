@@ -1083,6 +1083,12 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "private-text-generation-model",
+    title: msg("Private text generation model"),
+    to: "/settings/threads",
+    searchTerms: [msg("fenced private text generation titles branch commit voice cleanup")],
+  },
+  {
     id: "thread-title-instructions",
     title: msg("Thread title instructions"),
     to: "/settings/threads",
