@@ -169,7 +169,9 @@ const sendFor = (
     return batches;
   });
 
-it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService test", (it) => {
+it.layer(
+  Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, Layer.succeed(HostProcess.Environment, {})),
+)("AnalyticsService test", (it) => {
   it.effect.each([true, false])("refreshes the cached desktop telemetry setting %s", (cached) =>
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = {
