@@ -33,6 +33,11 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useServerConfigs } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import {
+  isProviderPrivateInSnapshot,
+  setProviderPrivate,
+  useFencingSnapshot,
+} from "../../state/fencing";
+import {
   checkTextGeneratorConfig,
   rereadTextGeneratorModels,
   refreshTextGeneratorModels,
@@ -95,6 +100,7 @@ export function TextGeneratorsSettings({
   const saveSettings = useSaveEnvironmentSettings(environmentId);
   const acceptsUpdates =
     useServerConfigs().get(environmentId)?.environment.capabilities.textGeneratorUpdates === true;
+  const fencingSnapshot = useFencingSnapshot(environmentId);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [removing, setRemoving] = useState<{
     readonly id: ProviderInstanceId;
@@ -122,6 +128,13 @@ export function TextGeneratorsSettings({
         {generators.length === 0 ? <SettingsRow title={gt`No text generators yet`} /> : null}
         {generators.map(([id, config]) => {
           const name = textGeneratorDisplayName(config, messages);
+          const isPrivate = isProviderPrivateInSnapshot(
+            fencingSnapshot,
+            id,
+            name,
+            null,
+            config.baseUrl,
+          );
           return (
             <SettingsItemRow
               key={id}
@@ -135,15 +148,29 @@ export function TextGeneratorsSettings({
                 />
               }
               name={name}
-              detail={<bdi dir="ltr">{config.baseUrl.replace(/^https?:\/\//, "")}</bdi>}
+              detail={
+                <>
+                  {isPrivate ? gt`Private · ` : gt`Cloud · `}
+                  <bdi dir="ltr">{config.baseUrl.replace(/^https?:\/\//, "")}</bdi>
+                </>
+              }
               enabled={config.enabled}
               readOnly={readOnly}
               menuItems={
-                config.enabled ? (
-                  <MenuItem onClick={() => setViewing({ id, config })}>
-                    <T>Show models</T>
+                <>
+                  <MenuItem onClick={() => void setProviderPrivate(environmentId, id, !isPrivate)}>
+                    {isPrivate ? (
+                      <T>Mark as cloud (unfenced)</T>
+                    ) : (
+                      <T>Mark as private (fenced)</T>
+                    )}
                   </MenuItem>
-                ) : null
+                  {config.enabled ? (
+                    <MenuItem onClick={() => setViewing({ id, config })}>
+                      <T>Show models</T>
+                    </MenuItem>
+                  ) : null}
+                </>
               }
               onEnabledChange={(enabled) => {
                 const next = { ...config, enabled };
