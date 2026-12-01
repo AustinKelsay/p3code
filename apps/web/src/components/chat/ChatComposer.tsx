@@ -161,6 +161,12 @@ import { attachmentUploadBlockReason } from "../../lib/attachmentUploadState";
 import { useDictationShortcut } from "../../speech/useDictationShortcut";
 import { useDictationSubmissionShortcut } from "../../speech/useDictationSubmissionShortcut";
 import { useEnvironmentSpeechInput } from "../../speech/useEnvironmentSpeechInput";
+import {
+  isProjectFencedInSnapshot,
+  isProviderPrivateInSnapshot,
+  resolveThreadFenceInSnapshot,
+  useFencingSnapshot,
+} from "../../state/fencing";
 import { ComposerSpeechButton, ComposerSpeechRecordingPill } from "./ComposerSpeechButton";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { shortcutLabelForCommand, type ShortcutMatchContext } from "../../keybindings";
@@ -2048,9 +2054,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     isComposerApprovalState ||
     activePendingIsResponding ||
     activePendingProgress?.activeQuestion?.allowCustomAnswer === false;
+  const fencingSnapshot = useFencingSnapshot(environmentId);
+  const composerSpeechFenced = activeThread
+    ? resolveThreadFenceInSnapshot(fencingSnapshot, activeThread).fenced
+    : (activeProjectId ? isProjectFencedInSnapshot(fencingSnapshot, activeProjectId) : false) ||
+      isProviderPrivateInSnapshot(fencingSnapshot, selectedModelSelection.instanceId);
   const speechInput = useEnvironmentSpeechInput({
     environmentId,
     projectId: activeProjectId,
+    threadId: activeThreadId,
+    fenced: composerSpeechFenced,
     projectName,
     ownerKey: questionAttachmentTarget ?? composerDraftTargetKey,
     disabled: dictationDisabled,
