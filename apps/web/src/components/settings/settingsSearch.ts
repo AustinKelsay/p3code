@@ -983,6 +983,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("generated thread titles source control content default provider")],
   },
   {
+    id: "private-text-generation-model",
+    title: msg("Private text generation model"),
+    to: "/settings/threads",
+    searchTerms: [msg("fenced private text generation titles branch commit voice cleanup")],
+  },
+  {
     id: "thread-title-instructions",
     title: msg("Thread title instructions"),
     to: "/settings/threads",
