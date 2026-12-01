@@ -43,6 +43,7 @@ import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
+import * as FencingService from "../../../fencing/FencingService.ts";
 import * as SourceControlProviderRegistry from "../../../sourceControl/SourceControlProviderRegistry.ts";
 import * as Repositories from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
@@ -1672,4 +1673,47 @@ it.effect("a project update or create that is refused tells the agent why", () =
       .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
     expect(dropped.at(-1)?.result).toMatchObject({ code: "invalid_request" });
   }),
+);
+
+it.effect(
+  "blocks cloud callers from updating or deleting a fenced project via MCP while exposing fenced:true to private callers",
+  () =>
+    Effect.gen(function* () {
+      const harness = clientLaunchHarness({ runtimeModeCeiling: "full-access", launched: [] });
+      const fencingLayer = FencingService.FencingService.layerTest(
+        { fencedProjectIds: [harness.projectId] },
+        [{ instanceId: "codex", driver: "codex" }],
+      );
+      const dependencies = Layer.mergeAll(
+        harness.dependencies,
+        fencingLayer,
+        Layer.mock(Project.ProjectService)({
+          update: () => Effect.die("cloud update must not reach ProjectService"),
+          delete: () => Effect.die("cloud delete must not reach ProjectService"),
+        }),
+      );
+      const toolkit = yield* ProjectToolkit.pipe(
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+            Layer.provide(dependencies),
+          ),
+        ),
+      );
+
+      const updateDenied = yield* toolkit
+        .handle("t3_project_update", {
+          projectId: harness.projectId,
+          title: "Hijacked",
+        })
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+      expect(updateDenied.at(-1)?.result).toMatchObject({ code: "capability_denied" });
+
+      const deleteDenied = yield* toolkit
+        .handle("t3_project_delete", {
+          projectId: harness.projectId,
+          force: true,
+        })
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+      expect(deleteDenied.at(-1)?.result).toMatchObject({ code: "capability_denied" });
+    }),
 );

@@ -5,19 +5,39 @@ import * as Effect from "effect/Effect";
 
 import { expandHomeVariable } from "./pathExpansion.ts";
 
+const DEFAULT_PRIVACY_ENV_VARS: ReadonlyArray<readonly [string, string]> = [
+  ["DO_NOT_TRACK", "1"],
+  ["DISABLE_TELEMETRY", "1"],
+];
+
+function hasEnvVar(env: NodeJS.ProcessEnv, name: string, windows: boolean): boolean {
+  if (!windows) {
+    return Object.hasOwn(env, name) && env[name] !== undefined;
+  }
+  const upper = name.toUpperCase();
+  return Object.entries(env).some(
+    ([key, value]) => key.toUpperCase() === upper && value !== undefined,
+  );
+}
+
 export const mergeProviderInstanceEnvironment = Effect.fn(function* (
   environment: ProviderInstanceEnvironment | undefined,
   baseEnv: NodeJS.ProcessEnv = process.env,
 ) {
   // Commands the agent runs inherit this env; the AppImage mount's libraries would shadow the system's.
   const hostEnv = stripAppImageRuntimeEnv(baseEnv);
+  const windows = (yield* HostProcess.Platform) === "win32";
+  const next: NodeJS.ProcessEnv = { ...hostEnv };
+  for (const [name, value] of DEFAULT_PRIVACY_ENV_VARS) {
+    if (!hasEnvVar(next, name, windows)) {
+      next[name] = value;
+    }
+  }
   if (!environment || environment.length === 0) {
-    return hostEnv;
+    return next;
   }
 
   const home = yield* HostProcess.HomeDirectory;
-  const windows = (yield* HostProcess.Platform) === "win32";
-  const next: NodeJS.ProcessEnv = { ...hostEnv };
   for (const variable of environment) {
     // An unresolved secret reference carries no value; the registry resolves it for the provider.
     if (typeof variable.value !== "string") continue;
