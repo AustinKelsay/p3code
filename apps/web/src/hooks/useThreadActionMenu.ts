@@ -111,6 +111,7 @@ export function useThreadActionMenu(input: {
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
+  const sidebarBotsTabEnabled = useClientSettings((s) => s.sidebarBotsTabEnabled);
   const { copyToClipboard: copyPathToClipboard } = useCopyToClipboard<{ path: string }>({
     onError: (error) => failureToast(m(msg("Failed to copy path")), error),
   });
@@ -152,7 +153,7 @@ export function useThreadActionMenu(input: {
       isPinned: thread.pinnedAt != null,
       isFenced: resolveThreadFenceInSnapshot(readFencingSnapshot(threadRef.environmentId), thread)
         .fenced,
-      isBot: readProjectIsBot(projects, thread),
+      isBot: sidebarBotsTabEnabled ? readProjectIsBot(projects, thread) : null,
       isSettled: supports.settlement && thread.settledOverride === "settled",
       autoSettleEnabled: thread.autoSettleDisabledAt == null,
       isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),

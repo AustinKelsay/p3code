@@ -152,6 +152,13 @@ describe("searchSettings", () => {
     });
   });
 
+  it("finds the sidebar Bots tab setting", () => {
+    expect(searchSettings("bots tab")[0]).toMatchObject({
+      id: "bots-tab",
+      to: "/settings/general",
+    });
+  });
+
   it("matches normalized title substrings", () => {
     expect(searchSettings("  WORD   WRAP  ", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
     expect(searchSettings("glass").map((item) => item.id)).toEqual(["setting-glass-opacity"]);

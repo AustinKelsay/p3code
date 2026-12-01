@@ -332,6 +332,16 @@ describe("ClientSettings notifications", () => {
   });
 });
 
+describe("ClientSettings sidebar Bots tab", () => {
+  it("defaults off and decodes explicit patches", () => {
+    expect(decodeClientSettings({}).sidebarBotsTabEnabled).toBe(false);
+    expect(decodeClientSettingsPatch({})).not.toHaveProperty("sidebarBotsTabEnabled");
+    expect(decodeClientSettingsPatch({ sidebarBotsTabEnabled: true })).toEqual({
+      sidebarBotsTabEnabled: true,
+    });
+  });
+});
+
 describe("ClientSettings quit confirmation", () => {
   it.each([
     [true, "hold"],
