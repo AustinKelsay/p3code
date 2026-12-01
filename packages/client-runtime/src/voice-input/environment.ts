@@ -30,6 +30,7 @@ import { msg } from "gt-i18n";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import type { PreparedConnection } from "../connection/model.ts";
@@ -361,6 +362,11 @@ export const postProcessEnvironmentTranscript = (
   },
   options: SpeechPostProcessingOptions,
   canSend: () => boolean,
+  fencing?: {
+    readonly fenced?: boolean | undefined;
+    readonly projectId?: ProjectId | undefined;
+    readonly threadId?: ThreadId | undefined;
+  },
 ) =>
   request({
     group: "voice",
@@ -370,7 +376,17 @@ export const postProcessEnvironmentTranscript = (
     canSend,
     timeoutMs: INFERENCE_OR_DOWNLOAD_TIMEOUT_MS,
     run: ({ client, headers }) =>
-      client.postProcess({ headers, payload: { transcript, draft, options } }),
+      client.postProcess({
+        headers,
+        payload: {
+          transcript,
+          draft,
+          options,
+          ...(fencing?.fenced !== undefined ? { fenced: fencing.fenced } : {}),
+          ...(fencing?.projectId !== undefined ? { projectId: fencing.projectId } : {}),
+          ...(fencing?.threadId !== undefined ? { threadId: fencing.threadId } : {}),
+        },
+      }),
   });
 
 export const updateEnvironmentSpeechAcceleration = (
