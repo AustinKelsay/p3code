@@ -187,6 +187,12 @@ import {
   ComposerSpeechControls,
   ComposerSpeechNotice,
 } from "./ComposerSpeechButton";
+import {
+  isProjectFencedInSnapshot,
+  isProviderPrivateInSnapshot,
+  resolveThreadFenceInSnapshot,
+  useFencingSnapshot,
+} from "../../state/fencing";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { shortcutLabelForCommand, type ShortcutMatchContext } from "../../keybindings";
 import {
@@ -2243,9 +2249,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             }),
         })
       : undefined;
+  const fencingSnapshot = useFencingSnapshot(environmentId);
+  const composerSpeechFenced = activeThread
+    ? resolveThreadFenceInSnapshot(fencingSnapshot, activeThread).fenced
+    : (activeProjectId ? isProjectFencedInSnapshot(fencingSnapshot, activeProjectId) : false) ||
+      isProviderPrivateInSnapshot(fencingSnapshot, selectedModelSelection.instanceId);
   const speechInput = useEnvironmentSpeechInput({
     environmentId,
     projectId: activeProjectId,
+    threadId: activeThreadId,
+    fenced: composerSpeechFenced,
     projectName,
     ownerKey: questionAttachmentTarget ?? composerDraftTargetKey,
     disabled: dictationDisabled,

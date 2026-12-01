@@ -220,6 +220,12 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
     }),
   ),
   interactionMode: Schema.optional(OrchestratorMcpInteractionMode),
+  allowCloudFromFenced: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "Required when a fenced thread delegates to a non-private (cloud) provider after scrubbing sensitive data per the `unfenced` skill (~/.agents/skills/unfenced/SKILL.md).",
+    }),
+  ),
 });
 export type OrchestratorMcpDelegateTaskInput = typeof OrchestratorMcpDelegateTaskInput.Type;
 
@@ -334,6 +340,12 @@ export const OrchestratorMcpCreateThreadRequest = Schema.Struct({
   target: Schema.optional(OrchestratorMcpTarget),
   runtimeMode: Schema.optional(OrchestratorMcpRuntimeMode),
   interactionMode: Schema.optional(OrchestratorMcpInteractionMode),
+  allowCloudFromFenced: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "Required when a fenced thread delegates to a non-private (cloud) provider after scrubbing sensitive data per the `unfenced` skill (~/.agents/skills/unfenced/SKILL.md).",
+    }),
+  ),
 });
 export type OrchestratorMcpCreateThreadRequest = typeof OrchestratorMcpCreateThreadRequest.Type;
 
@@ -343,6 +355,12 @@ export const OrchestratorMcpCreateThreadsInput = Schema.Struct({
     Schema.isMaxLength(20),
   ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+  allowCloudFromFenced: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "Required when a fenced thread creates cloud threads after scrubbing sensitive data per the `unfenced` skill (~/.agents/skills/unfenced/SKILL.md).",
+    }),
+  ),
 });
 export type OrchestratorMcpCreateThreadsInput = typeof OrchestratorMcpCreateThreadsInput.Type;
 
@@ -479,6 +497,8 @@ export const OrchestratorMcpThreadListItem = Schema.Struct({
   pendingBackgroundTasks: Schema.optional(Schema.Array(OrchestratorMcpThreadBackgroundTask)),
   /** A question or approval waits on an answer. Absent from linked environments that predate it. */
   waitingForInput: Schema.optional(Schema.Boolean),
+  /** Whether this thread is fenced (private). */
+  fenced: Schema.optional(Schema.Boolean),
   parentThreadId: Schema.NullOr(ThreadId),
   relationshipToParent: Schema.NullOr(Schema.Literals(["fork", "subagent"])),
   readOnly: OrchestratorMcpThreadReadOnly,
@@ -561,6 +581,8 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   blockedOnThreadWait: Schema.optional(Schema.Boolean),
   /** Absent from linked environments that predate it. */
   pendingBackgroundTasks: Schema.optional(Schema.Array(OrchestratorMcpThreadBackgroundTask)),
+  /** Whether this thread is fenced (private). */
+  fenced: Schema.optional(Schema.Boolean),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
@@ -631,6 +653,12 @@ export const OrchestratorMcpThreadSendInput = Schema.Struct({
     }),
   ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+  allowCloudFromFenced: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "Required when a fenced thread sends a message to a non-private (cloud) thread after scrubbing sensitive data per the `unfenced` skill (~/.agents/skills/unfenced/SKILL.md).",
+    }),
+  ),
 });
 export type OrchestratorMcpThreadSendInput = typeof OrchestratorMcpThreadSendInput.Type;
 
@@ -753,6 +781,8 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
   runtimeModes: Schema.optional(Schema.Array(RuntimeMode)),
   canRunChildTask: Schema.Boolean,
   canRunCrossProviderChildTask: Schema.Boolean,
+  /** Whether this provider is private (inside the fence). Cloud providers are false. */
+  private: Schema.optional(Schema.Boolean),
   constraints: Schema.Array(Schema.String),
 });
 export type OrchestratorMcpProviderCapability = typeof OrchestratorMcpProviderCapability.Type;

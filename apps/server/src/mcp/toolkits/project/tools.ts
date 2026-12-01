@@ -57,6 +57,11 @@ const shared = {
     SecureRandom.SecureRandom,
   ],
 };
+const ProjectWithFence = Schema.Struct({
+  ...Project.fields,
+  fenced: Schema.optional(Schema.Boolean),
+});
+
 const ProjectListTool = Tool.make("t3_project_list", {
   ...shared,
   description: "List projects. Pages can shift.",
@@ -66,7 +71,7 @@ const ProjectListTool = Tool.make("t3_project_list", {
     limit: Schema.optional(clampedPositiveInt(100)),
   }),
   success: Schema.Struct({
-    projects: Schema.Array(Project),
+    projects: Schema.Array(ProjectWithFence),
     nextCursor: Schema.NullOr(NonNegativeInt),
   }),
 })
@@ -79,6 +84,7 @@ const ProjectReadTool = Tool.make("t3_project_read", {
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,
   }),
+  success: ProjectWithFence,
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
@@ -175,6 +181,12 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
       Schema.Boolean.annotate({
         description:
           "Wake you once when its first run ends, only to act on its result. Best effort.",
+      }),
+    ),
+    allowCloudFromFenced: Schema.optional(
+      Schema.Boolean.annotate({
+        description:
+          "Required when a fenced thread launches a thread on a non-private (cloud) provider after scrubbing sensitive data per the `unfenced` skill (~/.agents/skills/unfenced/SKILL.md).",
       }),
     ),
     /** Set by a linked environment launching its agent's delegated task here; ignored otherwise. */

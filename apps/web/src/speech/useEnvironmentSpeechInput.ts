@@ -16,6 +16,7 @@ import type {
   EnvironmentSpeechStatus,
   ProjectId,
   SpeechBenchmarkTier,
+  ThreadId,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { chooseSetupSpeechModel } from "@t3tools/shared/speech";
@@ -34,6 +35,7 @@ import {
 } from "../hooks/useSettings";
 import { useIsClientHostEnvironment } from "../state/clientHostEnvironment";
 import { useEnvironment, usePrimaryEnvironmentId } from "../state/environments";
+import { isProjectFencedInSnapshot, useFencingSnapshot } from "../state/fencing";
 import { useEnvironmentScope, usePreparedConnection } from "../state/session";
 import { useAppleSpeechLocales } from "./appleSpeech";
 import { preferredSpeechLanguages } from "./preferredSpeechLanguages";
@@ -95,6 +97,8 @@ type HookInput = {
   readonly environmentId: EnvironmentId;
   /** The draft's project: its vocabulary on that environment and its name become recognition hints. */
   readonly projectId?: ProjectId | null | undefined;
+  readonly threadId?: ThreadId | null | undefined;
+  readonly fenced?: boolean | undefined;
   readonly projectName?: string | null | undefined;
   readonly ownerKey: string;
   readonly disabled?: boolean | undefined;
@@ -198,6 +202,10 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       : null;
   const clientSettings = useClientSettings();
   const projectId = input.projectId ?? null;
+  const fencingSnapshot = useFencingSnapshot(input.environmentId);
+  const isFenced =
+    input.fenced === true ||
+    (projectId !== null && isProjectFencedInSnapshot(fencingSnapshot, projectId));
   const projectWords = useEnvironmentSettings(
     input.environmentId,
     (settings) => resolveProjectSettings(settings, projectId).settings.speechProjectCustomWords,
@@ -250,10 +258,24 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     press.settle();
   };
   const latestSetupRef = useRef(setup);
-  const latestRef = useRef({ input, clientSettings, cleanupPrepared, projectWords, session });
+  const latestRef = useRef({
+    input,
+    clientSettings,
+    cleanupPrepared,
+    projectWords,
+    session,
+    isFenced,
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes committed props before an async completion can read them through the session
   useLayoutEffect(() => {
-    latestRef.current = { input, clientSettings, cleanupPrepared, projectWords, session };
+    latestRef.current = {
+      input,
+      clientSettings,
+      cleanupPrepared,
+      projectWords,
+      session,
+      isFenced,
+    };
     latestSetupRef.current = setup;
   });
   const mountedRef = useRef(false);
@@ -345,6 +367,9 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       const current = latestRef.current;
       return {
         environmentId: current.input.environmentId,
+        projectId: current.input.projectId ?? null,
+        threadId: current.input.threadId ?? null,
+        fenced: current.isFenced,
         projectName: current.input.projectName ?? null,
         projectWords: current.projectWords,
         clientSettings: current.clientSettings,
@@ -549,6 +574,16 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     }
     if (!prepared) return;
     if (cloudProvider) {
+      if (latestRef.current.isFenced) {
+        toastManager.add({
+          type: "error",
+          title: m(msg("Cloud voice transcription is blocked on fenced threads")),
+          description: m(
+            msg("Switch voice transcription to a local model or Apple Speech in Voice settings."),
+          ),
+        });
+        return;
+      }
       await session.start(createTarget());
       return;
     }

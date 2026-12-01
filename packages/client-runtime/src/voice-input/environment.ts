@@ -18,11 +18,13 @@ import type {
   CloudSpeechModelId,
   CloudSpeechProvider,
   EnvironmentSpeechModelDownload,
+  ProjectId,
   SettingsSecretValue,
   SpeechAcceleration,
   SpeechModelUnloadTimeout,
   SpeechTranscriptionOptions,
   SpeechPostProcessingOptions,
+  ThreadId,
 } from "@t3tools/contracts";
 
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
@@ -348,6 +350,11 @@ export const postProcessEnvironmentTranscript = (
   },
   options: SpeechPostProcessingOptions,
   canSend: () => boolean,
+  fencing?: {
+    readonly fenced?: boolean | undefined;
+    readonly projectId?: ProjectId | undefined;
+    readonly threadId?: ThreadId | undefined;
+  },
 ) =>
   request({
     group: "voice",
@@ -357,7 +364,17 @@ export const postProcessEnvironmentTranscript = (
     canSend,
     timeoutMs: INFERENCE_OR_DOWNLOAD_TIMEOUT_MS,
     run: ({ client, headers }) =>
-      client.postProcess({ headers, payload: { transcript, draft, options } }),
+      client.postProcess({
+        headers,
+        payload: {
+          transcript,
+          draft,
+          options,
+          ...(fencing?.fenced !== undefined ? { fenced: fencing.fenced } : {}),
+          ...(fencing?.projectId !== undefined ? { projectId: fencing.projectId } : {}),
+          ...(fencing?.threadId !== undefined ? { threadId: fencing.threadId } : {}),
+        },
+      }),
   });
 
 export const updateEnvironmentSpeechAcceleration = (

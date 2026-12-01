@@ -58,6 +58,12 @@ import { parseGitCloneProgressLine } from "../project/gitCloneProgress.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import {
+  isFencingConfigured,
+  isProjectFencedIfConfigured,
+  isProviderPrivateIfConfigured,
+  RequirePrivateTextGeneration,
+} from "../fencing/FencingService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
@@ -717,27 +723,34 @@ const make = Effect.gen(function* () {
                   yield* providerRegistry.getProviders,
                   input.projectId,
                 );
-          return yield* textGeneration
-            .generateBranchName({
-              naming: {
-                mode: settings.branchNamingMode,
-                prefix: settings.branchNamePrefix,
-                instructions: settings.branchNameInstructions,
-              },
-              cwd,
-              message: message.text,
-              attachments: message.attachments,
-              ...(message.context ? { context: message.context } : {}),
-              modelSelection,
-              projectId: input.projectId,
-              responseTimeout: BRANCH_NAME_TIMEOUT,
-            })
-            .pipe(
-              Effect.map((result) => ({
-                branch: result.branch,
-                exactName: settings.branchNamingMode === "custom",
-              })),
-            );
+          const requirePrivate =
+            (yield* isFencingConfigured) &&
+            ((yield* isProjectFencedIfConfigured(input.projectId)) ||
+              (yield* isProviderPrivateIfConfigured(input.modelSelection.instanceId)));
+          const generateBranch = textGeneration.generateBranchName({
+            naming: {
+              mode: settings.branchNamingMode,
+              prefix: settings.branchNamePrefix,
+              instructions: settings.branchNameInstructions,
+            },
+            cwd,
+            message: message.text,
+            attachments: message.attachments,
+            ...(message.context ? { context: message.context } : {}),
+            modelSelection,
+            projectId: input.projectId,
+            responseTimeout: BRANCH_NAME_TIMEOUT,
+          });
+          return yield* (
+            requirePrivate
+              ? generateBranch.pipe(Effect.provideService(RequirePrivateTextGeneration, true))
+              : generateBranch
+          ).pipe(
+            Effect.map((result) => ({
+              branch: result.branch,
+              exactName: settings.branchNamingMode === "custom",
+            })),
+          );
         },
       );
 

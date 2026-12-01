@@ -376,6 +376,9 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
           yield* guard(args.endpoint.identifier);
           const decoded = parseAudio(args.payload);
           if (Option.isNone(decoded)) return yield* failEnvironmentInvalidRequest("invalid_audio");
+          if (yield* SpeechPostProcessing.isSpeechContextFenced(decoded.value.options)) {
+            return yield* failEnvironmentInvalidRequest("speech_unavailable");
+          }
           const text = yield* cloud
             .transcribe(
               args.params.provider,

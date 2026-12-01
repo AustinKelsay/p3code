@@ -21,6 +21,11 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useServerConfigs } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import {
+  isProviderPrivateInSnapshot,
+  setProviderPrivate,
+  useFencingSnapshot,
+} from "../../state/fencing";
+import {
   checkTextGeneratorConfig,
   rereadTextGeneratorModels,
   nextTextGeneratorId,
@@ -91,6 +96,7 @@ export function TextGeneratorsSettings({
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const acceptsUpdates =
     useServerConfigs().get(environmentId)?.environment.capabilities.textGeneratorUpdates === true;
+  const fencingSnapshot = useFencingSnapshot(environmentId);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [removing, setRemoving] = useState<ProviderInstanceId | null>(null);
   const [viewing, setViewing] = useState<Saved | null>(null);
@@ -120,6 +126,13 @@ export function TextGeneratorsSettings({
         ) : null}
         {generators.map(([id, config]) => {
           const name = textGeneratorDisplayName(config, messages);
+          const isPrivate = isProviderPrivateInSnapshot(
+            fencingSnapshot,
+            id,
+            name,
+            null,
+            config.baseUrl,
+          );
           return (
             <SettingsRow
               key={id}
@@ -137,12 +150,21 @@ export function TextGeneratorsSettings({
                 // Indented past the icon so it lines up with the name.
                 <span className="block truncate ps-7.5">
                   {config.enabled ? "" : gt`Off · `}
+                  {isPrivate ? gt`Private · ` : gt`Cloud · `}
                   {config.baseUrl.replace(/^https?:\/\//, "")}
                 </span>
               }
               control={
                 readOnly ? null : (
                   <div className="flex items-center gap-2">
+                    <Button
+                      size="xs"
+                      variant={isPrivate ? "secondary" : "outline"}
+                      onClick={() => void setProviderPrivate(environmentId, id, !isPrivate)}
+                      aria-label={gt("Toggle private fencing for {name}", { name })}
+                    >
+                      {isPrivate ? gt("Private") : gt("Cloud")}
+                    </Button>
                     <Menu>
                       <MenuTrigger
                         render={
@@ -156,6 +178,15 @@ export function TextGeneratorsSettings({
                         <MoreVertical />
                       </MenuTrigger>
                       <MenuPopup align="end">
+                        <MenuItem
+                          onClick={() => void setProviderPrivate(environmentId, id, !isPrivate)}
+                        >
+                          {isPrivate ? (
+                            <T>Mark as cloud (unfenced)</T>
+                          ) : (
+                            <T>Mark as private (fenced)</T>
+                          )}
+                        </MenuItem>
                         <MenuItem onClick={() => setEditing({ id, config })}>
                           <T>Edit</T>
                         </MenuItem>
