@@ -85,6 +85,12 @@ import {
 } from "@t3tools/provider-core/server/handoffBudget";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import {
+  isFencingConfigured,
+  isProjectFencedIfConfigured,
+  RequirePrivateTextGeneration,
+  resolveThreadFenceIfConfigured,
+} from "../fencing/FencingService.ts";
+import {
   conventionalCommitsTextGenerationPolicy,
   customTextGenerationPolicy,
   repositoryConventionsTextGenerationPolicy,
@@ -144,6 +150,7 @@ interface SourceControlTextGenerationSettings {
   readonly modelSelection: ModelSelection;
   readonly projectId: ProjectId | null;
   readonly style: SourceControlWritingStyleSettings;
+  readonly requirePrivate: boolean;
 }
 
 /** A push would run hooks nobody approved as they are now. Nothing was pushed. */
@@ -985,23 +992,37 @@ export const make = Effect.gen(function* () {
     readonly projectId?: ProjectId | undefined;
   }) {
     const settings = yield* serverSettingsService.getSettings;
-    if (!hasProjectSettingsOverrides(settings))
-      return { settings, projectId: null as ProjectId | null };
-    const threadProjectId =
+    const fencingEnabled = yield* isFencingConfigured;
+    if (!hasProjectSettingsOverrides(settings) && !fencingEnabled)
+      return { settings, projectId: null as ProjectId | null, requirePrivate: false };
+    const threadShell =
       input.threadId === undefined
         ? null
-        : yield* threads.getThreadShell(input.threadId).pipe(
-            Effect.map((thread) => thread?.projectId ?? null),
-            Effect.orElseSucceed(() => null),
-          );
+        : yield* threads.getThreadShell(input.threadId).pipe(Effect.orElseSucceed(() => null));
     const projectId =
-      threadProjectId ??
+      threadShell?.projectId ??
       input.projectId ??
       (yield* projects.findActiveByWorkspaceRoot(input.cwd).pipe(
         Effect.map((project) => Option.getOrNull(project)?.projectId ?? null),
         Effect.orElseSucceed(() => null),
       ));
-    return { settings: resolveProjectSettings(settings, projectId).settings, projectId };
+    let requirePrivate = false;
+    if (fencingEnabled) {
+      if (input.threadId !== undefined) {
+        requirePrivate =
+          threadShell === null ? true : (yield* resolveThreadFenceIfConfigured(threadShell)).fenced;
+      }
+      if (!requirePrivate && projectId !== null) {
+        requirePrivate = yield* isProjectFencedIfConfigured(projectId);
+      }
+    }
+    return {
+      settings: hasProjectSettingsOverrides(settings)
+        ? resolveProjectSettings(settings, projectId).settings
+        : settings,
+      projectId,
+      requirePrivate,
+    };
   });
   const readThreadContext = Effect.fnUntraced(
     function* (threadId: ThreadId | undefined) {
@@ -2967,22 +2988,25 @@ export const make = Effect.gen(function* () {
 
       const policy = yield* resolveStylePolicy(input.cwd, input.settings);
 
-      const generated = yield* textGeneration
-        .generateCommitMessage({
-          cwd: input.cwd,
-          branch: input.branch,
-          stagedSummary: limitContext(context.stagedSummary, 8_000),
-          stagedPatch: limitContext(context.stagedPatch, 50_000),
-          ...(input.includeBranch ? { includeBranch: true } : {}),
-          ...(policy ? { policy } : {}),
-          modelSelection: input.settings.modelSelection,
-          projectId: input.settings.projectId,
-        })
-        .pipe(
-          Effect.map((result) =>
-            sanitizeCommitMessage(result, policy?.kind === "conventional_commits"),
-          ),
-        );
+      const generateCommit = textGeneration.generateCommitMessage({
+        cwd: input.cwd,
+        branch: input.branch,
+        stagedSummary: limitContext(context.stagedSummary, 8_000),
+        stagedPatch: limitContext(context.stagedPatch, 50_000),
+        ...(input.includeBranch ? { includeBranch: true } : {}),
+        ...(policy ? { policy } : {}),
+        modelSelection: input.settings.modelSelection,
+        projectId: input.settings.projectId,
+      });
+      const generated = yield* (
+        input.settings.requirePrivate
+          ? generateCommit.pipe(Effect.provideService(RequirePrivateTextGeneration, true))
+          : generateCommit
+      ).pipe(
+        Effect.map((result) =>
+          sanitizeCommitMessage(result, policy?.kind === "conventional_commits"),
+        ),
+      );
 
       return {
         subject: generated.subject,
@@ -3415,7 +3439,7 @@ export const make = Effect.gen(function* () {
           );
           const { history: threadContext, producedBy } = thread;
 
-          return yield* textGeneration.generatePrContent({
+          const generatePr = textGeneration.generatePrContent({
             cwd,
             baseBranch,
             headBranch,
@@ -3429,6 +3453,9 @@ export const make = Effect.gen(function* () {
             modelSelection: settings.modelSelection,
             projectId: settings.projectId,
           });
+          return yield* settings.requirePrivate
+            ? generatePr.pipe(Effect.provideService(RequirePrivateTextGeneration, true))
+            : generatePr;
         }),
       expectedBranch,
     );
@@ -5024,12 +5051,13 @@ export const make = Effect.gen(function* () {
         let preResolvedCommitSuggestion: CommitAndBranchSuggestion | undefined = undefined;
 
         const textGenerationSettings = yield* projectSettingsFor(input).pipe(
-          Effect.flatMap(({ settings, projectId }) =>
+          Effect.flatMap(({ settings, projectId, requirePrivate }) =>
             settings.sourceControlWriterModelSelection === null
               ? Effect.succeed({
                   modelSelection: settings.textGenerationModelSelection,
                   projectId,
                   style: settings.sourceControlWritingStyle,
+                  requirePrivate,
                 })
               : providerRegistry.getProviders.pipe(
                   Effect.map((providers) => ({
@@ -5040,6 +5068,7 @@ export const make = Effect.gen(function* () {
                     ),
                     projectId,
                     style: settings.sourceControlWritingStyle,
+                    requirePrivate,
                   })),
                 ),
           ),

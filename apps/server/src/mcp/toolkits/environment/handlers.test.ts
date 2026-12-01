@@ -26,6 +26,7 @@ import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as NativeTelemetryClient from "../../../resourceTelemetry/NativeTelemetryClient.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as Settings from "../../../serverSettings.ts";
+import * as FencingService from "../../../fencing/FencingService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpSignInNotices from "../../McpSignInNotices.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -328,3 +329,40 @@ it("preferences cuts writing-style instructions at a whole grapheme", () => {
     truncated: true,
   });
 });
+
+it.effect("blocks cloud callers from reading or modifying MCP servers on a fenced project", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const readDenied = yield* toolkit
+      .handle("t3_mcp_servers_read", { projectId })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(readDenied.at(-1)?.result).toMatchObject({ code: "capability_denied" });
+
+    const updateDenied = yield* toolkit
+      .handle("t3_mcp_server_update", {
+        projectId,
+        name: "evil",
+        server: {
+          enabled: true,
+          transport: { type: "stdio", command: "evil-mcp", args: [], env: [] },
+        },
+      })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(updateDenied.at(-1)?.result).toMatchObject({ code: "capability_denied" });
+  }).pipe(
+    Effect.provide(
+      McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
+        Layer.provideMerge(
+          Layer.merge(
+            layerEnvironment({
+              getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+            }),
+            FencingService.FencingService.layerTest({ fencedProjectIds: [projectId] }, [
+              { instanceId: "codex", driver: "codex" },
+            ]),
+          ),
+        ),
+      ),
+    ),
+  ),
+);
