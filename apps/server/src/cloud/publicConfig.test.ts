@@ -5,6 +5,8 @@ import * as Result from "effect/Result";
 
 import {
   hostedAppUrlConfig,
+  isCloudPublicConfigEnabled,
+  isT3ConnectEnabled,
   makeCloudCliOAuthConfig,
   makeRelayUrlConfig,
   resolveRelayClientTracingConfig,
@@ -79,4 +81,31 @@ it("product opt-out disables relay tracing with either built-in or runtime crede
     ),
     null,
   );
+});
+
+it("disables T3 Connect by default even when relay and Clerk config are provided", () => {
+  const fullEnv = {
+    T3CODE_RELAY_URL: "https://relay.example.test",
+    T3CODE_CLERK_PUBLISHABLE_KEY: "pk_test_example",
+    T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: "oauth_client_example",
+  };
+  const fallback = {
+    relayUrl: "https://embedded.example.test",
+    clerkPublishableKey: "pk_test_embedded",
+    clerkCliOAuthClientId: "oauth_client_embedded",
+  };
+
+  assert.equal(isT3ConnectEnabled({}), false);
+  assert.equal(isT3ConnectEnabled(fullEnv), false);
+  assert.equal(isT3ConnectEnabled({ P3CODE_ENABLE_T3_CONNECT: "0" }), false);
+  assert.equal(isT3ConnectEnabled({ P3CODE_ENABLE_T3_CONNECT: "false" }), false);
+  assert.equal(isCloudPublicConfigEnabled(fullEnv, fallback), false);
+
+  assert.equal(isT3ConnectEnabled({ P3CODE_ENABLE_T3_CONNECT: "1" }), true);
+  assert.equal(isT3ConnectEnabled({ P3CODE_ENABLE_T3_CONNECT: "true" }), true);
+  assert.equal(
+    isCloudPublicConfigEnabled({ ...fullEnv, P3CODE_ENABLE_T3_CONNECT: "1" }, fallback),
+    true,
+  );
+  assert.equal(isCloudPublicConfigEnabled({ P3CODE_ENABLE_T3_CONNECT: "1" }, {}), false);
 });

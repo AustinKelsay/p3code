@@ -51,9 +51,10 @@ vi.mock(import("~/cloud/linkEnvironment"), async (original) => {
       ),
   };
 });
+let cloudPublicConfigEnabled = true;
 vi.mock(import("~/cloud/publicConfig"), async (original) => ({
   ...(await original()),
-  hasCloudPublicConfig: () => true,
+  hasCloudPublicConfig: () => cloudPublicConfigEnabled,
 }));
 vi.mock(import("~/state/session"), async (original) => ({
   ...(await original()),
@@ -123,5 +124,18 @@ describe("CloudLinkRow", () => {
     answer();
     await expect.element(toggle).toBeChecked();
     expect(server).toMatchObject({ started: 1, interrupted: 0 });
+  });
+
+  it("shows the P3 Code disabled notice when T3 Connect is off by default", async () => {
+    cloudPublicConfigEnabled = false;
+    try {
+      await using screen = await render(
+        <AccessRow environmentId={EnvironmentId.make("connect-disabled")} />,
+      );
+      await expect.element(screen.getByText("T3 Connect (third-party cloud relay)")).toBeVisible();
+      await expect.element(screen.getByText("Disabled in P3 Code")).toBeVisible();
+    } finally {
+      cloudPublicConfigEnabled = true;
+    }
   });
 });
