@@ -8,12 +8,22 @@ afterEach(() => {
 });
 
 describe("hasCloudPublicConfig", () => {
+  it("stays disabled by default in P3 Code even when relay and Clerk keys are set", () => {
+    vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", `pk_live_${btoa("clerk.example.com$")}`);
+    vi.stubEnv("VITE_CLERK_JWT_TEMPLATE", "t3-relay");
+    vi.stubEnv("VITE_T3CODE_RELAY_URL", "https://relay.example.test");
+    vi.stubGlobal("window", { location: new URL("https://example.com") });
+
+    expect(hasCloudPublicConfig()).toBe(false);
+  });
+
   it("uses desktop defaults only when the frontend has no Connect deployment", () => {
     const connectConfig = {
       clerkPublishableKey: `pk_live_${btoa("clerk.example.com$")}`,
       clerkJwtTemplate: "desktop",
       relayUrl: "https://relay.example.com",
     };
+    vi.stubEnv("VITE_P3CODE_ENABLE_T3_CONNECT", "1");
     vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "");
     vi.stubEnv("VITE_CLERK_JWT_TEMPLATE", "");
     vi.stubEnv("VITE_T3CODE_RELAY_URL", "");
@@ -38,6 +48,7 @@ describe("hasCloudPublicConfig", () => {
   });
 
   it("rejects an insecure relay URL", () => {
+    vi.stubEnv("VITE_P3CODE_ENABLE_T3_CONNECT", "1");
     vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "pk_test_example");
     vi.stubEnv("VITE_CLERK_JWT_TEMPLATE", "t3-relay");
     vi.stubEnv("VITE_T3CODE_RELAY_URL", "http://relay.example.test");
@@ -47,6 +58,7 @@ describe("hasCloudPublicConfig", () => {
 
   describe("browser origins", () => {
     beforeEach(() => {
+      vi.stubEnv("VITE_P3CODE_ENABLE_T3_CONNECT", "1");
       vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", `pk_live_${btoa("clerk.example.com$")}`);
       vi.stubEnv("VITE_CLERK_JWT_TEMPLATE", "t3-relay");
       vi.stubEnv("VITE_T3CODE_RELAY_URL", "https://relay.example.test");
