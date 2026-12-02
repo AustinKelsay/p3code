@@ -39,6 +39,7 @@ import {
   RELAY_URL_SECRET,
 } from "../cloud/config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as FencingService from "../fencing/FencingService.ts";
 import * as AgentAwarenessRelay from "./AgentAwarenessRelay.ts";
 
 const THREAD_ID = ThreadId.make("relay-thread");
@@ -168,6 +169,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
     readonly domainEvents?: Stream.Stream<OrchestrationV2DomainEvent>;
     readonly catchUpThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
     readonly sharedSecrets?: ServerSecretStore.ServerSecretStore["Service"];
+    readonly fencingLayer?: Layer.Layer<FencingService.FencingService>;
   } = {},
 ) {
   const layerPlatform = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
@@ -211,6 +213,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
   const shellReads: ThreadId[] = [];
   const catchUp = { activitySnapshotReads: 0 };
   const threads: AgentAwarenessRelay.AgentAwarenessSource["threads"] = {
+    getThreadShell: (threadId) => options.readShell?.(threadId) ?? Ref.get(currentShell),
     getAgentAwarenessSnapshot: (threadId) =>
       threadId === undefined
         ? Effect.sync(() => {
@@ -286,6 +289,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
     ),
     Effect.provideService(FetchHttpClient.Fetch, fetch),
     Effect.provide(layerPlatform),
+    (effect) => (options.fencingLayer ? effect.pipe(Effect.provide(options.fencingLayer)) : effect),
   );
   return {
     relay,
@@ -1166,5 +1170,34 @@ it.effect("catches up after startup without polling after success", () =>
     assert.equal(catchUp.activitySnapshotReads, 3);
     assert.equal(publications.length, 2);
     assert.equal(publications[1]?.state?.threadId, THREAD_ID);
+  }),
+);
+
+it.effect("never publishes fenced threads to the relay and clears live cards if fenced later", () =>
+  Effect.gen(function* () {
+    const { relay, publications } = yield* makeTestRelay({
+      fencingLayer: FencingService.FencingService.layerTest({
+        fencedProjectIds: [PROJECT_ID],
+      }),
+    });
+    yield* relay.publishThread(THREAD_ID);
+    assert.equal(publications.length, 0);
+
+    // A thread published while open gets cleared with a tombstone (no title/project) once fenced.
+    const fencingLayer = FencingService.FencingService.layerTest({});
+    const fencing = yield* FencingService.FencingService.pipe(Effect.provide(fencingLayer));
+    const live = yield* makeTestRelay({
+      fencingLayer: Layer.succeed(FencingService.FencingService, fencing),
+    });
+    yield* live.relay.publishThread(THREAD_ID);
+    assert.equal(live.publications.length, 1);
+    assert.equal(live.publications[0]?.state?.threadTitle, "Thread");
+
+    yield* fencing.setThreadFenced(THREAD_ID, true);
+    yield* live.relay.publishThread(THREAD_ID);
+    yield* TestClock.adjust("5 seconds");
+    yield* live.relay.drain;
+    assert.equal(live.publications.length, 2);
+    assert.equal(live.publications[1]?.state, null);
   }),
 );
