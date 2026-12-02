@@ -92,7 +92,7 @@ import {
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
   isProviderPrivateInSnapshot,
-  setProviderPrivate,
+  setProviderPrivateDetailed,
   useFencingSnapshot,
 } from "../../state/fencing";
 
@@ -114,6 +114,21 @@ function ProviderPrivacySettingsRow({
   const gt = useGT();
   const snapshot = useFencingSnapshot(environmentId);
   const isPrivate = isProviderPrivateInSnapshot(snapshot, instanceId, displayName, driver);
+  const togglePrivate = (nextPrivate: boolean) => {
+    void setProviderPrivateDetailed(environmentId, instanceId, nextPrivate).then((outcome) => {
+      if (!outcome.ok) {
+        toastManager.add({
+          type: "error",
+          title: gt("Failed to update provider privacy"),
+          description: `${outcome.environmentLabel}: ${outcome.error}`,
+          actionProps: {
+            children: gt("Retry"),
+            onClick: () => togglePrivate(nextPrivate),
+          },
+        });
+      }
+    });
+  };
   return (
     <SettingsRow
       title={gt("Private provider (fenced)")}
@@ -125,7 +140,7 @@ function ProviderPrivacySettingsRow({
           checked={isPrivate}
           disabled={disabled}
           onCheckedChange={(checked) => {
-            void setProviderPrivate(environmentId, instanceId, Boolean(checked));
+            togglePrivate(Boolean(checked));
           }}
           aria-label={gt("Private provider fencing for {provider}", { provider: displayName })}
         />

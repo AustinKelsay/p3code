@@ -136,7 +136,9 @@ import {
   assertCanAccessThreadIfConfigured,
   assertCanCrossToCloudFromFencedIfConfigured,
   canAccessThreadIfConfigured,
+  createIsolatedCloudDelegateWorkspace,
   FENCED_THREAD_ERROR_MESSAGE,
+  FencingService,
   isCallerPrivateIfConfigured,
   isFencingConfigured,
   isProjectFencedIfConfigured,
@@ -1610,6 +1612,15 @@ const make = Effect.gen(function* () {
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
+  const makeFencing = Option.getOrUndefined(yield* Effect.serviceOption(FencingService));
+  const withMakeFencing = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.serviceOption(FencingService).pipe(
+      Effect.flatMap((callTimeFencing) =>
+        Option.isSome(callTimeFencing) || makeFencing === undefined
+          ? effect
+          : effect.pipe(Effect.provideService(FencingService, makeFencing)),
+      ),
+    );
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -2772,7 +2783,7 @@ const make = Effect.gen(function* () {
     return task;
   });
 
-  return OrchestratorMcpService.of({
+  const service = OrchestratorMcpService.of({
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
       const projectId = yield* resolveProjectTarget(scope, parent, input.projectId);
@@ -3467,6 +3478,7 @@ const make = Effect.gen(function* () {
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
       });
+      let isolateWorkspaceForCloudCrossing = false;
       if (!isRetryOfAcceptedDelegation && (yield* isFencingConfigured)) {
         const parentShell = yield* threadManagement
           .getThreadShell(parent.thread.id)
@@ -3478,6 +3490,12 @@ const make = Effect.gen(function* () {
           targetProviderInstanceId: target.modelSelection.instanceId,
           allowCloudFromFenced: input.allowCloudFromFenced,
         });
+        if (
+          sourceFenced &&
+          !(yield* isProviderPrivateIfConfigured(target.modelSelection.instanceId))
+        ) {
+          isolateWorkspaceForCloudCrossing = true;
+        }
       }
       const runtimeMode = yield* resolveRuntimeMode(
         parent.thread.runtimeMode,
@@ -3510,7 +3528,19 @@ const make = Effect.gen(function* () {
           ? { repositories, discoveredOptional: true }
           : { repositories };
       });
-      if (
+      if (isolateWorkspaceForCloudCrossing) {
+        if (input.isolation === "worktree") {
+          return yield* failure(
+            "capability_denied",
+            'Cloud delegation from a fenced thread cannot check out a repository worktree. Omit isolation or use "shared" so the cloud delegate runs in an isolated empty workspace containing only the scrubbed brief.',
+          );
+        }
+        const isolatedWorktreePath = yield* createIsolatedCloudDelegateWorkspace();
+        workspaceStrategy = {
+          type: "existing_worktree",
+          worktreePath: isolatedWorktreePath,
+        };
+      } else if (
         input.isolation === "worktree" &&
         !isRetryOfAcceptedDelegation &&
         (yield* threadLaunch.isNonGitProject(parent.thread.projectId))
@@ -3931,6 +3961,7 @@ const make = Effect.gen(function* () {
                 request.interactionMode,
               );
               yield* assertTargetEnabledForProject(parent, commandId, target);
+              let isolatedCloudWorktreePath: string | null = null;
               if (!isRetryOfAcceptedCreation && (yield* isFencingConfigured)) {
                 const parentShell = yield* threadManagement
                   .getThreadShell(parent.thread.id)
@@ -3944,6 +3975,12 @@ const make = Effect.gen(function* () {
                   targetProviderInstanceId: target.modelSelection.instanceId,
                   allowCloudFromFenced: request.allowCloudFromFenced ?? input.allowCloudFromFenced,
                 });
+                if (
+                  sourceFenced &&
+                  !(yield* isProviderPrivateIfConfigured(target.modelSelection.instanceId))
+                ) {
+                  isolatedCloudWorktreePath = yield* createIsolatedCloudDelegateWorkspace();
+                }
               }
               const title = threadTitle({
                 parentTitle: parent.thread.title,
@@ -3977,8 +4014,8 @@ const make = Effect.gen(function* () {
                   modelSelection: target.modelSelection,
                   runtimeMode,
                   interactionMode,
-                  branch: parent.thread.branch,
-                  worktreePath: parent.thread.worktreePath,
+                  branch: isolatedCloudWorktreePath !== null ? null : parent.thread.branch,
+                  worktreePath: isolatedCloudWorktreePath ?? parent.thread.worktreePath,
                   ...(parent.thread.toolOverrides === undefined
                     ? {}
                     : { toolOverrides: parent.thread.toolOverrides }),
@@ -4709,6 +4746,19 @@ const make = Effect.gen(function* () {
         );
     }),
   });
+  return Object.fromEntries(
+    Object.entries(service).map(([key, value]) => [
+      key,
+      typeof value === "function"
+        ? (...args: ReadonlyArray<unknown>) =>
+            withMakeFencing(
+              (value as (...a: ReadonlyArray<unknown>) => Effect.Effect<unknown, unknown, unknown>)(
+                ...args,
+              ),
+            )
+        : value,
+    ]),
+  ) as typeof service;
 });
 
 export const layer: Layer.Layer<
