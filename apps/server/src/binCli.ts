@@ -43,7 +43,7 @@ import type { updateCommand } from "./cli/update.ts";
 import type { usageCommand } from "./cli/usage.ts";
 import type { workflowCommand } from "./cli/workflow.ts";
 import { isServerRunning } from "./cli/serverStop.ts";
-import { hasCloudPublicConfig } from "./cloud/hasCloudPublicConfig.ts";
+import { hasCloudPublicConfig, T3_CONNECT_DISABLED_MESSAGE } from "./cloud/hasCloudPublicConfig.ts";
 import { extendConnectionAttemptTimeout, keepOutboundFetchOnHttp1 } from "./outboundHttp.ts";
 
 const layerCliRuntime = Layer.mergeAll(
@@ -53,8 +53,7 @@ const layerCliRuntime = Layer.mergeAll(
   FetchHttpClient.layer,
 );
 
-const connectPublicConfigMissingMessage =
-  "T3 Connect commands are unavailable: this build is missing T3 Connect public configuration.";
+const connectPublicConfigMissingMessage = T3_CONNECT_DISABLED_MESSAGE;
 
 class ConnectPublicConfigMissingError extends CliError.UserError {
   override get message() {

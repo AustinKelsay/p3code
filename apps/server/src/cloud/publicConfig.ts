@@ -16,7 +16,6 @@ import {
   buildTimeClerkCliOAuthClientId,
   buildTimeClerkPublishableKey,
   buildTimeRelayUrl,
-  hasCloudPublicConfig,
   readBuildTimeValue,
 } from "./hasCloudPublicConfig.ts";
 
@@ -205,4 +204,9 @@ export function makeCloudCliOAuthConfig({
 
 export const cloudCliOAuthConfig = makeCloudCliOAuthConfig();
 
-export { hasCloudPublicConfig };
+export {
+  hasCloudPublicConfig,
+  isCloudPublicConfigEnabled,
+  isT3ConnectEnabled,
+  T3_CONNECT_DISABLED_MESSAGE,
+} from "./hasCloudPublicConfig.ts";
