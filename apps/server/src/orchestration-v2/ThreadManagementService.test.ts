@@ -18,6 +18,7 @@ import {
 import type {
   OrchestrationV2Command,
   OrchestrationV2Run,
+  OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -45,6 +46,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as FencingService from "../fencing/FencingService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
@@ -77,6 +79,10 @@ import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
 import { runOutcome } from "./RestartBackgroundNote.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+
+const layerReceiptsTest = CommandReceiptStore.layer.pipe(
+  Layer.provide(SqlitePersistence.layerMemory),
+);
 
 const driver = ProviderDriverKind.make("codex");
 const codexInstanceId = ProviderInstanceId.make("codex");
@@ -314,6 +320,158 @@ const startRunningTurn = Effect.fn(function* (threadId: ThreadId) {
   });
   return { run: { ...run, status: "running" as const, startedAt: now }, now };
 });
+
+it.effect(
+  "hard-blocks non-private providers on fenced projects and threads until unfenced or using a private/isolated workspace",
+  () => {
+    const projectId = ProjectId.make("project:thread-management:fenced");
+    const threadId = ThreadId.make("thread:thread-management:fenced");
+    const cloudInstanceId = ProviderInstanceId.make("codex_cloud");
+    const privateInstanceId = ProviderInstanceId.make("local_private");
+    const dispatched: Array<string> = [];
+    const fencingLayer = FencingService.FencingService.layerTest({
+      fencedProjectIds: [projectId],
+      privateProviderInstanceIds: [privateInstanceId],
+    });
+    const layerTest = ThreadManagementService.layer.pipe(
+      Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
+      Layer.provide(
+        Layer.mock(Orchestrator.OrchestratorV2)({
+          getThreadShell: () =>
+            Effect.succeed({
+              id: threadId,
+              projectId,
+              providerInstanceId: privateInstanceId,
+              modelSelection: { instanceId: privateInstanceId, model: "qwen" },
+              worktreePath: null,
+            } as never),
+          getThreadRecords: () =>
+            Effect.succeed({
+              thread: {
+                id: threadId,
+                projectId,
+                deletedAt: null,
+                worktreePath: null,
+                modelSelection: { instanceId: privateInstanceId, model: "qwen" },
+              },
+            } as unknown as OrchestrationV2ThreadProjection),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              dispatched.push(command.type);
+              return { sequence: 1, storedEvents: [] } as never;
+            }),
+        }),
+      ),
+      Layer.provide(
+        ServerSettings.layerTest({
+          providerInstances: {
+            [cloudInstanceId]: { driver: "codex", enabled: true },
+            [privateInstanceId]: { driver: "pi", enabled: true },
+          },
+        }),
+      ),
+      Layer.provideMerge(fencingLayer),
+      Layer.provideMerge(layerReceiptsTest),
+    );
+
+    return Effect.gen(function* () {
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const fencing = yield* FencingService.FencingService;
+
+      // 1. Creating a thread in a fenced project with a cloud model is blocked.
+      const createBlocked = yield* Effect.flip(
+        threads.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("cmd:fenced-create-cloud"),
+          threadId,
+          projectId,
+          title: "Secret work",
+          modelSelection: { instanceId: cloudInstanceId, model: "gpt-5" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        }),
+      );
+      expect(createBlocked).toBeInstanceOf(
+        ThreadManagementService.ThreadManagementProviderInstanceDisabledError,
+      );
+      expect(createBlocked.message).toContain("fenced");
+
+      // 2. Creating a thread in a fenced project with a private model succeeds.
+      yield* threads.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("cmd:fenced-create-private"),
+        threadId,
+        projectId,
+        title: "Secret work",
+        modelSelection: { instanceId: privateInstanceId, model: "qwen" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+
+      // 3. Switching or sending on a fenced thread with a cloud model is blocked.
+      const switchBlocked = yield* Effect.flip(
+        threads.dispatch({
+          type: "thread.model-selection.set",
+          commandId: CommandId.make("cmd:fenced-switch-cloud"),
+          threadId,
+          modelSelection: { instanceId: cloudInstanceId, model: "gpt-5" },
+        }),
+      );
+      expect(switchBlocked.message).toContain("Unfence the thread");
+
+      const sendBlocked = yield* Effect.flip(
+        threads.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("cmd:fenced-send-cloud"),
+          threadId,
+          messageId: MessageId.make("msg:fenced-send-cloud"),
+          text: "Hello",
+          attachments: [],
+          modelSelection: { instanceId: cloudInstanceId, model: "gpt-5" },
+          dispatchMode: { type: "start_or_queue" },
+          createdBy: "user",
+          creationSource: "web",
+        }),
+      );
+      expect(sendBlocked.message).toContain("Unfence the thread");
+
+      // 4. Once the user explicitly unfences the thread, switching and sending to cloud succeed.
+      yield* fencing.setThreadFenced(threadId, false);
+      yield* threads.dispatch({
+        type: "thread.model-selection.set",
+        commandId: CommandId.make("cmd:unfenced-switch-cloud"),
+        threadId,
+        modelSelection: { instanceId: cloudInstanceId, model: "gpt-5" },
+      });
+      yield* threads.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("cmd:unfenced-send-cloud"),
+        threadId,
+        messageId: MessageId.make("msg:unfenced-send-cloud"),
+        text: "Hello",
+        attachments: [],
+        modelSelection: { instanceId: cloudInstanceId, model: "gpt-5" },
+        dispatchMode: { type: "start_or_queue" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+
+      expect(dispatched).toEqual([
+        "thread.create",
+        "thread.model-selection.set",
+        "message.dispatch",
+      ]);
+    }).pipe(Effect.provide(layerTest));
+  },
+);
 
 it.effect.each([
   { label: "fails a send that starts a turn", running: false },
