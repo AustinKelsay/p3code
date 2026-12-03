@@ -3303,10 +3303,7 @@ export default function ChatView(props: ChatViewProps) {
         );
         if (fence.fenced && !targetIsPrivate && instanceId !== currentInstanceId) {
           const providerLabel = targetEntry?.displayName ?? instanceId;
-          const promptText = gt(
-            "This thread is fenced. Unfence it and switch to {provider}? Unfencing allows future turns on this thread to use non-private cloud providers.",
-            { provider: providerLabel },
-          );
+          const promptText = gt`This thread is fenced. Unfence it and switch to ${{ provider: providerLabel }}? Unfencing allows future turns on this thread to use non-private cloud providers.`;
           const api = readLocalApi();
           const confirmSwitch = api
             ? api.dialogs.confirm(promptText)
@@ -3317,7 +3314,7 @@ export default function ChatView(props: ChatViewProps) {
             if (!unfenced.ok) {
               toastManager.add({
                 type: "error",
-                title: gt("Couldn't unfence thread"),
+                title: gt`Couldn't unfence thread`,
                 description: unfenced.error,
               });
               return;
