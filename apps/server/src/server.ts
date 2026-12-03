@@ -912,6 +912,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(SecretResolver.layer),
   // Above the settings it writes when a theme is applied.
   Layer.provideMerge(Layer.merge(EnvironmentTheme.layer, HomeWidgets.layer)),
+).pipe(
   Layer.provideMerge(layerServerSettings),
   Layer.provideMerge(FencingService.layer),
   Layer.provideMerge(layerSourceControlProviderRegistry),
@@ -942,7 +943,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       VendorCliInstallation.layer,
     ),
   ),
-);
+  );
 
 const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(layerPtyAdapter),

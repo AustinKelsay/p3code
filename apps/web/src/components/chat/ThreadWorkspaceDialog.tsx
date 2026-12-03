@@ -6,6 +6,12 @@ import { useMessages, T, useGT } from "gt-react";
 import { FolderXIcon } from "lucide-react";
 import { useState } from "react";
 
+import { useThreadShell } from "../../state/entities";
+import {
+  refreshFencingSnapshot,
+  resolveThreadFenceInSnapshot,
+  useFencingSnapshot,
+} from "../../state/fencing";
 import { projectEnvironment } from "../../state/projects";
 import {
   closeThreadWorkspaceDialog,
@@ -113,9 +119,13 @@ function ContinueWithoutProjectDialog(props: {
   const m = useMessages();
   const { thread, onClose } = props;
   const gt = useGT();
+  const shell = useThreadShell(thread);
+  const fencingSnapshot = useFencingSnapshot(thread.environmentId);
+  const threadFence = shell ? resolveThreadFenceInSnapshot(fencingSnapshot, shell) : null;
   const move = useAtomCommand(projectEnvironment.moveThreadWorkspace, { reportFailure: false });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const preservesThreadFenceOnMove = threadFence?.fenced === true;
   const submit = async () => {
     if (pending) return;
     setPending(true);
@@ -132,6 +142,7 @@ function ContinueWithoutProjectDialog(props: {
       );
       return;
     }
+    void refreshFencingSnapshot(thread.environmentId);
     toastManager.add({
       type: "success",
       title: gt`Thread workspace updated`,
@@ -155,11 +166,21 @@ function ContinueWithoutProjectDialog(props: {
             <T>This thread will continue in an empty folder. Its conversation stays here.</T>
           </DialogDescription>
         </DialogHeader>
-        {error ? (
+        {preservesThreadFenceOnMove || error ? (
           <DialogPanel>
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
+            {preservesThreadFenceOnMove ? (
+              <p className="text-xs text-muted-foreground">
+                <T>
+                  This thread stays fenced after moving so its history cannot be sent to non-private
+                  providers.
+                </T>
+              </p>
+            ) : null}
+            {error ? (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            ) : null}
           </DialogPanel>
         ) : null}
         <DialogFooter>

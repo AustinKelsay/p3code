@@ -140,10 +140,10 @@ export function TextGeneratorsSettings({
               if (!outcome.ok) {
                 toastManager.add({
                   type: "error",
-                  title: gt("Failed to update text generator privacy"),
+                  title: gt`Failed to update text generator privacy`,
                   description: `${outcome.environmentLabel}: ${outcome.error}`,
                   actionProps: {
-                    children: gt("Retry"),
+                    children: gt`Retry`,
                     onClick: () => togglePrivate(nextPrivate),
                   },
                 });
