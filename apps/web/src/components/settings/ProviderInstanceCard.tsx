@@ -119,10 +119,10 @@ function ProviderPrivacySettingsRow({
       if (!outcome.ok) {
         toastManager.add({
           type: "error",
-          title: gt("Failed to update provider privacy"),
+          title: gt`Failed to update provider privacy`,
           description: `${outcome.environmentLabel}: ${outcome.error}`,
           actionProps: {
-            children: gt("Retry"),
+            children: gt`Retry`,
             onClick: () => togglePrivate(nextPrivate),
           },
         });
@@ -131,10 +131,8 @@ function ProviderPrivacySettingsRow({
   };
   return (
     <SettingsRow
-      title={gt("Private provider (fenced)")}
-      description={gt(
-        "Threads that use this provider are fenced automatically and hidden from non-private cloud agents.",
-      )}
+      title={gt`Private provider (fenced)`}
+      description={gt`Threads that use this provider are fenced automatically and hidden from non-private cloud agents.`}
       control={
         <Switch
           checked={isPrivate}
@@ -142,7 +140,7 @@ function ProviderPrivacySettingsRow({
           onCheckedChange={(checked) => {
             togglePrivate(Boolean(checked));
           }}
-          aria-label={gt("Private provider fencing for {provider}", { provider: displayName })}
+          aria-label={gt`Private provider fencing for ${{ provider: displayName }}`}
         />
       }
     />
