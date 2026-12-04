@@ -6066,6 +6066,45 @@ describe("OrchestratorMcpService thread lookup", () => {
     }),
   );
 
+  it.effect(
+    "blocks reading a fenced delegated thread via its unencoded id and hides it from threadNotFound hints",
+    () =>
+      Effect.gen(function* () {
+        const raw = ThreadId.make(`thread:delegated-task:command:mcp:${bareId}:delegate-task:2`);
+        const encoded = ThreadId.make(
+          `thread:delegated-task:${encodeURIComponent(`command:mcp:${bareId}:delegate-task:2`)}`,
+        );
+        const encodedShell = liveThreadShell(encoded);
+        const sent = yield* Ref.make(0);
+        const overrides: Partial<ThreadManagementService.ThreadManagementService["Service"]> = {
+          getProjectThreadRecords: () => Effect.succeed(idleThreadProjection(encodedShell)),
+          getRunCount: () => Effect.succeed(0),
+          getTimelinePage: () =>
+            Effect.succeed({ items: [], totalItems: 0, hasMore: false, hasEarlier: false }),
+        };
+        const fencedService = service([encodedShell], sent, overrides).pipe(
+          Layer.provideMerge(
+            FencingService.FencingService.layerTest({
+              fencedThreadIds: [encoded],
+            }),
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const readError = yield* mcp.readThread(client, { threadId: raw }).pipe(Effect.flip);
+          assert.equal(readError.code, "capability_denied");
+          assert.include(readError.message, "fenced");
+
+          const sendError = yield* mcp
+            .sendToThread(client, { threadId: raw, message: "hello" })
+            .pipe(Effect.flip);
+          assert.equal(sendError.code, "thread_not_found");
+          assert.notInclude(sendError.message, encoded);
+          assert.equal(yield* Ref.get(sent), 0);
+        }).pipe(Effect.provide(fencedService));
+      }),
+  );
+
   it.effect("points a pasted thread link at the thread it names", () =>
     Effect.gen(function* () {
       const delegated = liveThreadShell(ThreadId.make("thread:delegated-task:command%3Amcp%3Aabc"));
