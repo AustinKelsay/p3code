@@ -4685,7 +4685,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread lookup", (it) => {
         const encodedShell = liveThreadShell(encoded);
         const sent = yield* Ref.make(0);
         const overrides: Partial<ThreadManagementService.ThreadManagementService["Service"]> = {
-          getProjectThreadRecords: () => Effect.succeed(idleThreadProjection(encodedShell)),
+          getProjectThreadRecords: () => Effect.die("fenced read must not reach projection"),
           getRunCount: () => Effect.succeed(0),
           getTimelinePage: () =>
             Effect.succeed({ items: [], totalItems: 0, hasMore: false, hasEarlier: false }),
@@ -4709,10 +4709,22 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread lookup", (it) => {
           assert.equal(sendError.code, "thread_not_found");
           assert.notInclude(sendError.message, encoded);
           assert.equal(yield* Ref.get(sent), 0);
+
+          const contextPrefixedRawError = yield* mcp
+            .readThread(client, { threadId: ThreadId.make(`thread_${raw}`) })
+            .pipe(Effect.flip);
+          assert.equal(contextPrefixedRawError.code, "thread_not_found");
+          assert.notInclude(contextPrefixedRawError.message, encoded);
+          assert.notInclude(contextPrefixedRawError.message, "Did you mean");
+
+          const contextPrefixedError = yield* mcp
+            .readThread(client, { threadId: ThreadId.make(`thread_${encoded}`) })
+            .pipe(Effect.flip);
+          assert.equal(contextPrefixedError.code, "thread_not_found");
+          assert.notInclude(contextPrefixedError.message, "Did you mean");
         }).pipe(Effect.provide(fencedService));
       }),
   );
-
 
   it.effect("refuses waiting without orchestration capability before reading the target", () =>
     Effect.gen(function* () {
