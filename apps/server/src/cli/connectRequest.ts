@@ -13,7 +13,12 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
 import * as EnvironmentKeys from "../cloud/environmentKeys.ts";
 import * as HostEnrollment from "../cloud/HostEnrollment.ts";
-import { hasCloudPublicConfig, relayUrlConfig } from "../cloud/publicConfig.ts";
+import {
+  isCloudPublicConfigEnabled,
+  isT3ConnectEnabled,
+  relayUrlConfig,
+  T3_CONNECT_DISABLED_MESSAGE,
+} from "../cloud/publicConfig.ts";
 import { projectLocationFlags } from "./config.ts";
 import { acquireRelayClientForLink, requireConnectAllowed, runCloudCommand } from "./connect.ts";
 import { resolveHostCliHint } from "./invocation.ts";
@@ -98,7 +103,8 @@ export const requestHostEnrollment = Effect.fn("cli.connect.request_host")(funct
   readonly address: string;
   readonly json: boolean;
 }) {
-  if (!hasCloudPublicConfig) return yield* fail("T3 Connect is unavailable in this build.");
+  if (!isT3ConnectEnabled()) return yield* fail(T3_CONNECT_DISABLED_MESSAGE);
+  if (!isCloudPublicConfigEnabled()) return yield* fail("T3 Connect is unavailable in this build.");
   yield* requireConnectAllowed;
   const address = flags.address.trim();
   if (!ADDRESS_PATTERN.test(address)) return yield* fail("Enter a valid email address.");
@@ -214,6 +220,7 @@ const requestCancelCommand = Command.make("cancel", {
     runCloudCommand(
       flags,
       Effect.gen(function* () {
+        if (!isT3ConnectEnabled()) return yield* fail(T3_CONNECT_DISABLED_MESSAGE);
         const record = yield* requireRecord;
         let next = record;
         if (HostEnrollment.isActiveHostRequestStatus(record.status)) {
