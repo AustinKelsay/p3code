@@ -18,8 +18,9 @@ import { afterEach, vi } from "vite-plus/test";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
+import { T3_CONNECT_DISABLED_MESSAGE } from "../cloud/publicConfig.ts";
 import { upsertServiceEnv } from "./service.ts";
-import { connectEnabled, planRoutes, statusCommand, upCommand } from "./up.ts";
+import { connectCommand, connectEnabled, planRoutes, statusCommand, upCommand } from "./up.ts";
 
 const none = Option.none<boolean>();
 
@@ -360,3 +361,33 @@ it("rewrites only the named service.env keys and keeps the user's lines", () => 
     `${long}T3CODE_LAN=false\n`,
   );
 });
+
+it.effect("refuses `t3 connect --for` and `t3 connect request cancel` by default in P3 Code", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-connect-request-disabled-" });
+    const run = Command.runWith(connectCommand, { version: packageJson.version });
+    const runArgs = (args: ReadonlyArray<string>) =>
+      run([...args, "--base-dir", baseDir]).pipe(
+        Effect.provideService(HostProcess.Environment, {}),
+        Effect.exit,
+        Effect.provide(
+          Layer.mergeAll(
+            ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
+            Layer.fresh(TestConsole.layer),
+          ),
+        ),
+      );
+
+    for (const args of [
+      ["--for", "you@example.com"],
+      ["request", "cancel"],
+    ]) {
+      const exit = yield* runArgs(args);
+      expect(exit._tag).toBe("Failure");
+      if (exit._tag === "Failure") {
+        expect(Cause.pretty(exit.cause)).toContain(T3_CONNECT_DISABLED_MESSAGE);
+      }
+    }
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))),
+);
