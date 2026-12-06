@@ -13,6 +13,9 @@ set -euo pipefail
 #   ./scripts/sync-fenced-fork.sh --no-sync --deploy
 #                                                  # skip git rebase; build + deploy current HEAD
 #   ./scripts/sync-fenced-fork.sh --install-local  # install latest built DMG into /Applications/P3 Code.app
+#   ./scripts/sync-fenced-fork.sh --ultra-desktop  # build & install native Linux P3-Code.AppImage on plebdev-ultra
+#   ./scripts/sync-fenced-fork.sh --skip-ultra-desktop
+#                                                  # skip Ultra desktop AppImage during --deploy
 #   ./scripts/sync-fenced-fork.sh --push           # force-with-lease push feat/fenced-threads to origin
 #   ./scripts/sync-fenced-fork.sh --hosts "mac-mini beelink" --no-sync --deploy
 #                                                  # deploy to a subset of hosts/bots
@@ -32,6 +35,8 @@ DO_DEPLOY=0
 INCLUDE_BOTS=0
 SKIP_BUILD=0
 INSTALL_LOCAL_ONLY=0
+ULTRA_DESKTOP_ONLY=0
+SKIP_ULTRA_DESKTOP=0
 PUSH_ORIGIN=0
 HOSTS="$DEFAULT_HOSTS"
 
@@ -50,6 +55,8 @@ while [[ $# -gt 0 ]]; do
       BUILD_DMG=1
       ;;
     --install-local) INSTALL_LOCAL_ONLY=1 ;;
+    --ultra-desktop) ULTRA_DESKTOP_ONLY=1 ;;
+    --skip-ultra-desktop) SKIP_ULTRA_DESKTOP=1 ;;
     --push) PUSH_ORIGIN=1 ;;
     --hosts)
       shift
@@ -60,7 +67,7 @@ while [[ $# -gt 0 ]]; do
       fi
       ;;
     -h|--help)
-      sed -n '4,20p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '4,24p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -118,6 +125,145 @@ install_local_app() {
 if [[ "$INSTALL_LOCAL_ONLY" -eq 1 ]]; then
   VERSION="$(node -p "require('./apps/server/package.json').version")"
   install_local_app "$REPO_ROOT/release/P3-Code-${VERSION}-arm64.dmg"
+  exit 0
+fi
+
+deploy_ultra_desktop() {
+  local version="${1:-$(node -p "require('./apps/server/package.json').version")}"
+  local head_sha
+  head_sha="$(git rev-parse HEAD)"
+  local short_sha="${head_sha:0:10}"
+  echo "==> Building & installing native Linux P3-Code.AppImage on plebdev-ultra (v${version} @ ${short_sha})..."
+
+  local remote_has_commit=0
+  if [[ "$(git rev-parse origin/"$BRANCH" 2>/dev/null || true)" == "$head_sha" ]]; then
+    remote_has_commit=1
+  fi
+
+  local bundle_path=""
+  if [[ "$remote_has_commit" -eq 0 ]]; then
+    bundle_path="/tmp/p3code-ultra-head-$$.bundle"
+    git bundle create "$bundle_path" HEAD >/dev/null
+    ssh plebdev-ultra "mkdir -p ~/.cache/p3code-build"
+    scp "$bundle_path" "plebdev-ultra:~/.cache/p3code-build/head.bundle" >/dev/null
+    rm -f "$bundle_path"
+  fi
+
+  ssh plebdev-ultra "VERSION='$version' HEAD_SHA='$head_sha' BRANCH='$BRANCH' REMOTE_HAS_COMMIT='$remote_has_commit' bash -s" <<'REMOTE'
+set -euo pipefail
+BUILD_ROOT="$HOME/.cache/p3code-build"
+REPO_DIR="$BUILD_ROOT/p3code"
+APP_DIR="$HOME/.local/share/t3code"
+APPIMAGE="$APP_DIR/P3-Code.AppImage"
+ICON_DIR="$HOME/.local/share/icons/hicolor"
+APPS_DIR="$HOME/.local/share/applications"
+DESKTOP_SETTINGS="$HOME/.t3/userdata/desktop-settings.json"
+
+mkdir -p "$BUILD_ROOT" "$APP_DIR" "$APPS_DIR"
+
+if [ ! -d "$REPO_DIR/.git" ]; then
+  git clone --depth 1 --branch "$BRANCH" https://github.com/AustinKelsay/p3code.git "$REPO_DIR"
+fi
+
+cd "$REPO_DIR"
+if [ "$REMOTE_HAS_COMMIT" -eq 1 ]; then
+  git fetch --depth 1 origin "$BRANCH"
+  git reset --hard FETCH_HEAD
+else
+  git fetch "$BUILD_ROOT/head.bundle" HEAD
+  git reset --hard FETCH_HEAD
+  rm -f "$BUILD_ROOT/head.bundle"
+fi
+git clean -fd -e node_modules -e native/resource-monitor/target -e native/hyprland-snap-shot/target >/dev/null 2>&1 || true
+
+ACTUAL_SHA="$(git rev-parse HEAD)"
+if [ "$ACTUAL_SHA" != "$HEAD_SHA" ]; then
+  echo "Ultra build repo SHA mismatch: got $ACTUAL_SHA, expected $HEAD_SHA" >&2
+  exit 1
+fi
+
+HOST_GLIBC="$(ldd --version | head -n 1 | grep -oE '[0-9]+\.[0-9]+$' || echo '2.44')"
+export PATH="$HOME/.local/share/mise/shims:$HOME/.cargo/bin:$PATH"
+mise exec pnpm@latest rust@stable -- bash -lc "
+set -euo pipefail
+export PATH=\"\$PWD/node_modules/.bin:\$PATH\"
+pnpm install --frozen-lockfile
+vp run build:desktop
+rm -rf apps/server/dist/client
+cp -R apps/web/dist apps/server/dist/client
+T3CODE_LINUX_GLIBC_CEILING='$HOST_GLIBC' \
+  node scripts/build-desktop-artifact.ts --platform linux --target AppImage --arch x64 --output-dir release --skip-build
+"
+
+SRC="$REPO_DIR/release/P3-Code-${VERSION}-x86_64.AppImage"
+if [ ! -f "$SRC" ]; then
+  echo "Expected AppImage not found: $SRC" >&2
+  exit 1
+fi
+
+cp -f "$SRC" "$APPIMAGE.new"
+chmod 755 "$APPIMAGE.new"
+mv -f "$APPIMAGE.new" "$APPIMAGE"
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+(
+  cd "$work"
+  "$APPIMAGE" --appimage-extract "*.desktop" >/dev/null 2>&1 || true
+  "$APPIMAGE" --appimage-extract "usr/share/icons/hicolor/*/apps/*" >/dev/null 2>&1 || true
+)
+
+for icon in "$work"/squashfs-root/usr/share/icons/hicolor/*/apps/*; do
+  [ -f "$icon" ] || continue
+  rel="${icon#"$work/squashfs-root/usr/share/icons/hicolor/"}"
+  install -Dm644 "$icon" "$ICON_DIR/$rel"
+done
+gtk-update-icon-cache "$ICON_DIR" &>/dev/null || true
+
+DESKTOP_SRC="$(find "$work/squashfs-root" -maxdepth 1 -name '*.desktop' | head -n 1)"
+sed \
+  -e "s|^Exec=.*|Exec=\"$APPIMAGE\" %U\nTryExec=$APPIMAGE|" \
+  -e "s|^Name=.*|Name=P3 Code|" \
+  -e "/^X-AppImage-Version=/d" \
+  "$DESKTOP_SRC" > "$work/p3code.desktop"
+install -Dm755 "$work/p3code.desktop" "$APPS_DIR/p3code.desktop"
+rm -f "$APPS_DIR/P3 Code.desktop"
+update-desktop-database "$APPS_DIR" &>/dev/null || true
+xdg-mime default p3code.desktop x-scheme-handler/t3code-dev 2>/dev/null || true
+
+# Preserve client-only desktop mode so the app never fights t3code.service for ~/.t3.
+mkdir -p "$(dirname "$DESKTOP_SETTINGS")"
+python3 - "$DESKTOP_SETTINGS" <<'PY'
+import json, os, sys
+p = sys.argv[1]
+data = {}
+if os.path.exists(p):
+    try:
+        loaded = json.load(open(p))
+        if isinstance(loaded, dict):
+            data = loaded
+    except Exception:
+        data = {}
+if data.get("localEnvironmentEnabled") is not False:
+    data["localEnvironmentEnabled"] = False
+    tmp = p + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, p)
+PY
+
+if pgrep -f "/home/plebdev/.local/share/t3code/P3-Code.AppImage" >/dev/null 2>&1; then
+  echo "    plebdev-ultra desktop verified: installed $APPIMAGE (v${VERSION}); P3 Code is currently running — quit and reopen to pick up the new AppImage."
+else
+  echo "    plebdev-ultra desktop verified: installed $APPIMAGE (v${VERSION}); ready to launch."
+fi
+REMOTE
+}
+
+if [[ "$ULTRA_DESKTOP_ONLY" -eq 1 ]]; then
+  deploy_ultra_desktop
   exit 0
 fi
 
@@ -711,7 +857,13 @@ REMOTE
 for h in $HOSTS; do
   case "$h" in
     mac-mini) deploy_mac_mini ;;
-    plebdev-ultra|pleb-cloud) deploy_linux_user_host "$h" ;;
+    plebdev-ultra)
+      deploy_linux_user_host "$h"
+      if [[ "$SKIP_ULTRA_DESKTOP" -eq 0 ]]; then
+        deploy_ultra_desktop "$VERSION"
+      fi
+      ;;
+    pleb-cloud) deploy_linux_user_host "$h" ;;
     beelink|tower) deploy_nixos_host "$h" ;;
     frostr|frostr-edge-1) deploy_frostr ;;
     minibot) deploy_minibot ;;

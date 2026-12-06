@@ -5,8 +5,18 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
 // Both Linux release jobs build on Ubuntu 24.04; this is a build ceiling, not a distro support promise.
-const GLIBC_BUILD_CEILING = "2.39";
+// Host-local Linux builds on newer distros (e.g. Arch/Omarchy) may override via T3CODE_LINUX_GLIBC_CEILING.
+const DEFAULT_GLIBC_BUILD_CEILING = "2.39";
 const readelf = NodeUtil.promisify(NodeChildProcess.execFile);
+
+function resolveGlibcBuildCeiling(): string {
+  const override = process.env.T3CODE_LINUX_GLIBC_CEILING?.trim();
+  if (!override) return DEFAULT_GLIBC_BUILD_CEILING;
+  if (!/^\d+(?:\.\d+)+$/.test(override)) {
+    throw new Error(`Invalid T3CODE_LINUX_GLIBC_CEILING: ${override}`);
+  }
+  return override;
+}
 
 function compareVersions(left: string, right: string): number {
   const a = left.split(".").map(Number);
@@ -40,6 +50,7 @@ export async function scanGlibcNeeds(appOutDir: string): Promise<{
   minimum: string;
   elfCount: number;
 }> {
+  const glibcBuildCeiling = resolveGlibcBuildCeiling();
   let minimum: string | undefined;
   let elfCount = 0;
   async function walk(directory: string): Promise<void> {
@@ -69,9 +80,9 @@ export async function scanGlibcNeeds(appOutDir: string): Promise<{
         });
         if (stderr.trim()) throw new Error(stderr.trim());
         const required = parseGlibcNeeds(stdout);
-        if (required && compareVersions(required, GLIBC_BUILD_CEILING) > 0) {
+        if (required && compareVersions(required, glibcBuildCeiling) > 0) {
           throw new Error(
-            `requires GLIBC_${required}, exceeding build ceiling ${GLIBC_BUILD_CEILING}`,
+            `requires GLIBC_${required}, exceeding build ceiling ${glibcBuildCeiling}`,
           );
         }
         if (required && (!minimum || compareVersions(required, minimum) > 0)) minimum = required;
@@ -86,7 +97,7 @@ export async function scanGlibcNeeds(appOutDir: string): Promise<{
   await walk(appOutDir);
   if (elfCount === 0 || !minimum) throw new Error(`No glibc requirements found in ${appOutDir}`);
   console.log(
-    `[linux-glibc] ${elfCount} ELF files; requires glibc >= ${minimum}; build ceiling ${GLIBC_BUILD_CEILING}`,
+    `[linux-glibc] ${elfCount} ELF files; requires glibc >= ${minimum}; build ceiling ${glibcBuildCeiling}`,
   );
   return { minimum, elfCount };
 }
