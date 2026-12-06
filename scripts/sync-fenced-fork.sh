@@ -16,14 +16,14 @@ set -euo pipefail
 #   ./scripts/sync-fenced-fork.sh --push           # force-with-lease push feat/fenced-threads to origin
 #   ./scripts/sync-fenced-fork.sh --hosts "mac-mini beelink" --no-sync --deploy
 #                                                  # deploy to a subset of hosts/bots
-#                                                  # valid targets: mac-mini plebdev-ultra beelink tower frostr
+#                                                  # valid targets: mac-mini plebdev-ultra pleb-cloud beelink tower frostr
 #                                                  #                minibot ultrabot beebot towerbot
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BRANCH="feat/fenced-threads"
 NODE_SEA_VERSION="26.13.1"
 NODE_SEA_DIR="$HOME/.cache/p3code-node/node-v${NODE_SEA_VERSION}-darwin-arm64"
-DEFAULT_HOSTS="mac-mini plebdev-ultra beelink tower frostr"
+DEFAULT_HOSTS="mac-mini plebdev-ultra pleb-cloud beelink tower frostr"
 DEFAULT_BOTS="minibot ultrabot beebot towerbot"
 
 DO_SYNC=1
@@ -324,12 +324,13 @@ echo "    mac-mini verified: fencing_http=$CODE web_title=$TITLE"
 REMOTE
 }
 
-deploy_plebdev_ultra() {
-  echo "==> Deploying to plebdev-ultra..."
-  ssh plebdev-ultra "mkdir -p ~/.cache/p3code"
-  scp "$LINUX_BIN" "plebdev-ultra:~/.cache/p3code/t3-linux-x64"
-  scp "$CLIENT_TAR" "plebdev-ultra:~/.cache/p3code/client.tar.gz"
-  ssh plebdev-ultra "VERSION='$VERSION' bash -s" <<'REMOTE'
+deploy_linux_user_host() {
+  local host="$1"
+  echo "==> Deploying to $host..."
+  ssh "$host" "mkdir -p ~/.cache/p3code"
+  scp "$LINUX_BIN" "${host}:~/.cache/p3code/t3-linux-x64"
+  scp "$CLIENT_TAR" "${host}:~/.cache/p3code/client.tar.gz"
+  ssh "$host" "VERSION='$VERSION' HOST_NAME='$host' bash -s" <<'REMOTE'
 set -euo pipefail
 VERS_DIR="$HOME/.t3/runtime/versions"
 DEST="$VERS_DIR/$VERSION"
@@ -344,7 +345,7 @@ if [ ! -d "$BASE_DIR/node_modules" ]; then
   BASE_DIR=$(ls -dt "$VERS_DIR"/* 2>/dev/null | head -n 1)
 fi
 if [ -z "${BASE_DIR:-}" ] || [ ! -d "$BASE_DIR/node_modules" ]; then
-  echo "No existing runtime base found in $VERS_DIR on plebdev-ultra" >&2
+  echo "No existing runtime base found in $VERS_DIR on $HOST_NAME" >&2
   exit 1
 fi
 
@@ -394,7 +395,7 @@ done
 
 CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3773/api/fencing)
 TITLE=$(curl -s --max-time 5 http://127.0.0.1:3773/ | grep -o '<title>[^<]*</title>' | head -n 1 || true)
-echo "    plebdev-ultra verified: fencing_http=$CODE web_title=$TITLE"
+echo "    $HOST_NAME verified: fencing_http=$CODE web_title=$TITLE"
 [ "$CODE" = "401" ]
 REMOTE
 }
@@ -710,7 +711,7 @@ REMOTE
 for h in $HOSTS; do
   case "$h" in
     mac-mini) deploy_mac_mini ;;
-    plebdev-ultra) deploy_plebdev_ultra ;;
+    plebdev-ultra|pleb-cloud) deploy_linux_user_host "$h" ;;
     beelink|tower) deploy_nixos_host "$h" ;;
     frostr|frostr-edge-1) deploy_frostr ;;
     minibot) deploy_minibot ;;
