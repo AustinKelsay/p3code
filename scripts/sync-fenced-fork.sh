@@ -182,7 +182,8 @@ if [ "$ACTUAL_SHA" != "$HEAD_SHA" ]; then
   exit 1
 fi
 
-HOST_GLIBC="$(ldd --version | head -n 1 | grep -oE '[0-9]+\.[0-9]+$' || echo '2.44')"
+HOST_GLIBC="$(ldd --version | awk 'NR==1 { print $NF }')"
+[[ "$HOST_GLIBC" =~ ^[0-9]+\.[0-9]+$ ]] || HOST_GLIBC="2.44"
 export PATH="$HOME/.local/share/mise/shims:$HOME/.cargo/bin:$PATH"
 mise exec pnpm@latest rust@stable -- bash -lc "
 set -euo pipefail
