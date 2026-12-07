@@ -1,4 +1,8 @@
-import { ReadAloudButton, toastReadAloudError } from "./ReadAloudButton";
+import {
+  ReadAloudButton,
+  toastReadAloudError,
+  useReadAloudFencingContext,
+} from "./ReadAloudButton";
 import {
   clearReadAloudHover,
   hoverReadAloudWord,
@@ -273,6 +277,7 @@ function AssistantMessageMeta({
 }) {
   const ctx = use(TimelineRowCtx);
   const m = useMessages();
+  const readAloudFencing = useReadAloudFencingContext(ctx.threadRef);
 
   return (
     <div
@@ -299,7 +304,11 @@ function AssistantMessageMeta({
         <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
       ) : null}
       {!copyStreaming && message.text?.trim() && (
-        <ReadAloudButton id={`${ctx.routeThreadKey}:${message.id}`} text={message.text} />
+        <ReadAloudButton
+          id={`${ctx.routeThreadKey}:${message.id}`}
+          text={message.text}
+          fencing={readAloudFencing}
+        />
       )}
       {!message.streaming && (
         <SharedTooltipTrigger
