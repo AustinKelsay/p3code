@@ -79,6 +79,15 @@ export function isProjectFencedInSnapshot(
   return snapshot?.state.fencedProjectIds.includes(projectId) === true;
 }
 
+export function isProjectRefsFencedInSnapshots(
+  snapshotsByEnv: Readonly<Record<string, FencingSnapshot>>,
+  refs: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly projectId: string }>,
+): boolean {
+  return refs.some((ref) =>
+    isProjectFencedInSnapshot(snapshotsByEnv[ref.environmentId], ref.projectId),
+  );
+}
+
 export function resolveThreadFenceInSnapshot(
   snapshot: FencingSnapshot | undefined,
   thread: FencableClientThread,
