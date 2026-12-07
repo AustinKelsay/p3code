@@ -9,7 +9,7 @@ import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { T, useGT, Var } from "gt-react";
-import { FolderPlusIcon, ListTreeIcon } from "lucide-react";
+import { FolderPlusIcon, ListTreeIcon, LockIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { useRef, useState } from "react";
 
@@ -21,6 +21,7 @@ import { useOrderWhileOpen } from "~/hooks/useOrderWhileOpen";
 import { moveDraftToProject } from "~/lib/moveDraftToProject";
 import { readNewThreadProject } from "~/lib/newThreadProject";
 import { useProjectPin } from "~/hooks/useProjectGroupUpdate";
+import { useProjectFence } from "~/hooks/useProjectFence";
 import { useScratchProject } from "~/hooks/useScratchProject";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -319,6 +320,7 @@ function DraftHeroProjectPicker({
   const baseFilter = ComboboxPrimitive.useFilter();
   const combobox = useVirtualizedCombobox();
   const { canPinProjectGroup, toggleProjectGroupPin } = useProjectPin();
+  const { isProjectGroupFenced } = useProjectFence();
 
   const projectPickerEntries = hasPopupContent
     ? buildSidebarProjectPickerEntries({
@@ -391,6 +393,7 @@ function DraftHeroProjectPicker({
     environmentMachineById,
     pinShortcutLabel,
     pickableGroups,
+    isProjectGroupFenced,
   };
 
   return (
@@ -497,6 +500,12 @@ function DraftHeroProjectPicker({
                 >
                   <DraftProjectName value={label} />
                 </SharedTooltipTrigger>
+                {entry && isProjectGroupFenced(entry.group) ? (
+                  <LockIcon
+                    aria-label={gt`Fenced project`}
+                    className="size-3 shrink-0 text-warning"
+                  />
+                ) : null}
                 {entry && canPinProjectGroup(entry.group) ? (
                   <ProjectPinButton
                     name={entry.group.displayName}

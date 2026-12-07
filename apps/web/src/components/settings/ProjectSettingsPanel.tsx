@@ -7,6 +7,7 @@ import type { SidebarProjectGroupingMode } from "@t3tools/contracts/settings";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { useProjectGroupUpdate, type ProjectGroupUpdate } from "../../hooks/useProjectGroupUpdate";
 import { useRemoveProjectMembers } from "../../hooks/useRemoveProjectMembers";
+import { applyProjectRefsFence } from "../../hooks/useProjectFence";
 import { Navigate, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { InfoIcon, Trash2Icon } from "lucide-react";
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
@@ -22,6 +23,7 @@ import {
   type SidebarProjectSnapshot,
 } from "../../sidebarProjectGrouping";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
+import { isProjectRefsFencedInSnapshots, useFencingSnapshots } from "../../state/fencing";
 import { refreshProjectFaviconUrl } from "../../state/assets";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Alert, AlertDescription } from "../ui/alert";
@@ -305,6 +307,17 @@ function ProjectDetail({
     await updateProjectGroup(allMembers, input, failureTitle);
     setIsOrganizing(false);
   };
+  const fencingEnvironmentIds = [
+    ...new Set(group.memberProjects.map((member) => member.environmentId)),
+  ];
+  const fencingSnapshots = useFencingSnapshots(fencingEnvironmentIds);
+  const isFencedProject = isProjectRefsFencedInSnapshots(fencingSnapshots, group.memberProjectRefs);
+  const [isUpdatingFence, setIsUpdatingFence] = useState(false);
+  const toggleProjectFence = async (fenced: boolean) => {
+    setIsUpdatingFence(true);
+    await applyProjectRefsFence(group.memberProjectRefs, fenced);
+    setIsUpdatingFence(false);
+  };
 
   const renameGroup = async (input: HTMLInputElement, wasEdited: boolean) => {
     const title = input.value.trim();
@@ -568,6 +581,18 @@ function ProjectDetail({
                   <T>Choose file</T>
                 </Button>
               </div>
+            }
+          />
+          <SettingsRow
+            title={gt`Fence project`}
+            description={gt`Threads in this project are fenced automatically and hidden from non-private cloud agents.`}
+            control={
+              <Switch
+                checked={isFencedProject}
+                disabled={!canEditGroup || isUpdatingFence}
+                onCheckedChange={(checked) => void toggleProjectFence(Boolean(checked))}
+                aria-label={gt`Fence project`}
+              />
             }
           />
           {canOrganize ? (

@@ -334,9 +334,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [
       msg("Project icon"),
       msg("Checkouts"),
+      msg("Fence project"),
+      msg(
+        "Threads in this project are fenced automatically and hidden from non-private cloud agents.",
+      ),
       msg("Pin"),
       msg("Pinned projects come first in project pickers."),
-      msg("name icon emoji image checkout remove delete"),
+      msg("name icon emoji image fence fenced private privacy checkout remove delete"),
     ],
   },
   {
