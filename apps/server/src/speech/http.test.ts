@@ -780,6 +780,10 @@ effectIt.effect(
       const { handler, dispose } = HttpRouter.toWebHandler(
         HttpApiBuilder.layer(HttpApi.make("environment").add(EnvironmentVoiceHttpApi)).pipe(
           Layer.provide(speechHttpApiLayer),
+          Layer.provide(Layer.mock(OpenRouterSignIn.OpenRouterSignIn)({})),
+          Layer.provide(Layer.mock(MathSpeech.MathSpeech)({})),
+          Layer.provide(Layer.mock(ServerEnvironment.ServerEnvironment)({})),
+          Layer.provide(Layer.mock(LocalSpeechSynthesis.LocalSpeechSynthesis)({})),
           Layer.provide(principal(AuthOrchestrationOperateScope)),
           Layer.provide(Layer.mock(SpeechService.SpeechService)({})),
           Layer.provide(cloudLayer),
@@ -828,4 +832,66 @@ effectIt.effect(
       expect(allowed.status).toBe(200);
       expect(cloudTranscribe).toHaveBeenCalledTimes(1);
     }),
+);
+
+effectIt.effect(
+  "blocks cloud read-aloud synthesis on fenced or omitted context while allowing local synthesis",
+  () =>
+    Effect.gen(function* () {
+      const start = vi.fn<SpeechSynthesisStreams.SpeechSynthesisStreams["Service"]["start"]>(() =>
+        Effect.succeed("stream-token"),
+      );
+      const fencingLayer = FencingService.FencingService.layerTest({
+        fencedProjectIds: ["proj-secret"],
+      });
+      const { handler, dispose } = HttpRouter.toWebHandler(
+        makeVoiceRoutes({
+          auth: principal(AuthOrchestrationOperateScope),
+          streams: { start },
+          fencing: fencingLayer,
+        }).pipe(Layer.provide(HttpServer.layerServices), Layer.provide(NodeServices.layer)),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(dispose));
+      const context = yield* Layer.build(Layer.mergeAll(fencingLayer, NodeServices.layer));
+      const basePayload = {
+        text: "Sensitive agent reply.",
+        model: "speech",
+        voice: "reader",
+        speed: 1,
+        language: "auto",
+      };
+      const call = (provider: string, body: Record<string, unknown>) =>
+        Effect.promise(() =>
+          handler(
+            new Request(`http://localhost/api/voice/synthesis/${provider}/stream`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(body),
+            }),
+            context,
+          ),
+        );
+
+      // Omitted fencing context fails closed for cloud providers (e.g., unedited mobile client).
+      expect((yield* call("xai", basePayload)).status).toBe(400);
+      expect((yield* call("elevenlabs", basePayload)).status).toBe(400);
+      // Explicit fenced=true blocks cloud providers.
+      expect((yield* call("openrouter", { ...basePayload, fenced: true })).status).toBe(400);
+      // Fenced projectId blocks cloud providers even if the client claimed fenced=false.
+      expect(
+        (yield* call("xai", { ...basePayload, fenced: false, projectId: "proj-secret" })).status,
+      ).toBe(400);
+      expect(start).not.toHaveBeenCalled();
+
+      // Local synthesis is allowed on fenced threads and projects.
+      expect(
+        (yield* call("local", { ...basePayload, fenced: true, projectId: "proj-secret" })).status,
+      ).toBe(200);
+      expect(start).toHaveBeenCalledTimes(1);
+
+      // Explicitly unfenced requests (e.g., unfenced thread or Settings preview) are allowed for cloud TTS.
+      expect((yield* call("xai", { ...basePayload, fenced: false })).status).toBe(200);
+      expect(start).toHaveBeenCalledTimes(2);
+    }).pipe(Effect.scoped),
 );

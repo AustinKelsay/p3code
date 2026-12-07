@@ -1,12 +1,39 @@
 import { useEffect, useSyncExternalStore } from "react";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { Volume2Icon } from "lucide-react";
 import { useClientSettings } from "../../hooks/useSettings";
-import { readAloudButtonAction } from "@t3tools/client-runtime/read-aloud";
+import {
+  readAloudButtonAction,
+  type ReadAloudFencingContext,
+} from "@t3tools/client-runtime/read-aloud";
 import { readAloudController, warmReadAloud } from "../../speech/readAloud";
+import { useThreadShell } from "../../state/entities";
+import { resolveThreadFenceInSnapshot, useFencingSnapshot } from "../../state/fencing";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { toastManager } from "../ui/toast";
+
+/** Resolves read-aloud fencing context for a thread so cloud TTS stays blocked on fenced threads. */
+export function useReadAloudFencingContext(
+  threadRef: ScopedThreadRef | null,
+): ReadAloudFencingContext | undefined {
+  const fencingSnapshot = useFencingSnapshot(threadRef?.environmentId ?? null);
+  const threadShell = useThreadShell(threadRef);
+  if (!threadRef) return undefined;
+  if (threadShell) {
+    const resolved = resolveThreadFenceInSnapshot(fencingSnapshot, threadShell);
+    return {
+      fenced: resolved.fenced,
+      projectId: threadShell.projectId,
+      threadId: threadShell.id,
+    };
+  }
+  return {
+    ...(fencingSnapshot.corrupt === true ? { fenced: true } : {}),
+    threadId: threadRef.threadId,
+  };
+}
 
 /** Shows `title` and the error when reading message `id` failed. */
 export function toastReadAloudError(id: string, title: string) {
@@ -19,11 +46,13 @@ export function ReadAloudButton({
   id,
   text,
   windowsDrivePaths,
+  fencing,
 }: {
   id: string;
   text: string;
   /** The reply's host's `windowsDrivePaths` capability. */
-  windowsDrivePaths: boolean | undefined;
+  windowsDrivePaths?: boolean | undefined;
+  fencing?: ReadAloudFencingContext | undefined;
 }) {
   const settings = useClientSettings((value) => value.readAloud);
   const state = useSyncExternalStore(
@@ -54,7 +83,7 @@ export function ReadAloudButton({
             aria-label={label}
             aria-pressed={reading}
             onClick={async () => {
-              await readAloudController.toggle(id, text, settings, { windowsDrivePaths });
+              await readAloudController.toggle(id, text, settings, { windowsDrivePaths }, fencing);
               toastReadAloudError(id, gt`Could not read aloud`);
             }}
           >
