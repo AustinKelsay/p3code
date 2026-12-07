@@ -2,7 +2,7 @@ import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkill
 import { readAloudController } from "../../speech/readAloud";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
 import { readAloudSourceAt } from "../../speech/readAloudHighlight";
-import { toastReadAloudError } from "./ReadAloudButton";
+import { toastReadAloudError, useReadAloudFencingContext } from "./ReadAloudButton";
 import { T, useGT, useMessages, Var } from "gt-react";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
@@ -796,6 +796,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   }
   const insetSettling = insetShrink.rows === rows;
   const readAloudSettings = useClientSettings((settings) => settings.readAloud);
+  const readAloudFencing = useReadAloudFencingContext(citationThreadRef);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Lends the read-aloud player a way back to a reply that virtualization unmounted.
   useEffect(
     () =>
@@ -836,10 +837,19 @@ const ConversationTimeline = memo(function ConversationTimeline({
             const id = `${routeThreadKey}:${messageId}`;
             const from = readAloudSourceAt(id, markdown, node, offset);
             void readAloudController
-              .start(id, markdown, readAloudSettings, from ?? undefined, from !== null, undefined, {
-                windowsDrivePaths,
-                appOrigins: threadLinkOrigins(activeThreadEnvironmentId),
-              })
+              .start(
+                id,
+                markdown,
+                readAloudSettings,
+                from ?? undefined,
+                from !== null,
+                undefined,
+                {
+                  windowsDrivePaths,
+                  appOrigins: threadLinkOrigins(activeThreadEnvironmentId),
+                },
+                readAloudFencing,
+              )
               .then(() => toastReadAloudError(id, gt`Could not read aloud`));
           },
         };
