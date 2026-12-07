@@ -24,7 +24,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BRANCH="feat/fenced-threads"
-NODE_SEA_VERSION="26.13.1"
+NODE_SEA_VERSION="26.14.0"
 NODE_SEA_DIR="$HOME/.cache/p3code-node/node-v${NODE_SEA_VERSION}-darwin-arm64"
 DEFAULT_HOSTS="mac-mini plebdev-ultra pleb-cloud beelink tower frostr"
 DEFAULT_BOTS="minibot ultrabot beebot towerbot"
@@ -307,6 +307,7 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
     apps/web/src/components/chat/useComposerMenuItems.fencing.test.ts \
     apps/server/src/speech/postProcessing.test.ts \
     apps/server/src/speech/http.test.ts \
+    packages/client-runtime/src/readAloud.fencing.test.ts \
     packages/provider-core/src/server/instanceEnvironment.test.ts \
     apps/server/src/policy/managedUpdates.test.ts \
     apps/desktop/src/updates/DesktopUpdates.test.ts \

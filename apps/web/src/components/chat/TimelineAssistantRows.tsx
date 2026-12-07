@@ -1,5 +1,9 @@
 import { htmlRenderCitation } from "@t3tools/client-runtime/html-render-citation";
-import { ReadAloudButton, toastReadAloudError } from "./ReadAloudButton";
+import {
+  ReadAloudButton,
+  toastReadAloudError,
+  useReadAloudFencingContext,
+} from "./ReadAloudButton";
 import {
   clearReadAloudHover,
   hoverReadAloudWord,
@@ -280,6 +284,7 @@ function AssistantMessageMeta({
 }) {
   const ctx = use(TimelineRowCtx);
   const m = useMessages();
+  const readAloudFencing = useReadAloudFencingContext(ctx.threadRef);
 
   return (
     <div
@@ -311,6 +316,7 @@ function AssistantMessageMeta({
           text={message.text}
           environmentId={ctx.activeThreadEnvironmentId}
           windowsDrivePaths={ctx.windowsDrivePaths}
+          fencing={readAloudFencing}
         />
       )}
       {!message.streaming && (

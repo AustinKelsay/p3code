@@ -17,10 +17,16 @@ function systemPlayback(
   voice: string,
   speed: number,
   language: string,
+  fenced = false,
 ): SpeechPlayback {
   if (!("speechSynthesis" in window))
     throw new Error("System voices are not available in this browser.");
   const systemVoice = speechSynthesis.getVoices().find((entry) => entry.voiceURI === voice) ?? null;
+  if (fenced && systemVoice?.localService === false) {
+    throw new Error(
+      "Remote system voices are blocked on fenced threads. Choose a local voice in Voice settings.",
+    );
+  }
   // Chrome drops the events of an utterance nothing refers to.
   const utterances: SpeechSynthesisUtterance[] = [];
   const speech = createSystemSpeech({
@@ -87,10 +93,16 @@ function primeAudio() {
 }
 
 export const readAloudController = createReadAloudController(
-  async (text, settings, signal, from) => {
+  async (text, settings, signal, from, fencing) => {
     if (settings.provider === "system")
-      return systemPlayback(text, settings.voice, settings.speed, settings.language);
-    const speech = await environmentReadAloud.start(text, settings, signal, from);
+      return systemPlayback(
+        text,
+        settings.voice,
+        settings.speed,
+        settings.language,
+        fencing?.fenced === true,
+      );
+    const speech = await environmentReadAloud.start(text, settings, signal, from, fencing);
     signal.throwIfAborted();
     const audio = (speechAudio ??= new Audio());
     // CORS mode, like the environment's API requests, so the waveform can read what plays.
