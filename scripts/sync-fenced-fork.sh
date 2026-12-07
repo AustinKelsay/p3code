@@ -341,8 +341,15 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
   cp -R apps/web/dist apps/server/dist/client
 
   if [[ "$BUILD_DMG" -eq 1 ]]; then
-    echo "==> Building macOS arm64 DMG ($DMG_PATH)..."
-    node scripts/build-desktop-artifact.ts --platform mac --target dmg --arch arm64 --output-dir release --skip-build
+    local_mac_identity="${P3CODE_MAC_SIGN_IDENTITY:-P3 Code Local Signing}"
+    if [[ "$(uname -s)" == "Darwin" ]] && security find-identity -v -p codesigning 2>/dev/null | grep -Fq "\"${local_mac_identity}\""; then
+      echo "==> Building macOS arm64 DMG ($DMG_PATH) signed with '${local_mac_identity}'..."
+      P3CODE_MAC_SIGN_IDENTITY="$local_mac_identity" \
+        node scripts/build-desktop-artifact.ts --platform mac --target dmg --arch arm64 --output-dir release --skip-build
+    else
+      echo "==> Building macOS arm64 DMG ($DMG_PATH) (ad-hoc signed; '${local_mac_identity}' cert not found in Keychain)..."
+      node scripts/build-desktop-artifact.ts --platform mac --target dmg --arch arm64 --output-dir release --skip-build
+    fi
   fi
 fi
 

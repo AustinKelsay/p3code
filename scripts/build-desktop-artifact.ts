@@ -2916,6 +2916,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   if (platform === "mac") {
     const path = yield* Path.Path;
     const repoRoot = yield* RepoRoot;
+    const localMacSignIdentity = !signed
+      ? process.env.P3CODE_MAC_SIGN_IDENTITY?.trim() || undefined
+      : undefined;
     buildConfig.mac = {
       target: target === "dmg" ? [target, "zip"] : [target],
       icon: "icon.icns",
@@ -2964,6 +2967,15 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         },
       ],
       ...(signed ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") } : {}),
+      ...(localMacSignIdentity
+        ? {
+            identity: localMacSignIdentity,
+            hardenedRuntime: false,
+            notarize: false,
+            gatekeeperAssess: false,
+            sign: path.join(repoRoot, "scripts/sign-macos.ts"),
+          }
+        : {}),
       ...(macPasskeySigning
         ? {
             entitlements: macPasskeySigning.entitlementsPath,
@@ -4244,7 +4256,15 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     delete buildEnv.CSC_KEY_PASSWORD;
   }
   if (!options.signed) {
-    buildEnv.CSC_IDENTITY_AUTO_DISCOVERY = "false";
+    const localMacSignIdentity =
+      options.platform === "mac"
+        ? process.env.P3CODE_MAC_SIGN_IDENTITY?.trim() || undefined
+        : undefined;
+    if (localMacSignIdentity) {
+      buildEnv.CSC_NAME = localMacSignIdentity;
+    } else {
+      buildEnv.CSC_IDENTITY_AUTO_DISCOVERY = "false";
+    }
     delete buildEnv.CSC_LINK;
     delete buildEnv.CSC_KEY_PASSWORD;
     delete buildEnv.APPLE_API_KEY;
