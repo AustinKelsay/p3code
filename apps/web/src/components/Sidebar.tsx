@@ -140,6 +140,7 @@ import {
 } from "../hooks/useThreadActions";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useProjectPin } from "../hooks/useProjectGroupUpdate";
+import { useProjectFence } from "../hooks/useProjectFence";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
@@ -308,7 +309,6 @@ import {
   isProjectFencedInSnapshot,
   readFencingSnapshot,
   resolveThreadFenceInSnapshot,
-  setProjectFencedDetailed,
   setThreadFencedDetailed,
 } from "../state/fencing";
 import { moveProjectToBots, readProjectIsBot, useBotByProjectKey } from "../state/botProjects";
@@ -1431,6 +1431,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
   const { canPinProjectGroup: canPinProject, setProjectGroupPinned } = useProjectPin();
+  const { canFenceProjectGroup: canFenceProject, setProjectGroupFenced } = useProjectFence();
   const startThreadInProjectFolder = useStableCallback((group: SidebarProjectSnapshot) => {
     if (isMobile) setOpenMobile(false);
     const [entry] = buildSidebarProjectPickerEntries({
@@ -1452,11 +1453,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const api = readLocalApi();
       if (!api) return;
       void (async () => {
-        const fencingSnapshot = readFencingSnapshot(group.environmentId);
-        const isFencedProject = group.memberProjectRefs.some(
-          (ref) =>
-            ref.environmentId === group.environmentId &&
-            isProjectFencedInSnapshot(fencingSnapshot, ref.projectId),
+        const isFencedProject = group.memberProjectRefs.some((ref) =>
+          isProjectFencedInSnapshot(readFencingSnapshot(ref.environmentId), ref.projectId),
         );
         const isBot = readProjectIsBot(projects, {
           environmentId: group.environmentId,
@@ -1474,9 +1472,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       : { id: "pin", label: gt`Pin project`, icon: "pin" },
                   ]
                 : []),
-              isFencedProject
-                ? { id: "unfence-project", label: gt`Unfence project`, icon: "lock-open" }
-                : { id: "fence-project", label: gt`Fence project`, icon: "lock" },
+              ...(canFenceProject(group)
+                ? [
+                    isFencedProject
+                      ? { id: "unfence-project", label: gt`Unfence project`, icon: "lock-open" }
+                      : { id: "fence-project", label: gt`Fence project`, icon: "lock" },
+                  ]
+                : []),
               ...(isBot === false
                 ? [{ id: "move-to-bots", label: gt`Move project to Bots`, icon: "bot" }]
                 : []),
@@ -1499,51 +1501,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             setProjectGroupPinned(group, clicked.value === "pin");
             return;
           case "fence-project":
-          case "unfence-project": {
-            const nextFenced = clicked.value === "fence-project";
-            const applyProjectFence = async (
-              refs: ReadonlyArray<(typeof group.memberProjectRefs)[number]>,
-            ) => {
-              const results = await Promise.all(
-                refs.map(async (ref) => ({
-                  ref,
-                  outcome: await setProjectFencedDetailed(
-                    ref.environmentId,
-                    ref.projectId,
-                    nextFenced,
-                  ),
-                })),
-              );
-              const failed = results.filter((entry) => !entry.outcome.ok);
-              if (failed.length === 0) return;
-              const succeeded = results.filter((entry) => entry.outcome.ok);
-              const failedSummary = failed
-                .map((entry) =>
-                  entry.outcome.ok
-                    ? ""
-                    : `${entry.outcome.environmentLabel}: ${entry.outcome.error}`,
-                )
-                .join("; ");
-              const succeededNames = succeeded.map((entry) => entry.outcome.environmentLabel);
-              const description =
-                succeededNames.length > 0
-                  ? gt`Updated ${{ succeeded: succeededNames.join(", ") }}, but failed on ${{ failed: failedSummary }}`
-                  : failedSummary;
-              toastManager.add({
-                type: "error",
-                title: nextFenced ? gt`Failed to fence project` : gt`Failed to unfence project`,
-                description,
-                actionProps: {
-                  children: gt`Retry`,
-                  onClick: () => {
-                    void applyProjectFence(failed.map((entry) => entry.ref));
-                  },
-                },
-              });
-            };
-            await applyProjectFence(group.memberProjectRefs);
+          case "unfence-project":
+            await setProjectGroupFenced(group, clicked.value === "fence-project");
             return;
-          }
           case "move-to-bots":
             await moveProjectToBots(
               { environmentId: group.environmentId, projectId: group.id },

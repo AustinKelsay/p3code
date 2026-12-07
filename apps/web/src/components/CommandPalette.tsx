@@ -74,6 +74,8 @@ import {
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  LockIcon,
+  LockOpenIcon,
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
@@ -144,6 +146,7 @@ import { useNewProject } from "../hooks/useNewProject";
 import { useSetEnvironmentPinned } from "../hooks/useEnvironmentPin";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { reportProjectFailure, useProjectPin } from "../hooks/useProjectGroupUpdate";
+import { useProjectFence } from "../hooks/useProjectFence";
 import {
   useEnvironmentProviders,
   useEnvironments,
@@ -765,6 +768,7 @@ function OpenCommandPaletteDialog(props: {
     ]),
   );
   const { canPinProjectGroup, toggleProjectGroupPin } = useProjectPin();
+  const { canFenceProjectGroup, isProjectGroupFenced, setProjectGroupFenced } = useProjectFence();
   // A row's target record can change when another machine's copy loads, so the kept
   // order follows the project group instead.
   const rowOrderKey = (prefix: string) => (item: CommandPaletteActionItem) =>
@@ -2095,6 +2099,24 @@ function OpenCommandPaletteDialog(props: {
         <PinIcon className={ITEM_ICON_CLASS} />
       ),
       run: async () => toggleProjectGroupPin(currentProjectGroup),
+    });
+  }
+  if (currentProjectGroup && canFenceProjectGroup(currentProjectGroup)) {
+    const isCurrentProjectFenced = isProjectGroupFenced(currentProjectGroup);
+    actionItems.push({
+      kind: "action",
+      value: "action:project-fence",
+      searchTerms: ["fence", "unfence", "private", "privacy", "lock", "project"],
+      title: isCurrentProjectFenced ? gt`Unfence project` : gt`Fence project`,
+      description: currentProjectGroup.displayName,
+      icon: isCurrentProjectFenced ? (
+        <LockOpenIcon className={ITEM_ICON_CLASS} />
+      ) : (
+        <LockIcon className={ITEM_ICON_CLASS} />
+      ),
+      run: async () => {
+        await setProjectGroupFenced(currentProjectGroup, !isCurrentProjectFenced);
+      },
     });
   }
   const contextualProjectGroup = currentProjectGroup ?? projectGroups[0] ?? null;

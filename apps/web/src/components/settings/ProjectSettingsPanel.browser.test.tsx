@@ -27,6 +27,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import "~/index.css";
 import { act, render, type Screen } from "../../../test/render";
 import type { Project } from "../../types";
 
@@ -49,6 +50,36 @@ const state = vi.hoisted(() => ({
       }) => Promise<AsyncResult.Success<void>>
     >(),
   confirm: vi.fn<() => Promise<boolean>>(),
+  setProjectFenced: vi.fn<
+    (
+      environmentId: EnvironmentId,
+      projectId: string,
+      fenced: boolean,
+    ) => Promise<
+      | {
+          readonly ok: true;
+          readonly environmentId: EnvironmentId;
+          readonly environmentLabel: string;
+          readonly snapshot: {
+            readonly state: {
+              readonly privateProviderInstanceIds: ReadonlyArray<string>;
+              readonly cloudProviderInstanceIds: ReadonlyArray<string>;
+              readonly fencedProjectIds: ReadonlyArray<string>;
+              readonly fencedThreadIds: ReadonlyArray<string>;
+              readonly unfencedThreadIds: ReadonlyArray<string>;
+            };
+            readonly defaultPrivateProviderInstanceIds: ReadonlyArray<string>;
+          };
+        }
+      | {
+          readonly ok: false;
+          readonly environmentId: EnvironmentId;
+          readonly environmentLabel: string;
+          readonly error: string;
+        }
+    >
+  >(),
+  fencedProjectIdsByEnv: {} as Record<string, string[]>,
   releaseUploads: vi.fn(),
   clearDraft: vi.fn(),
   toast: vi.fn(),
@@ -126,6 +157,31 @@ vi.mock(import("./ProjectActionsSettings"), async (original) => ({
   ...(await original()),
   ProjectActionsSettings: (() => <div data-testid="project-actions" />) as never,
 }));
+
+vi.mock(import("~/state/fencing"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    useFencingSnapshots: (environmentIds: ReadonlyArray<EnvironmentId>) =>
+      Object.fromEntries(
+        environmentIds.map((id) => [
+          id,
+          {
+            state: {
+              privateProviderInstanceIds: [],
+              cloudProviderInstanceIds: [],
+              fencedProjectIds: state.fencedProjectIdsByEnv[id] ?? [],
+              fencedThreadIds: [],
+              unfencedThreadIds: [],
+            },
+            defaultPrivateProviderInstanceIds: [],
+          },
+        ]),
+      ),
+    setProjectFencedDetailed: (environmentId: EnvironmentId, projectId: string, fenced: boolean) =>
+      state.setProjectFenced(environmentId, projectId, fenced),
+  };
+});
 
 vi.mock(import("../files/projectFilesQueryState"), async (original) => ({
   ...(await original()),
@@ -213,6 +269,29 @@ function setup() {
   });
   state.delete.mockResolvedValue(AsyncResult.success(undefined));
   state.confirm.mockResolvedValue(true);
+  state.fencedProjectIdsByEnv = {};
+  state.setProjectFenced.mockImplementation(async (environmentId, projectId, fenced) => {
+    const current = state.fencedProjectIdsByEnv[environmentId] ?? [];
+    const next = fenced
+      ? [...new Set([...current, projectId])]
+      : current.filter((id) => id !== projectId);
+    state.fencedProjectIdsByEnv = { ...state.fencedProjectIdsByEnv, [environmentId]: next };
+    return {
+      ok: true,
+      environmentId,
+      environmentLabel: environmentId,
+      snapshot: {
+        state: {
+          privateProviderInstanceIds: [],
+          cloudProviderInstanceIds: [],
+          fencedProjectIds: next,
+          fencedThreadIds: [],
+          unfencedThreadIds: [],
+        },
+        defaultPrivateProviderInstanceIds: [],
+      },
+    };
+  });
   useComposerDraftStore.setState({ clearProjectDraftThreadId: state.clearDraft });
 }
 
@@ -519,6 +598,29 @@ describe("project settings permissions", () => {
       expect(state.update).toHaveBeenCalledTimes(2);
     },
   );
+
+  it("toggles project fencing across every checkout in the group and disables it without operate access", async () => {
+    setup();
+    await using screen = await mountPanel();
+    const fenceSwitch = screen.getByRole("switch", { name: "Fence project" });
+    await expect.element(fenceSwitch).toHaveAttribute("aria-checked", "false");
+    await expect.element(fenceSwitch).toBeEnabled();
+
+    await userEvent.click(fenceSwitch);
+    await vi.waitFor(() => expect(state.setProjectFenced).toHaveBeenCalledTimes(2));
+    expect(state.setProjectFenced).toHaveBeenCalledWith(primaryId, "project-primary", true);
+    expect(state.setProjectFenced).toHaveBeenCalledWith(remoteId, "project-remote", true);
+    await expect.element(fenceSwitch).toHaveAttribute("aria-checked", "true");
+
+    await userEvent.click(fenceSwitch);
+    await vi.waitFor(() => expect(state.setProjectFenced).toHaveBeenCalledTimes(4));
+    expect(state.setProjectFenced).toHaveBeenCalledWith(primaryId, "project-primary", false);
+    expect(state.setProjectFenced).toHaveBeenCalledWith(remoteId, "project-remote", false);
+    await expect.element(fenceSwitch).toHaveAttribute("aria-checked", "false");
+
+    await grant(remoteId, AsyncResult.success(session([])));
+    await expect.element(fenceSwitch).toBeDisabled();
+  });
 });
 
 describe("project settings scope", () => {

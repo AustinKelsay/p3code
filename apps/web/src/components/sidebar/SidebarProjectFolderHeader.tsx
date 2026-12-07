@@ -9,7 +9,7 @@ import { memo } from "react";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { contextMenuSourceOf } from "../../contextMenuSource";
-import { isProjectFencedInSnapshot, useFencingSnapshot } from "../../state/fencing";
+import { isProjectRefsFencedInSnapshots, useFencingSnapshots } from "../../state/fencing";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
@@ -56,12 +56,11 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   const gt = useGT();
   const m = useMessages();
   const { group, collapsed, hiddenThreads } = props;
-  const fencingSnapshot = useFencingSnapshot(group.environmentId);
-  const isFencedProject = group.memberProjectRefs.some(
-    (ref) =>
-      ref.environmentId === group.environmentId &&
-      isProjectFencedInSnapshot(fencingSnapshot, ref.projectId),
-  );
+  const fencingEnvironmentIds = [
+    ...new Set(group.memberProjectRefs.map((ref) => ref.environmentId)),
+  ];
+  const fencingSnapshots = useFencingSnapshots(fencingEnvironmentIds);
+  const isFencedProject = isProjectRefsFencedInSnapshots(fencingSnapshots, group.memberProjectRefs);
   const rowId = sidebarFolderRowId(group.projectKey);
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
   const hasHiddenThreads = hiddenThreads.length > 0;
