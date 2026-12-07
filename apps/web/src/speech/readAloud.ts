@@ -16,13 +16,21 @@ function systemPlayback(
   voice: string,
   speed: number,
   language: string,
+  fenced = false,
 ): SpeechPlayback {
   if (!("speechSynthesis" in window))
     throw new Error("System voices are not available in this browser.");
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.rate = speed;
   if (language !== "auto") utterance.lang = language;
-  utterance.voice = speechSynthesis.getVoices().find((entry) => entry.voiceURI === voice) ?? null;
+  const selectedVoice =
+    speechSynthesis.getVoices().find((entry) => entry.voiceURI === voice) ?? null;
+  if (fenced && selectedVoice?.localService === false) {
+    throw new Error(
+      "Remote system voices are blocked on fenced threads. Choose a local voice in Voice settings.",
+    );
+  }
+  utterance.voice = selectedVoice;
   let done: () => void = () => {};
   let reject: (error: Error) => void = () => {};
   const finished = new Promise<void>((resolve, fail) => {
@@ -75,10 +83,16 @@ const environmentReadAloud = createEnvironmentReadAloud({
 export const warmReadAloud = environmentReadAloud.warm;
 
 export const readAloudController = createReadAloudController(
-  async (text, settings, signal, from) => {
+  async (text, settings, signal, from, fencing) => {
     if (settings.provider === "system")
-      return systemPlayback(text, settings.voice, settings.speed, settings.language);
-    const speech = await environmentReadAloud.start(text, settings, signal, from);
+      return systemPlayback(
+        text,
+        settings.voice,
+        settings.speed,
+        settings.language,
+        fencing?.fenced === true,
+      );
+    const speech = await environmentReadAloud.start(text, settings, signal, from, fencing);
     const audio = new Audio();
     // CORS mode, like the environment's API requests, so the waveform can read what plays.
     audio.crossOrigin = "anonymous";
