@@ -10,12 +10,14 @@ import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ThreadGuestShare } from "@t3tools/contracts/guestShare";
 import { msg, T, useGT, plural, part } from "gt-react";
-import { CheckIcon, CopyIcon, UserIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, LockIcon, UserIcon } from "lucide-react";
 import { useState } from "react";
 import * as Atom from "effect/reactivity/Atom";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useDeadlinePassed } from "~/hooks/useDeadline";
+import { useQuietThreadShell } from "~/state/entities";
+import { resolveThreadFenceInSnapshot, useFencingSnapshot } from "~/state/fencing";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
 import { environmentThreadDetails, threadEnvironment } from "~/state/threads";
@@ -78,9 +80,15 @@ function GuestShareDialog({
 }) {
   const gt = useGT();
   const activeShare = useThreadGuestShare(threadRef);
-  const canCreate = useAtomValue(
+  const threadShell = useQuietThreadShell(threadRef);
+  const fencingSnapshot = useFencingSnapshot(threadRef.environmentId);
+  const isFencedThread = threadShell
+    ? resolveThreadFenceInSnapshot(fencingSnapshot, threadShell).fenced
+    : fencingSnapshot.corrupt === true;
+  const hasCreatePermission = useAtomValue(
     serverEnvironment.createGuestShare.permissionAtom(threadRef.environmentId),
   );
+  const canCreate = !isFencedThread && hasCreatePermission;
   const createGuestShare = useAtomCommand(serverEnvironment.createGuestShare, {
     reportFailure: false,
   });
@@ -134,7 +142,20 @@ function GuestShareDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          {state.status === "created" ? (
+          {isFencedThread ? (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning-foreground"
+            >
+              <LockIcon className="mt-0.5 size-4 shrink-0 text-warning" />
+              <span>
+                <T>
+                  Fenced threads cannot be shared with guests. Unfence this thread first if you want
+                  to create a guest link.
+                </T>
+              </span>
+            </div>
+          ) : state.status === "created" ? (
             <div className="flex items-center gap-2">
               <Input
                 data-broadcast-field
