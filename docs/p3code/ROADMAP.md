@@ -2,15 +2,15 @@
 
 This document captures where P3 Code stands after **Stage 1**, the trade-offs of keeping the stock T3 Code mobile app versus maintaining a mobile fork, and a minimal outline of what **Stage 2** could cover in the future.
 
-For the core design rule governing which actions are hard-blocked versus warned, see [`FENCING_PHILOSOPHY.md`](./FENCING_PHILOSOPHY.md).
+For the core design rule governing which actions are hard-blocked versus warned, see [`FENCING_PHILOSOPHY.md`](./FENCING_PHILOSOPHY.md). For the chronological list of fork changes, see [`CHANGELOG.md`](./CHANGELOG.md).
 
 ## Stage 1 Status (Shipped)
 
 Stage 1 puts the privacy boundary on the **server**, so privacy enforcement does not depend on any single client:
 
-- **Server-side hard wall:** Fenced projects and threads refuse non-private providers across thread creation, turns, model switches, subagent delegation (`delegate_task` / `create_threads`), scheduled tasks, and remote peers.
-- **Fail-closed defaults:** Explicit Private opt-in for every provider and text generator; cloud voice transcription fails closed whenever fencing context is missing; `fencing.json` corruption halts ordinary writes until explicitly recovered; telemetry and relay tracing default off; fenced threads are omitted from `AgentAwarenessRelay` (push/Live Activities) and blocked from upstream feedback.
-- **Desktop & web controls:** Fence badges, sidebar/settings fence toggles, Private provider and Private text generator configuration, per-environment failure toasts with retry, and an "Unfence and switch?" confirmation dialog before moving a fenced thread to a cloud provider.
+- **Server-side hard wall:** Fenced projects and threads refuse non-private providers across thread creation, turns, idle compaction, model switches, subagent delegation (`delegate_task` / `create_threads` / `SpawnGroup`), guest links (blocked + revoked on fence), cross-machine handoff, MCP toolkits/milestones, scheduled tasks, and remote peers.
+- **Fail-closed defaults:** Explicit Private opt-in for every provider and text generator; cloud voice transcription (STT) and read-aloud (TTS) fail closed on fenced contexts; `fencing.json` corruption halts ordinary writes until explicitly recovered; T3 Connect, telemetry, and relay tracing default off; fenced threads are omitted from `AgentAwarenessRelay` (push/Live Activities) and blocked from upstream feedback.
+- **Desktop & web controls:** Fence badges across sidebar, thread groups, model pickers, headers, and side chats; sidebar/settings/Command Palette fence toggles (including one-click group fencing); Private provider and Private text generator configuration; auto-private drafts for fenced projects/groups; per-environment failure toasts with retry; and explicit Warn & Confirm dialogs for cloud model switches, fanout, manual fenced-context sharing, mixed groups, schedules, Project Settings, PR Review Guide, and Publish Repo.
 - **Fleet sync tooling:** [`scripts/sync-fenced-fork.sh`](../../scripts/sync-fenced-fork.sh) supports rebasing, guardrail testing, building, and deploying personal servers and Hermes bot servers (`--deploy --bots`).
 
 Because enforcement lives on the server, **Stage 1 already protects fenced data even when accessed from the stock T3 Code mobile app.**

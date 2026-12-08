@@ -10,6 +10,8 @@
 
 <p align="center">
   <a href="#what-p3-code-adds">Features</a> ·
+  <a href="./docs/p3code/FENCING_PHILOSOPHY.md">Philosophy</a> ·
+  <a href="./docs/p3code/CHANGELOG.md">Changelog</a> ·
   <a href="#build--sync">Build &amp; Sync</a> ·
   <a href="./docs/p3code/ROADMAP.md">Roadmap</a> ·
   <a href="#license--trademarks">License &amp; Trademarks</a>
@@ -27,10 +29,11 @@
 
 ## What P3 Code Adds
 
-### 1. Thread & Project Fencing
+### 1. Thread, Project & Thread Group Fencing
 
 - **Fence a thread:** Right-click any thread in the sidebar (or open the Command Palette) → **Fence thread** / **Unfence thread**.
-- **Fence a project:** In folder view (**Settings → Labs → Boring sidebar**), right-click a project folder → **Fence project**. Every thread inside inherits the fence.
+- **Fence a project:** Right-click a project folder, use **Project Settings**, the Command Palette, or project pickers → **Fence project**. Every thread inside inherits the fence, and new drafts default to a private provider with a lock badge.
+- **Fence a thread group:** Groups show lock and mixed-privacy indicators, support one-click **Fence group** / **Unfence group**, warn before mixing fenced and unfenced threads, and auto-fence `+ New thread in group` drafts.
 - **Fail-closed persistence:** Fence state lives in a sidecar `fencing.json`. If the file is unreadable or corrupt, normal writes stop until it is explicitly backed up and reset.
 
 <p align="center">
@@ -40,13 +43,18 @@
 
 ---
 
-### 2. Private-Provider Hard Wall
+### 2. Fencing Philosophy: Hard-Block vs. Warn & Confirm
 
-- **Explicit unfence before switching:** Picking a cloud model on a fenced thread prompts you to unfence it first — **Cancel** keeps it locked on private providers.
-- **Enforced server-side everywhere:**
-  - **Turns & model switches:** Unedited clients (such as stock mobile) are hard-blocked server-side until the thread or project is unfenced.
-  - **Subagents & new threads:** `delegate_task` and `create_threads` block cloud targets from fenced threads unless explicitly scrubbed and overridden with `allowCloudFromFenced` — and run authorized cloud delegates in an isolated empty workspace.
-  - **Relay, MCP & schedules:** Fenced threads are never published to push/Live Activity relays, and fences are enforced across MCP toolkits, scheduled tasks, and linked remote environments.
+P3 Code follows one rule ([`FENCING_PHILOSOPHY.md`](./docs/p3code/FENCING_PHILOSOPHY.md)): **hard-block silent, automatic, or agent-driven leaks; warn (and confirm) when the user explicitly shares fenced context with a cloud provider.**
+
+- **Hard-blocked server-side:**
+  - **Turns, compaction & background wakes:** Unedited clients (such as stock mobile), idle auto-compaction, and queued runs are hard-blocked server-side from hitting cloud providers.
+  - **Guest links, relays & handoffs:** Guest sharing links are blocked (and immediately revoked if a thread is fenced); fenced threads never publish to push/Live Activity relays; moving, forking, side-chatting, or handing a fenced thread off to another linked machine preserves the fence automatically.
+  - **Subagents, MCP & schedules:** `delegate_task`, `create_threads`, and `SpawnGroup` keep fenced threads and titles off cloud targets (unless explicitly scrubbed and overridden with `allowCloudFromFenced` in an isolated empty workspace), and fences are enforced across MCP toolkits, milestones, scheduled tasks, and remote peers.
+- **Warn & confirm on explicit user actions:**
+  - **Model switching & fanout:** Picking or Shift-clicking (fanout) a cloud model on a fenced thread, project draft, or group draft prompts you to confirm unfencing first.
+  - **Manual fenced context sharing:** Dragging, pasting, or quoting a fenced thread into an unfenced/cloud thread shows an amber composer warning and confirms on send (while keeping automatic/agent cross-boundary reads blocked on the server).
+  - **Settings, schedules, PRs & publishing:** Model pickers show `(Private)` lock badges (sorted first in fenced contexts), headers and side chats display lock indicators, and scheduled tasks, Project Settings, PR Review Guide, and Publish Repo warn before choosing a cloud model or publishing a fenced project as Public.
 
 <p align="center">
   <img src="./docs/p3code/fence-guard-dialog.png" width="100%" alt="Confirmation modal asking whether to unfence a fenced thread before switching to Codex" />
@@ -67,11 +75,11 @@
 
 ---
 
-### 4. Private Background AI & Voice
+### 4. Private Background AI, Voice & Read-Aloud
 
 - **Where:** **Settings → Threads → Private text generation model** (searchable; supports All-environments scope)
 - **What it powers:** Auto-titles, branch names, commit messages, PR descriptions, and voice cleanup on fenced threads and projects.
-- **Safe voice fallback:** Cloud transcription is blocked on fenced threads and contextless requests. If no private text model is configured, voice cleanup falls back to the raw transcript plus your word aliases instead of calling a cloud model.
+- **Safe voice & read-aloud:** Cloud voice transcription (STT) and cloud read-aloud synthesis (TTS) are blocked on fenced threads (and contextless STT requests fail closed). If no private text model is configured, voice cleanup falls back to the raw transcript plus your word aliases instead of calling a cloud model.
 
 <p align="center">
   <img src="./docs/p3code/settings-private-text-gen.png" width="100%" alt="Settings Threads page showing the Private text generation model picker set to Automatic (private)" />
@@ -123,7 +131,7 @@ Upstream nudges users into **T3 Connect**, routing traffic and pairing through t
 
 ## Build & Sync
 
-Requires Node `26.13.1` and `pnpm@12.14.0` (see [`package.json`](./package.json)).
+Requires Node `26.14.0` and `pnpm@12.26.0` (see [`package.json`](./package.json)).
 
 ```bash
 # Local dev
@@ -144,7 +152,7 @@ pnpm dev
 
 ## License & Trademarks
 
-- **Fork roadmap:** [docs/p3code/ROADMAP.md](./docs/p3code/ROADMAP.md)
+- **P3 Code docs:** [Fencing Philosophy](./docs/p3code/FENCING_PHILOSOPHY.md) · [Changelog](./docs/p3code/CHANGELOG.md) · [Roadmap](./docs/p3code/ROADMAP.md)
 - **Upstream docs & repo:** [docs/README.md](./docs/README.md) · [github.com/pingdotgg/t3code](https://github.com/pingdotgg/t3code)
 - **License:** Source code is MIT-licensed ([LICENSE](./LICENSE)).
 - **Trademarks:** The MIT license does not grant rights to T3 Tools, Inc.'s trademarks, logos, or branding. See [TRADEMARK.md](./TRADEMARK.md).

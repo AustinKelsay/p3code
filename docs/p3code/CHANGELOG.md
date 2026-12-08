@@ -1,0 +1,112 @@
+# P3 Code Changelog
+
+This changelog tracks **P3 Code-exclusive changes** relative to upstream [T3 Code](https://github.com/pingdotgg/t3code).
+P3 Code keeps `package.json` aligned with upstream T3 Code's version to minimize rebase drift; entries below are grouped by date and note the upstream base when relevant.
+
+For the core rule behind hard blocks vs. user warnings, see [`FENCING_PHILOSOPHY.md`](./FENCING_PHILOSOPHY.md).
+
+---
+
+## 2026-12-08 · based on upstream T3 Code `v0.1.15` (`b3cd1f6939`)
+
+### Added & Hardened
+
+- **Canonized Fencing Philosophy ([`FENCING_PHILOSOPHY.md`](./FENCING_PHILOSOPHY.md)):** Formalized the split between hard-blocking silent/automatic/agent leaks and warning (with confirmation) on explicit user sharing across a fence boundary.
+- **Thread Group fencing & privacy indicators:**
+  - Added lock and mixed-privacy indicators on thread groups in the sidebar.
+  - Added one-click **Fence group** / **Unfence group** actions, mixed-group confirmation warnings, and auto-fenced defaults for `+ New thread in group` drafts.
+- **Explicit user-sharing warnings (Warn & Confirm):**
+  - **Manual fenced context sharing:** Dragging, pasting, or quoting a fenced thread into an unfenced/cloud thread shows an amber composer warning and confirms on send (using a human-only `allowFencedReferences` override while keeping automatic/agent cross-boundary reads blocked server-side).
+  - **Multi-model fanout:** Shift-clicking a cloud model in a fenced context warns and confirms unfencing instead of silently blocking or leaking.
+  - **Scheduled tasks, Project Settings, PR Review Guide & Publish Repo:** Added lock badges, private-model defaults for fenced projects/threads, and explicit confirmation warnings before saving a cloud model or publishing a fenced project as Public.
+- **Visibility & draft defaults:**
+  - Added `(Private)` lock badges in the model picker (sorting private providers first in fenced contexts).
+  - New threads in fenced projects now auto-default to a private provider, show a lock indicator on the draft hero, and confirm before switching to a cloud model.
+  - Added lock badges in the Chat Header and Side Chat Header.
+- **Server-side leak closure & boundary inheritance:**
+  - **Guest links (T3 Connect):** Hard-blocked guest link creation on fenced threads and immediately revoke active guest access when a thread is fenced.
+  - **Defense-in-depth turn gate & idle compaction:** Enforced fencing inside `ProviderTurnStartService` and idle auto-compaction (`/compact`) so background/queued wakes can never hit a cloud provider.
+  - **Fork, merge-back & side-chat TOCTOU:** Closed race windows where explicit or history-inherited thread fences could be dropped on fork, merge-back, or side-chat.
+  - **Cross-machine Thread Handoff:** Preserved thread/project fencing automatically across linked environments during handoff.
+  - **MCP toolkits & milestones:** Enforced fencing across `PullRequests`, `Issues`, `Workflow`, `MilestoneEvents`, `device_open`, remote `t3_thread_launch`/`delegate_task`, `FeedbackStore.answer` TOCTOU, and `GitManager` worktree `cwd` fallback.
+  - **SpawnGroup title hygiene:** Prevented `SpawnGroup` from leaking fenced parent thread titles onto cloud or remote child threads.
+
+### Fixed
+
+- Staged `plebdev-ultra` native AppImage builds on disk `TMPDIR` instead of `tmpfs` `/tmp` to prevent out-of-space build failures.
+
+---
+
+## 2026-12-07 · based on upstream T3 Code `v0.1.14`
+
+### Added & Hardened
+
+- **Project fencing discoverability:** Exposed **Fence / Unfence project** in Project Settings, the Command Palette, and project pickers.
+- **Read-aloud (TTS) fencing:** Blocked cloud read-aloud synthesis on fenced threads so spoken playback stays private.
+- **macOS DMG code signing:** Signed local macOS arm64 DMGs with the local Keychain signing certificate (`P3 Code Local Signing`) so macOS TCC permissions survive rebuilds.
+
+### Fixed & Infra
+
+- Bumped Node SEA toolchain to `26.14.0` to match upstream.
+- Fixed a `SIGPIPE` pipeline issue that doubled `HOST_GLIBC` detection during `plebdev-ultra` AppImage deploys.
+
+---
+
+## 2026-12-06
+
+### Added & Hardened
+
+- **T3 Connect host enrollment gate:** Gated `t3 connect` host enrollment CLI behind P3 Code's explicit opt-in flag (`P3CODE_ENABLE_T3_CONNECT=1`) and updated agent context budget tests.
+- **Native Linux Desktop AppImage on `plebdev-ultra`:** Automated building and installing `P3-Code.AppImage` in client-only mode via `./scripts/sync-fenced-fork.sh --ultra-desktop` and documented guardrails in [`ULTRA_DESKTOP.md`](./ULTRA_DESKTOP.md).
+- **Fleet deploy:** Added `pleb-cloud` dev VPS target to [`scripts/sync-fenced-fork.sh`](../../scripts/sync-fenced-fork.sh).
+
+---
+
+## 2026-12-03 – 2026-12-05
+
+### Hardened & Synced
+
+- **Upstream sync (`chore(sync)`):** Adapted Bots sidebar and fencing guardrail test suites for upstream thread-list and lookup refactors.
+- **Fork/side-chat & delegated reads:** Preserved explicit thread fences across fork and side-chat creation and guarded unencoded delegated thread reads.
+- **Workspace moves & cross-project mentions:** Guarded thread workspace moves (automatically inheriting project fences onto moved threads) and cross-project mentions after upstream sync.
+- **Fleet deploy:** Updated `frostr` fleet deploy target to `frostr-edge-1`.
+
+---
+
+## 2026-12-02
+
+### Added & Hardened
+
+- **T3 Connect disabled by default:** Added a hard kill-switch across server, CLI, desktop, and web (`403` on relay link APIs; blocks saved tunnels from auto-reconnecting on startup). Defaulted `t3 up` and onboarding to Tailscale HTTPS, LAN QR pairing, or SSH, with explicit opt-in via `P3CODE_ENABLE_T3_CONNECT=1`.
+- **Stage 1 fencing hardening:** Hardened server and web privacy boundaries across turns, model switches, subagents, MCP, and fail-closed persistence; displayed friendly provider display names in fenced block errors.
+- **Docs & Roadmap:** Published [`ROADMAP.md`](./ROADMAP.md) (Stage 1 status, stock mobile vs. mobile fork trade-offs, Stage 2 outline), clarified fork branding across repo docs/About panel/social preview, and refreshed Stage 1 README screenshots.
+- **Fleet deploy:** Added `--bots` deploy support for the Hermes bot fleet (`minibot`, `ultrabot`, `beebot`, `towerbot`) and added the `frostr` cloud server target.
+
+### Fixed
+
+- Fixed sidebar **Settle** button click handling on bot and folder rows (`#6`).
+
+---
+
+## 2026-12-01
+
+### Added & Hardened
+
+- **Private background AI, voice & MCP boundaries:**
+  - Fenced text generation (titles, branch names, commit messages, PR descriptions), voice transcription (fail-closed on fenced/contextless requests, safe raw-transcript fallback), and MCP tool boundaries.
+  - Added **Private text generation model** picker with search and **All-environments** scope.
+- **Opt-in Bots sidebar tab:** Made the **Bots** sidebar tab optional and off by default per device (**Settings → General → Sidebar → Bots tab**).
+- **P3 Code branding & UI polish:** Generated custom P3 Code app icons, favicons, DMG installer backdrops, sidebar P3 wordmark, and lock icons in web context menus; added screenshot-backed feature guide in `README.md`.
+- **Tests:** Isolated `AnalyticsService` tests from host `DO_NOT_TRACK` environment variables.
+
+---
+
+## 2026-11-29 – 2026-11-30 · Initial P3 Code Fork
+
+### Added
+
+- **Sidecar Thread & Project Fencing (`fencing.json`):** Introduced fail-closed sidecar fencing persistence, server-side private-provider hard wall, explicit Private provider opt-in, remote bearer scoping, and title/schedule guards.
+- **P3 Code identity & fork-safe updates:** Rebranded runtime web/desktop surfaces to **P3 Code** and disabled upstream auto-updaters across desktop, CLI, and server so official T3 Code releases never overwrite P3 Code.
+- **Privacy defaults:** Defaulted product analytics and cloud relay OpenTelemetry tracing to **off**, and blocked upstream feedback submission from fenced threads.
+- **Bots sidebar tab:** Added a dedicated **Bots** sidebar tab ordered by recent activity (`#3`) and fixed `delegate_task` project-scoping guidance (`#5`).
+- **Sync & fleet tooling:** Added [`scripts/sync-fenced-fork.sh`](../../scripts/sync-fenced-fork.sh) for rebasing onto `upstream/main`, running fork guardrail tests, cross-building macOS/Linux artifacts, and deploying across the fleet.
