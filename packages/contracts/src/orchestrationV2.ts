@@ -3684,6 +3684,8 @@ export const OrchestrationV2Command = Schema.Union([
         senderThreadId: Schema.optional(ThreadId),
         linkedSender: Schema.optional(OrchestrationV2LinkedSender),
         outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
+        /** Set only after explicit human confirmation in the UI when sharing fenced context to a cloud provider. */
+        allowFencedReferences: Schema.optional(Schema.Boolean),
         workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
       }),
     ),
@@ -3968,6 +3970,8 @@ export const OrchestrationV2Command = Schema.Union([
     freshContext: Schema.optional(Schema.Boolean),
     /** Asks the run for a result as data matching this JSON Schema. Never steers. */
     outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
+    /** Set only after explicit human confirmation in the UI when sharing fenced context to a cloud provider. */
+    allowFencedReferences: Schema.optional(Schema.Boolean),
     commandId: CommandId,
     threadId: ThreadId,
     messageId: MessageId,
@@ -4637,6 +4641,7 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
       messageId: Schema.optional(MessageId),
       text: Schema.String,
       context: Schema.optional(OrchestrationMessageContext),
+      allowFencedReferences: Schema.optional(Schema.Boolean),
       attachments: Schema.Array(ChatAttachment),
     }),
   ),
