@@ -7,10 +7,18 @@ import {
 import type { EnvironmentId, ProjectId, ScopedThreadRef } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
+import { LockIcon, ShieldAlertIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useOwnerWindow } from "~/lib/ownerWindow";
+import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironmentMachines } from "~/state/environments";
+import {
+  refreshFencingSnapshot,
+  resolveThreadFenceInSnapshot,
+  useFencingSnapshot,
+  useFencingSnapshots,
+} from "~/state/fencing";
 import { useEnvironmentQuery } from "~/state/query";
 import { threadHandoffDialog, threadHandoffEnvironment } from "~/state/threadHandoff";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -52,6 +60,11 @@ function ThreadHandoffDialog({
   const gt = useGT();
   const view = useOwnerWindow();
   const machines = useEnvironmentMachines();
+  const threadShell = useQuietThreadShell(threadRef);
+  const sourceFencingSnapshot = useFencingSnapshot(threadRef.environmentId);
+  const isSourceFenced = threadShell
+    ? resolveThreadFenceInSnapshot(sourceFencingSnapshot, threadShell).fenced
+    : sourceFencingSnapshot.corrupt === true;
   const targets = useEnvironmentQuery(
     threadHandoffEnvironment.options({
       environmentId: threadRef.environmentId,
@@ -61,7 +74,13 @@ function ThreadHandoffDialog({
   const start = useAtomCommand(threadHandoffEnvironment.start, { reportFailure: false });
   const [picked, setPicked] = useState<EnvironmentId | null>(null);
   const options = targets.data?.options ?? [];
+  const destinationSnapshots = useFencingSnapshots(options.map((option) => option.environmentId));
   const chosen = defaultHandoffTarget(options, picked);
+  const chosenHasPrivateProvider =
+    chosen === undefined
+      ? true
+      : (destinationSnapshots[chosen.environmentId]?.state.privateProviderInstanceIds.length ?? 0) >
+        0;
   const needsProject = chosen?.projectSelectionRequired === true;
   const project = useHandoffProject(
     threadRef,
@@ -83,7 +102,11 @@ function ThreadHandoffDialog({
         ...(projectId === undefined ? {} : { projectId }),
       },
     }).then((result) => {
-      if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
+      if (result._tag === "Success") {
+        if (isSourceFenced) void refreshFencingSnapshot(chosen.environmentId);
+        return;
+      }
+      if (isAtomCommandInterrupted(result)) return;
       const error = squashAtomCommandFailure(result);
       toastManager.add(
         stackedThreadToast({
@@ -115,6 +138,31 @@ function ThreadHandoffDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
+          {isSourceFenced ? (
+            <div
+              role="status"
+              className="mb-3 flex items-start gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning-foreground"
+            >
+              <LockIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
+              <span>
+                <T>
+                  This thread is fenced. It stays fenced on the destination machine, which must have
+                  a matching private provider configured.
+                </T>
+              </span>
+            </div>
+          ) : null}
+          {isSourceFenced && chosen !== undefined && !chosenHasPrivateProvider ? (
+            <div
+              role="alert"
+              className="mb-3 flex items-start gap-2 rounded-md border border-warning/40 bg-warning/15 px-3 py-2 text-xs text-warning-foreground"
+            >
+              <ShieldAlertIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
+              <span>
+                {gt`${{ machine: chosen.label }} has no private providers configured, so moving this fenced thread there will be rejected unless you mark a provider Private on that machine first.`}
+              </span>
+            </div>
+          ) : null}
           {targets.data === null && targets.error === null ? (
             <p className="flex items-center gap-2 text-muted-foreground text-sm">
               <Spinner size="sm" />

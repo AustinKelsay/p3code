@@ -16,7 +16,9 @@ import * as Stream from "effect/Stream";
 import { McpSchema, type McpServer } from "effect/ai";
 
 import * as SessionStore from "../auth/SessionStore.ts";
+import { FencingService } from "../fencing/FencingService.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as MilestoneHub from "./MilestoneHub.ts";
 
 // Matches the hub's buffer, so a poll can drain everything it keeps at once.
@@ -74,6 +76,55 @@ const DESCRIPTIONS: Record<MilestoneEventValue["type"], string> = {
 export const make = Effect.gen(function* () {
   const hub = yield* MilestoneHub.MilestoneHub;
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
+  const makeFencing = Option.getOrUndefined(yield* Effect.serviceOption(FencingService));
+  const makeOrchestrator = Option.getOrUndefined(
+    yield* Effect.serviceOption(Orchestrator.OrchestratorV2),
+  );
+  const isEventVisible = Effect.fn("MilestoneEvents.isEventVisible")(function* (
+    event: MilestoneEventValue,
+  ) {
+    const fencing =
+      Option.getOrUndefined(yield* Effect.serviceOption(FencingService)) ?? makeFencing;
+    if (fencing === undefined) return true;
+    const scope = Option.getOrUndefined(
+      yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+    );
+    if (scope !== undefined && (yield* fencing.isCallerPrivate(scope))) {
+      return true;
+    }
+    if (yield* fencing.isCorrupt) return false;
+    if (
+      "projectId" in event &&
+      event.projectId !== null &&
+      (yield* fencing.isProjectFenced(event.projectId))
+    ) {
+      return false;
+    }
+    const state = yield* fencing.getState;
+    const threadIds: Array<ThreadId> = [];
+    if ("threadId" in event && event.threadId !== null) threadIds.push(event.threadId);
+    if ("parentThreadId" in event && event.parentThreadId !== null) {
+      threadIds.push(event.parentThreadId);
+    }
+    for (const threadId of threadIds) {
+      if (state.fencedThreadIds.includes(threadId)) return false;
+      if (makeOrchestrator !== undefined) {
+        const shell = yield* makeOrchestrator
+          .getThreadShell(threadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        if (shell !== null && (yield* fencing.resolveThreadFence(shell)).fenced) {
+          return false;
+        }
+      }
+    }
+    if (
+      event.type.startsWith("workflow.") &&
+      (state.fencedProjectIds.length > 0 || state.fencedThreadIds.length > 0)
+    ) {
+      return false;
+    }
+    return true;
+  });
   // A webhook subscription outlives its request, so it ends itself when the client's session does.
   const untilRevoked = Effect.fnUntraced(function* <A>(items: Stream.Stream<A>) {
     const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
@@ -102,7 +153,7 @@ export const make = Effect.gen(function* () {
       timestamp: event.occurredAt,
       data: event,
     }));
-  const context = { hub, untilRevoked, occurrence };
+  const context = { hub, untilRevoked, occurrence, isEventVisible };
   const isWorkflow = (payload: (typeof MilestoneEvent.members)[number]) =>
     payload.fields.type.literal.startsWith("workflow.");
   return {
@@ -120,6 +171,7 @@ const eventOf = <P extends typeof Parameters | typeof WorkflowParameters>(
     hub,
     untilRevoked,
     occurrence,
+    isEventVisible,
   }: {
     readonly hub: MilestoneHub.MilestoneHub["Service"];
     readonly occurrence: (milestone: MilestoneHub.PositionedMilestone) => Effect.Effect<{
@@ -127,6 +179,7 @@ const eventOf = <P extends typeof Parameters | typeof WorkflowParameters>(
       readonly timestamp: string;
       readonly data: MilestoneEventValue;
     }>;
+    readonly isEventVisible: (event: MilestoneEventValue) => Effect.Effect<boolean>;
     readonly untilRevoked: <A>(
       items: Stream.Stream<A>,
     ) => Effect.Effect<Stream.Stream<A, McpSchema.Forbidden>>;
@@ -151,10 +204,13 @@ const eventOf = <P extends typeof Parameters | typeof WorkflowParameters>(
         })
         .pipe(
           Effect.flatMap((page) =>
-            Effect.map(Effect.forEach(page.events, occurrence), (events) => ({
-              ...page,
-              events,
-            })),
+            Effect.filter(page.events, (item) => isEventVisible(item.event)).pipe(
+              Effect.flatMap((visible) => Effect.forEach(visible, occurrence)),
+              Effect.map((events) => ({
+                ...page,
+                events,
+              })),
+            ),
           ),
         ),
     stream: Effect.fn("MilestoneEvents.stream")(function* (
@@ -171,6 +227,9 @@ const eventOf = <P extends typeof Parameters | typeof WorkflowParameters>(
         truncated,
         items: yield* untilRevoked(
           items.pipe(
+            Stream.filterEffect((item) =>
+              item._tag === "Milestone" ? isEventVisible(item.event) : Effect.succeed(true),
+            ),
             Stream.mapEffect(
               (item): Effect.Effect<McpServer.EventStreamItem<MilestoneEventValue>> =>
                 item._tag === "Milestone"

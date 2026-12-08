@@ -17,10 +17,12 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { FencingService } from "../fencing/FencingService.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as Providers from "../provider/ProviderRegistry.ts";
 import * as Settings from "../serverSettings.ts";
@@ -112,6 +114,7 @@ const make = Effect.gen(function* () {
   // Serializes answers, each from its claim through settling its card. Order: answers, settings,
   // SQL. Nothing that holds the settings lock or `lock` takes this one.
   const answering = yield* Semaphore.make(1);
+  const makeFencing = Option.getOrUndefined(yield* Effect.serviceOption(FencingService));
 
   const record = (
     card: Omit<FeedbackCard, "conversationTrace">,
@@ -353,6 +356,21 @@ const make = Effect.gen(function* () {
             return yield* settle("sent", yield* decodeTrace(stored.trace));
           }
           if (input.answer === "decline") return yield* settle("declined");
+          const fencing =
+            Option.getOrUndefined(yield* Effect.serviceOption(FencingService)) ?? makeFencing;
+          if (fencing !== undefined) {
+            const shell = yield* threads
+              .getThreadShell(input.threadId)
+              .pipe(Effect.orElseSucceed(() => null));
+            const blocked =
+              (yield* fencing.isCorrupt) ||
+              shell === null ||
+              (yield* fencing.resolveThreadFence(shell)).fenced;
+            if (blocked) {
+              yield* settle("cancelled");
+              return yield* fail("feedback_off");
+            }
+          }
 
           const trace =
             input.includeConversation === true && item.conversationTrace !== undefined
