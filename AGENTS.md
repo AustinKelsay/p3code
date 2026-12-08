@@ -155,3 +155,7 @@ Read the matching doc before changing code in that area; code review enforces th
 - No continuously repainting animations; they peg the GPU on high-refresh displays.
 - Security matters, but do not over-index on dev-mode or maintainer-only features. Read [SECURITY.md](SECURITY.md) before auditing or triaging reports.
 - If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
+
+## P3 Code Fencing
+
+- Follow [docs/p3code/FENCING_PHILOSOPHY.md](docs/p3code/FENCING_PHILOSOPHY.md): hard-block silent, automatic, background, or agent-driven leaks (failing closed on corrupt fencing state), and warn clearly without silently blocking when the user explicitly shares fenced context with a cloud provider.
