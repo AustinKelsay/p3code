@@ -815,6 +815,7 @@ const make = Effect.gen(function* () {
     readonly worktreePath?: string | null | undefined;
     readonly text: string;
     readonly records?: ReadonlyArray<ComposerContextRecord> | undefined;
+    readonly allowFencedReferences?: boolean | undefined;
   }): Effect.Effect<void, ThreadManagementProviderInstanceDisabledError> =>
     receipts.getByCommandId(input.commandId).pipe(
       Effect.orElseSucceed(() => Option.none()),
@@ -826,6 +827,8 @@ const make = Effect.gen(function* () {
                 const fencing = Option.getOrUndefined(yield* Effect.serviceOption(FencingService));
                 if (fencing === undefined) return;
                 if (yield* fencing.isProviderPrivate(input.instanceId)) return;
+                // Explicit user confirmation in the UI allows intentional cross-boundary sharing (never honored for agents).
+                if (input.allowFencedReferences === true && !(yield* fencing.isCorrupt)) return;
 
                 const formatProviderLabel = Effect.gen(function* () {
                   const currentSettings = yield* serverSettings.getSettings.pipe(
@@ -834,44 +837,57 @@ const make = Effect.gen(function* () {
                   return formatFencedProviderDisplayName(currentSettings, input.instanceId);
                 });
 
-                // 1. Block referencing fenced threads on the local environment in non-private prompts.
-                const threadRecords = (input.records ?? []).filter(
-                  (
-                    record,
-                  ): record is Extract<
-                    ComposerContextRecord,
-                    { readonly kind: "thread"; readonly threadId: ThreadId }
-                  > =>
+                // 1. Block referencing or quoting fenced threads on the local environment in non-private prompts.
+                const referencedThreadIds = new Set<ThreadId>();
+                const localEnvironmentId =
+                  makeServerEnvironment === undefined
+                    ? undefined
+                    : yield* makeServerEnvironment.getEnvironmentId.pipe(
+                        Effect.orElseSucceed(() => undefined),
+                      );
+                for (const record of input.records ?? []) {
+                  if (
                     record.kind === "thread" &&
                     "threadId" in record &&
                     "environmentId" in record &&
-                    record.threadId !== input.threadId,
-                );
-                if (threadRecords.length > 0) {
-                  const localEnvironmentId =
-                    makeServerEnvironment === undefined
-                      ? undefined
-                      : yield* makeServerEnvironment.getEnvironmentId.pipe(
-                          Effect.orElseSucceed(() => undefined),
-                        );
-                  for (const record of threadRecords) {
+                    record.threadId !== input.threadId
+                  ) {
                     if (
-                      localEnvironmentId !== undefined &&
-                      record.environmentId !== localEnvironmentId
+                      localEnvironmentId === undefined ||
+                      record.environmentId === localEnvironmentId
                     ) {
-                      continue;
+                      referencedThreadIds.add(record.threadId);
                     }
-                    const refShell = yield* orchestrator
-                      .getThreadShell(record.threadId)
-                      .pipe(Effect.orElseSucceed(() => null));
-                    if (refShell !== null && (yield* fencing.resolveThreadFence(refShell)).fenced) {
-                      const providerLabel = yield* formatProviderLabel;
-                      return yield* new ThreadManagementProviderInstanceDisabledError({
-                        projectId: input.projectId,
-                        instanceId: input.instanceId,
-                        detail: `This message references a fenced thread and cannot be sent to non-private provider "${providerLabel}". Remove the fenced thread reference or choose a private provider.`,
-                      });
+                  } else if (record.kind === "response" && "citation" in record) {
+                    const citation = record.citation as {
+                      readonly threadId?: ThreadId | undefined;
+                    };
+                    if (citation.threadId && citation.threadId !== input.threadId) {
+                      referencedThreadIds.add(citation.threadId);
                     }
+                    const subagents = (
+                      record as {
+                        readonly subagents?: ReadonlyArray<{ readonly threadId?: ThreadId }>;
+                      }
+                    ).subagents;
+                    for (const sub of subagents ?? []) {
+                      if (sub.threadId && sub.threadId !== input.threadId) {
+                        referencedThreadIds.add(sub.threadId);
+                      }
+                    }
+                  }
+                }
+                for (const refThreadId of referencedThreadIds) {
+                  const refShell = yield* orchestrator
+                    .getThreadShell(refThreadId)
+                    .pipe(Effect.orElseSucceed(() => null));
+                  if (refShell !== null && (yield* fencing.resolveThreadFence(refShell)).fenced) {
+                    const providerLabel = yield* formatProviderLabel;
+                    return yield* new ThreadManagementProviderInstanceDisabledError({
+                      projectId: input.projectId,
+                      instanceId: input.instanceId,
+                      detail: `This message references a fenced thread and cannot be sent to non-private provider "${providerLabel}". Remove the fenced thread reference or choose a private provider.`,
+                    });
                   }
                 }
 
@@ -1161,7 +1177,24 @@ const make = Effect.gen(function* () {
           commandId: command.commandId,
           instanceId: command.modelSelection.instanceId,
           worktreePath: command.worktreePath,
-        });
+        }).pipe(
+          Effect.andThen(
+            command.initialMessage === undefined
+              ? Effect.void
+              : assertMessageReferencesAllowedForProvider({
+                  threadId: command.threadId,
+                  projectId: command.projectId,
+                  commandId: command.commandId,
+                  instanceId: command.modelSelection.instanceId,
+                  worktreePath: command.worktreePath,
+                  text: command.initialMessage.text,
+                  records: command.initialMessage.context?.records,
+                  allowFencedReferences:
+                    command.createdBy === "user" &&
+                    command.initialMessage.allowFencedReferences === true,
+                }),
+          ),
+        );
       case "thread.model-selection.set":
       case "provider.switch":
         return orchestrator.getThreadRecords(command.threadId, []).pipe(
@@ -1267,6 +1300,8 @@ const make = Effect.gen(function* () {
                   worktreePath: projection.thread.worktreePath,
                   text: command.text,
                   records: command.context?.records,
+                  allowFencedReferences:
+                    command.createdBy === "user" && command.allowFencedReferences === true,
                 }),
               ),
               Effect.andThen(

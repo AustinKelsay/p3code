@@ -106,8 +106,15 @@ import {
   previewAnnotationContextReference,
   responseContextReference,
 } from "../../lib/composerContextRecords";
+import { readLocalApi } from "../../localApi";
+import { readThreadShells } from "../../state/entities";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
-import { setThreadFencedDetailed } from "../../state/fencing";
+import {
+  isProviderPrivateInSnapshot,
+  readFencingSnapshot,
+  setThreadFencedDetailed,
+} from "../../state/fencing";
+import { findFencedContextReferences } from "./fencedContextReferences.logic";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { threadEnvironment } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
@@ -1442,6 +1449,42 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
     }
+    let allowFencedReferences = false;
+    if (
+      multipleModelSelections === null &&
+      !isProviderPrivateInSnapshot(
+        readFencingSnapshot(environmentId),
+        ctxSelectedModelSelection.instanceId,
+      )
+    ) {
+      const fencedRefs = findFencedContextReferences({
+        currentEnvironmentId: environmentId,
+        currentThreadId: isLocalDraftThread ? null : threadIdForSend,
+        records: outgoingMessageContext?.records ?? [],
+        allShells: readThreadShells(),
+        getSnapshot: readFencingSnapshot,
+      });
+      if (fencedRefs.length > 0) {
+        const titles = fencedRefs.map((ref) => ref.title).join(", ");
+        const promptText = m(
+          msg(
+            `This message includes context from fenced thread(s) (${titles}). Share this fenced context with non-private cloud provider "${ctxSelectedModelSelection.instanceId}"?`,
+          ),
+        );
+        const api = readLocalApi();
+        const confirmed = await (api
+          ? api.dialogs.confirm(promptText)
+          : Promise.resolve(typeof window !== "undefined" ? window.confirm(promptText) : false));
+        if (!confirmed) {
+          sendInFlightRef.current = false;
+          setDockedDraftHeroThreadKey((currentThreadKey) =>
+            currentThreadKey === activeThreadKey ? null : currentThreadKey,
+          );
+          return;
+        }
+        allowFencedReferences = true;
+      }
+    }
     if (isLocalDraftThread && multipleModelSelections === null && draftThread?.fenced === true) {
       const fenceOutcome = await setThreadFencedDetailed(environmentId, threadIdForSend, true);
       if (!fenceOutcome.ok) {
@@ -1693,6 +1736,7 @@ export function useComposerSend(input: ComposerSendInput) {
           interactionMode: DEFAULT_INTERACTION_MODE,
           dispatchMode: turnDispatchMode,
           ...(freshArm === undefined ? {} : { freshContext: true }),
+          ...(allowFencedReferences ? { allowFencedReferences: true } : {}),
           ...(bootstrap ? { bootstrap } : {}),
           createdAt: messageCreatedAt,
         },

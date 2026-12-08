@@ -23,7 +23,12 @@ import type { ComposerHandleRef } from "../../composerHandleContext";
 import { releaseDraftAttachments } from "../../lib/attachmentUploadQueue";
 import type { buildMessageContext } from "../../lib/composerContextRecords";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { setThreadFencedDetailed } from "../../state/fencing";
+import {
+  isProjectFencedInSnapshot,
+  isProviderPrivateInSnapshot,
+  readFencingSnapshot,
+  setThreadFencedDetailed,
+} from "../../state/fencing";
 import { threadEnvironment } from "../../state/threads";
 import { draftSendGroup } from "../../lib/draftThreadGroup";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
@@ -166,6 +171,8 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
         : null;
       const group = draftSendGroup(draftSession?.group, environmentId);
       const draftFenced = draftSession?.fenced === true;
+      const fencingSnapshot = readFencingSnapshot(environmentId);
+      const projectFenced = isProjectFencedInSnapshot(fencingSnapshot, project.id);
       const starts = Promise.all(
         targets.map(async (target) => {
           const started = await startFanoutThread({
@@ -180,7 +187,11 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
             model: target.selection.model,
             uncertainSubmissions: uncertainSubmissionsRef.current,
             start: async (targetThreadId) => {
-              if (draftFenced) {
+              const targetIsPrivate = isProviderPrivateInSnapshot(
+                fencingSnapshot,
+                target.selection.instanceId,
+              );
+              if (draftFenced && targetIsPrivate) {
                 const fenceOutcome = await setThreadFencedDetailed(
                   environmentId,
                   targetThreadId,
@@ -188,6 +199,16 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                 );
                 if (!fenceOutcome.ok) {
                   throw new Error(`${fenceOutcome.environmentLabel}: ${fenceOutcome.error}`);
+                }
+              } else if ((draftFenced || projectFenced) && !targetIsPrivate) {
+                // User explicitly confirmed adding a cloud model to this fanout run; unfence this comparison thread so it can run.
+                const unfenceOutcome = await setThreadFencedDetailed(
+                  environmentId,
+                  targetThreadId,
+                  false,
+                );
+                if (!unfenceOutcome.ok) {
+                  throw new Error(`${unfenceOutcome.environmentLabel}: ${unfenceOutcome.error}`);
                 }
               }
               return startThreadTurn({

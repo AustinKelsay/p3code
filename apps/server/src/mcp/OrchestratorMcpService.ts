@@ -2737,6 +2737,17 @@ const make = Effect.gen(function* () {
       }
       const modelSelection =
         parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
+      const parentFenced =
+        parent === undefined
+          ? false
+          : (yield* withMakeFencing(resolveThreadFenceIfConfigured(parent.thread))).fenced;
+      const projectFenced = yield* withMakeFencing(isProjectFencedIfConfigured(projectId));
+      yield* withMakeFencing(
+        assertCanCrossToCloudFromFencedIfConfigured({
+          sourceFenced: parentFenced || projectFenced,
+          targetProviderInstanceId: modelSelection.instanceId,
+        }),
+      );
       const derivedTitle = promptTitle(input.prompt);
       const title =
         firstLineTitle(input.title) ?? (derivedTitle.length > 0 ? derivedTitle : "Scheduled task");
@@ -2892,6 +2903,19 @@ const make = Effect.gen(function* () {
             : input.bindToCurrentThread && parent !== undefined
               ? parent.thread.id
               : null;
+        const parentFenced =
+          parent === undefined
+            ? false
+            : (yield* withMakeFencing(resolveThreadFenceIfConfigured(parent.thread))).fenced;
+        const projectFenced = yield* withMakeFencing(
+          isProjectFencedIfConfigured(existing.projectId),
+        );
+        yield* withMakeFencing(
+          assertCanCrossToCloudFromFencedIfConfigured({
+            sourceFenced: parentFenced || projectFenced,
+            targetProviderInstanceId: existing.modelSelection.instanceId,
+          }),
+        );
         // Reset the workspace only when the binding flips, so unbinding cannot leave runs in the shared checkout.
         const workspaceStrategy =
           (threadId === null) === (existing.threadId === null)

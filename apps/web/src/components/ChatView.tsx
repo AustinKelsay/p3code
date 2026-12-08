@@ -55,6 +55,7 @@ import { useQueuedRunEdit } from "./chat/useQueuedRunEdit";
 import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
 import {
+  isProjectFencedInSnapshot,
   isProviderPrivateInSnapshot,
   readFencingSnapshot,
   resolveThreadFenceInSnapshot,
@@ -3523,6 +3524,51 @@ export default function ChatView(props: ChatViewProps) {
       onProviderModelSelectStable(instanceId, model, options);
     },
   );
+  const setMultipleModelSelectionsWithFenceGuard = useStableCallback(
+    (selections: SetStateAction<ReadonlyArray<ModelSelection> | null>) => {
+      const current = appAtomRegistry.get(fanoutSelectionsAtom);
+      const next = typeof selections === "function" ? selections(current) : selections;
+      if (next !== null && next.length > 0) {
+        const snapshot = readFencingSnapshot(environmentId);
+        const contextFenced =
+          (activeThread && !isLocalDraftThread
+            ? resolveThreadFenceInSnapshot(snapshot, activeThread).fenced
+            : draftThread?.fenced === true) ||
+          (activeProject ? isProjectFencedInSnapshot(snapshot, activeProject.id) : false);
+        if (contextFenced) {
+          const previousIds = new Set((current ?? []).map((selection) => selection.instanceId));
+          const newlyAddedCloud = next.filter(
+            (selection) =>
+              !previousIds.has(selection.instanceId) &&
+              !isProviderPrivateInSnapshot(snapshot, selection.instanceId),
+          );
+          if (newlyAddedCloud.length > 0) {
+            const labels = [
+              ...new Set(
+                newlyAddedCloud.map(
+                  (selection) =>
+                    providerStatuses.find(
+                      (provider) => provider.instanceId === selection.instanceId,
+                    )?.displayName ?? selection.instanceId,
+                ),
+              ),
+            ].join(", ");
+            const promptText = gt`This workspace is fenced. Include non-private cloud provider (${{ providers: labels }}) in this multi-model send?`;
+            const api = readLocalApi();
+            const confirmFanout = api
+              ? api.dialogs.confirm(promptText)
+              : Promise.resolve(typeof window !== "undefined" ? window.confirm(promptText) : false);
+            void confirmFanout.then((confirmed: boolean) => {
+              if (!confirmed) return;
+              setMultipleModelSelectionsStable(next);
+            });
+            return;
+          }
+        }
+      }
+      setMultipleModelSelectionsStable(next);
+    },
+  );
   const { onResume, isResuming } = useComposerResume({
     environmentId,
     routeThreadKey,
@@ -4389,7 +4435,9 @@ export default function ChatView(props: ChatViewProps) {
                                   serverConfig?.environment.capabilities
                                     .requiredWorktreeBootstrap === true
                                 }
-                                onMultipleModelSelectionsChange={setMultipleModelSelectionsStable}
+                                onMultipleModelSelectionsChange={
+                                  setMultipleModelSelectionsWithFenceGuard
+                                }
                                 composerRef={composerRef}
                                 composerDraftTarget={composerDraftTarget}
                                 environmentId={environmentId}

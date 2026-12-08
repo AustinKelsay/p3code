@@ -13,6 +13,7 @@ import {
   CopyIcon,
   FlaskConicalIcon,
   InboxIcon,
+  LockIcon,
   MessageSquareIcon,
   MoreHorizontalIcon,
   PackageIcon,
@@ -20,6 +21,7 @@ import {
   PlayIcon,
   GitBranchIcon,
   PlusIcon,
+  ShieldAlertIcon,
   Trash2Icon,
 } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
@@ -71,6 +73,12 @@ import { requestConfirmDialog } from "../../confirmDialog";
 import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import {
+  isProjectFencedInSnapshot,
+  isProviderPrivateInSnapshot,
+  resolveThreadFenceInSnapshot,
+  useFencingSnapshot,
+} from "../../state/fencing";
 import { ScheduledRelativeLabel } from "./ScheduledRelativeLabel";
 import {
   useEnvironment,
@@ -935,6 +943,12 @@ function ScheduledTaskRow({
     serverEnvironment.upsertScheduledTask.permissionAtom(environmentId),
   );
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const fencingSnapshot = useFencingSnapshot(environmentId);
+  const projectFenced = isProjectFencedInSnapshot(fencingSnapshot, task.projectId);
+  const modelIsPrivate = isProviderPrivateInSnapshot(
+    fencingSnapshot,
+    task.modelSelection.instanceId,
+  );
   const [busy, setBusy] = useState(false);
   const [deliveriesOpen, setDeliveriesOpen] = useState(false);
   const isWebhook = task.schedule.type === "webhook";
@@ -976,10 +990,23 @@ function ScheduledTaskRow({
   };
   return (
     <SettingsRow
-      title={<span dir={textDirection(task.title)}>{task.title}</span>}
+      title={
+        <span className="inline-flex items-center gap-1.5">
+          {projectFenced ? (
+            <LockIcon aria-label={gt`Fenced project`} className="size-3.5 shrink-0 text-warning" />
+          ) : null}
+          <span dir={textDirection(task.title)}>{task.title}</span>
+        </span>
+      }
       description={<span className="line-clamp-2">{task.prompt}</span>}
       status={
         <div className="flex flex-wrap items-center gap-2">
+          {projectFenced && !modelIsPrivate ? (
+            <span className="inline-flex items-center gap-1 rounded-sm bg-warning/15 px-1.5 py-0.5 text-2xs font-medium text-warning-foreground">
+              <ShieldAlertIcon className="size-3 shrink-0 text-warning" />
+              <T>Cloud model on fenced project</T>
+            </span>
+          ) : null}
           <span>
             {scheduleLabel(
               task.schedule,
@@ -1692,6 +1719,21 @@ function ScheduledTaskEditorForm({
     settings,
     selectedProject?.id ?? null,
   );
+  const fencingSnapshot = useFencingSnapshot(environmentId);
+  const selectedProjectFenced = selectedProject
+    ? isProjectFencedInSnapshot(fencingSnapshot, selectedProject.id)
+    : false;
+  const boundThread = useScheduledTaskThread(
+    environmentId,
+    draft.threadId ? (draft.threadId as ThreadId) : null,
+  );
+  const boundThreadFenced = boundThread
+    ? resolveThreadFenceInSnapshot(fencingSnapshot, boundThread).fenced
+    : false;
+  const targetFenced = selectedProjectFenced || boundThreadFenced;
+  const privateEntries = instanceEntries.filter((entry) =>
+    isProviderPrivateInSnapshot(fencingSnapshot, entry.instanceId),
+  );
 
   const firstInstance = instanceEntries[0];
   const draftSelection = draft.modelSelection;
@@ -1699,20 +1741,24 @@ function ScheduledTaskEditorForm({
     draftSelection &&
     instanceEntries.some((entry) => entry.instanceId === draftSelection.instanceId && entry.enabled)
       ? draftSelection
-      : scheduledTaskDefaultModel(settings, selectedProject ?? null, instanceEntries);
+      : scheduledTaskDefaultModel(
+          settings,
+          selectedProject ?? null,
+          targetFenced && privateEntries.length > 0 ? privateEntries : instanceEntries,
+        );
   const activeInstanceId =
     activeSelection?.instanceId ?? firstInstance?.instanceId ?? ("" as ProviderInstanceId);
   const activeModel = activeSelection?.model ?? "";
-  const boundThread = useScheduledTaskThread(
-    environmentId,
-    draft.threadId ? (draft.threadId as ThreadId) : null,
-  );
   // Bound runs use the thread's current model, so the locked picker shows that one.
   const shownSelection = draft.threadId
     ? (boundThread?.modelSelection ?? null)
     : { instanceId: activeInstanceId, model: activeModel };
   const shownInstanceId = shownSelection?.instanceId ?? activeInstanceId;
   const shownModel = shownSelection?.model ?? "";
+  const shownModelIsPrivate = shownInstanceId
+    ? isProviderPrivateInSnapshot(fencingSnapshot, shownInstanceId)
+    : false;
+  const showsFencedCloudWarning = targetFenced && Boolean(shownInstanceId) && !shownModelIsPrivate;
   const activeEntry = instanceEntries.find((entry) => entry.instanceId === activeInstanceId);
   const modelOptionsByInstance = getCustomModelOptionsByInstance(
     settings,
@@ -1790,6 +1836,11 @@ function ScheduledTaskEditorForm({
     if (draft.workspaceMode === "existing_worktree" && !draft.existingWorktreePath.trim()) {
       reportFailure(gt`Checkout path is required`, gt`Enter the path of the checkout to run in.`);
       return;
+    }
+    if (showsFencedCloudWarning) {
+      const promptText = gt`This scheduled task targets a fenced project or thread, but uses a non-private cloud model. Save it anyway? Background runs on a fenced target require a private provider to execute.`;
+      const confirmed = (await requestConfirmDialog(promptText)) ?? window.confirm(promptText);
+      if (!confirmed) return;
     }
     const workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy =
       draft.workspaceMode === "root"
@@ -2110,6 +2161,20 @@ function ScheduledTaskEditorForm({
                 />
               ) : null}
             </div>
+            {showsFencedCloudWarning ? (
+              <div
+                role="alert"
+                className="mt-2 flex items-start gap-2 rounded-md border border-warning/35 bg-warning/10 px-2.5 py-2 text-xs text-warning-foreground"
+              >
+                <ShieldAlertIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
+                <span>
+                  <T>
+                    This project or thread is fenced. Choose a private provider so scheduled runs
+                    are not blocked by the server fence.
+                  </T>
+                </span>
+              </div>
+            ) : null}
           </Field>
 
           <div className="space-y-3">
