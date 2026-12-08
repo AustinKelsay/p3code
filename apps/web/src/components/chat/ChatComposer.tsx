@@ -208,7 +208,10 @@ import {
   isProviderPrivateInSnapshot,
   resolveThreadFenceInSnapshot,
   useFencingSnapshot,
+  useFencingSnapshots,
 } from "../../state/fencing";
+import { useThreadShells } from "../../state/entities";
+import { findFencedContextReferences } from "./fencedContextReferences.logic";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { shortcutLabelForCommand, type ShortcutMatchContext } from "../../keybindings";
 import {
@@ -314,8 +317,7 @@ import { observeResize } from "~/lib/observeResize";
 
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
 import { toastManager } from "../ui/toast";
-
-import { ArrowRightIcon, BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
+import { ArrowRightIcon, BuildingIcon, PlayIcon, ReplyIcon, ShieldAlertIcon } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { openAssistantCitation, sideChatParentId } from "../../lib/assistantCitationNavigation";
@@ -2347,6 +2349,27 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       (model) => model.slug === selectedModel && model.supportsAudioInput === true,
     );
   const fencingSnapshot = useFencingSnapshot(environmentId);
+  const allThreadShells = useThreadShells();
+  const referencedEnvIds = [
+    ...new Set([environmentId, ...composerThreadContexts.map((record) => record.environmentId)]),
+  ];
+  const referencedFencingSnapshots = useFencingSnapshots(referencedEnvIds);
+  const selectedModelIsPrivate = isProviderPrivateInSnapshot(
+    fencingSnapshot,
+    selectedModelSelection.instanceId,
+  );
+  const fencedContextReferences = selectedModelIsPrivate
+    ? []
+    : findFencedContextReferences({
+        currentEnvironmentId: environmentId,
+        currentThreadId: activeThreadId,
+        records: [
+          ...composerThreadContexts,
+          ...(composerDraft.replyTo ? [composerDraft.replyTo] : []),
+        ],
+        allShells: allThreadShells,
+        getSnapshot: (envId) => referencedFencingSnapshots[envId],
+      });
   const draftFenced = useComposerDraftStore((store) =>
     draftId ? store.getDraftSession(draftId)?.fenced === true : false,
   );
@@ -5139,6 +5162,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 {composerAttachmentMediaRow}
                 {composerAttachmentFileList}
               </div>
+
+              {fencedContextReferences.length > 0 ? (
+                <div
+                  role="alert"
+                  data-testid="composer-fenced-context-warning"
+                  className="mx-3 mt-2 flex items-start gap-2 rounded-md border border-warning/35 bg-warning/10 px-2.5 py-1.5 text-xs text-warning-foreground"
+                >
+                  <ShieldAlertIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
+                  <span>
+                    {gt`Includes fenced context (${{ titles: fencedContextReferences.map((ref) => ref.title).join(", ") }}). Sending will share it with a non-private cloud provider.`}
+                  </span>
+                </div>
+              ) : null}
 
               <div
                 className={cn(
