@@ -184,6 +184,10 @@ fi
 
 HOST_GLIBC="$(ldd --version | awk 'NR==1 { print $NF }')"
 [[ "$HOST_GLIBC" =~ ^[0-9]+\.[0-9]+$ ]] || HOST_GLIBC="2.44"
+STAGE_TMP="$BUILD_ROOT/tmp"
+rm -rf "$STAGE_TMP"
+mkdir -p "$STAGE_TMP"
+trap 'rm -rf "$STAGE_TMP"' EXIT
 export PATH="$HOME/.local/share/mise/shims:$HOME/.cargo/bin:$PATH"
 mise exec pnpm@latest rust@stable -- bash -lc "
 set -euo pipefail
@@ -192,7 +196,7 @@ pnpm install --frozen-lockfile
 vp run build:desktop
 rm -rf apps/server/dist/client
 cp -R apps/web/dist apps/server/dist/client
-T3CODE_LINUX_GLIBC_CEILING='$HOST_GLIBC' \
+TMPDIR='$STAGE_TMP' T3CODE_LINUX_GLIBC_CEILING='$HOST_GLIBC' \
   node scripts/build-desktop-artifact.ts --platform linux --target AppImage --arch x64 --output-dir release --skip-build
 "
 
@@ -207,7 +211,7 @@ chmod 755 "$APPIMAGE.new"
 mv -f "$APPIMAGE.new" "$APPIMAGE"
 
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+trap 'rm -rf "$work" "$STAGE_TMP"' EXIT
 (
   cd "$work"
   "$APPIMAGE" --appimage-extract "*.desktop" >/dev/null 2>&1 || true
