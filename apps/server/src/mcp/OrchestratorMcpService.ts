@@ -3976,6 +3976,8 @@ const make = Effect.gen(function* () {
                   threadManagement,
                   scope.thread.threadId,
                   (group) => SpawnGroup.joinSpawnGroup(threadManagement, threadId, group),
+                  undefined,
+                  resolvedModelSelection.instanceId,
                 );
               return {
                 threadId,

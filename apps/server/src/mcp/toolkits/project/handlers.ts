@@ -685,8 +685,13 @@ const launchesThread = McpToolAccess.startsThreads(
       // A retry leaves the thread's group to the user. One that raced the first call only
       // shows as resumed.
       if (caller !== undefined && !replaying && !result.resumed)
-        yield* SpawnGroup.groupSpawnedThread(scope, context.threads, caller.id, (group) =>
-          SpawnGroup.joinSpawnGroup(context.threads, thread.id, group),
+        yield* SpawnGroup.groupSpawnedThread(
+          scope,
+          context.threads,
+          caller.id,
+          (group) => SpawnGroup.joinSpawnGroup(context.threads, thread.id, group),
+          undefined,
+          thread.modelSelection.instanceId,
         );
       const link = McpInvocationContext.threadLinkFor(scope, thread.id, thread.title);
       if (input.notifyOnCompletion === true && caller !== undefined && run !== undefined)
@@ -748,6 +753,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               group,
             }),
           `${environmentId}:${launched.threadId}`,
+          "remote",
         );
         return launched;
       }).pipe(Effect.orElseSucceed(() => launched)),
