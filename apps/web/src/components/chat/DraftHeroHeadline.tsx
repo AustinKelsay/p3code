@@ -94,7 +94,7 @@ export function DraftHeroHeadline({
     draftId ? (store.getDraftSession(draftId)?.group?.name ?? null) : null,
   );
   const draftFenced = useComposerDraftStore((store) =>
-    draftId ? store.getDraftSession(draftId)?.fenced === true : false,
+    draftId ? store.getDraftSession(draftId)?.fenced : undefined,
   );
   // A machine with Thread groups off starts the thread ungrouped, so the draft names no group.
   const sendsToGroup =
@@ -251,6 +251,10 @@ export function DraftHeroHeadline({
     );
   }
 
+  const activeProjectIsFenced = activeProjectGroup
+    ? isProjectGroupFenced(activeProjectGroup)
+    : false;
+  const showFencedProjectBadge = activeProjectIsFenced && draftFenced !== false;
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col items-center">
       {hasResolvedProject && !isScratchDraft ? (
@@ -275,11 +279,22 @@ export function DraftHeroHeadline({
           {isScratchDraft ? projectSelector : orStartWithoutProject}
         </p>
       )}
+      {showFencedProjectBadge ? (
+        <p
+          data-testid="draft-hero-fenced-project"
+          className="mt-2 inline-flex items-center gap-1.5 text-muted-foreground text-xs"
+        >
+          <LockIcon aria-hidden className="size-3.5 shrink-0 text-warning" />
+          <span>
+            <T>Fenced project: private models by default</T>
+          </span>
+        </p>
+      ) : null}
       {groupName === null || !sendsToGroup ? null : (
         <p className="mt-2 flex max-w-full items-center justify-center gap-1.5 text-muted-foreground text-sm">
           <ListTreeIcon aria-hidden className="size-4 shrink-0" />
           <span className="min-w-0 truncate">{gt`In group ${{ name: groupName }}`}</span>
-          {draftFenced ? (
+          {draftFenced === true ? (
             <Tooltip>
               <TooltipTrigger render={<span className="inline-flex shrink-0" />}>
                 <LockIcon

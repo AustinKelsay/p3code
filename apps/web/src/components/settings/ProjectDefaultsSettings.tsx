@@ -17,6 +17,11 @@ import {
   useEnvironmentProvidersIgnoringCheckedAt,
   useEnvironments,
 } from "../../state/environments";
+import {
+  isProjectFencedInSnapshot,
+  isProviderPrivateInSnapshot,
+  useFencingSnapshot,
+} from "../../state/fencing";
 import { firstManagedDenial } from "../../state/managedPolicy";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { resolveEnvModeLabel, WORKTREE_SUBMODULES_LABELS } from "../BranchToolbar.logic";
@@ -122,6 +127,15 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
       ? []
       : [{ ...candidate, projectId: candidate.projectId }],
   );
+  const fencingSnapshot = useFencingSnapshot(representative?.environmentId ?? null);
+  const projectFenced =
+    isProjectScope && target?.projectId != null
+      ? isProjectFencedInSnapshot(fencingSnapshot, target.projectId)
+      : false;
+  const defaultModelIsCloudInFencedProject =
+    projectFenced &&
+    selection !== null &&
+    !isProviderPrivateInSnapshot(fencingSnapshot, selection.instanceId);
   const unavailable = connectedEnvironments.length === 0;
   const effective = target
     ? resolveProjectSettings(target.settings, null, null, null).settings
@@ -168,7 +182,9 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
           ? automaticModel
             ? gt`Automatic defaults differ. Select one environment or choose a shared model to edit effort.`
             : gt`Defaults differ. Select one environment or choose a shared model to edit effort.`
-          : (presentation.providerNote ?? effortDisabledReason)
+          : defaultModelIsCloudInFencedProject
+            ? gt`This project is fenced, but this default model is non-private (cloud). New threads will prefer a private provider unless you choose a private default.`
+            : (presentation.providerNote ?? effortDisabledReason)
       }
       resetAction={
         settings.defaultModelSelection !== null ? (

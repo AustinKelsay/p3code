@@ -114,6 +114,7 @@ import { readLocalApi } from "../../localApi";
 import { readThreadShells } from "../../state/entities";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import {
+  isProjectFencedInSnapshot,
   isProviderPrivateInSnapshot,
   readFencingSnapshot,
   setThreadFencedDetailed,
@@ -1567,6 +1568,26 @@ export function useComposerSend(input: ComposerSendInput) {
         });
         return;
       }
+    } else if (
+      isLocalDraftThread &&
+      multipleModelSelections === null &&
+      draftThread?.fenced === false &&
+      isProjectFencedInSnapshot(readFencingSnapshot(environmentId), activeProject.id)
+    ) {
+      // User explicitly confirmed switching this fenced-project draft to a cloud provider.
+      const unfenceOutcome = await setThreadFencedDetailed(environmentId, threadIdForSend, false);
+      if (!unfenceOutcome.ok) {
+        sendInFlightRef.current = false;
+        setDockedDraftHeroThreadKey((currentThreadKey) =>
+          currentThreadKey === activeThreadKey ? null : currentThreadKey,
+        );
+        toastManager.add({
+          type: "error",
+          title: m(msg("Couldn't unfence new thread")),
+          description: `${unfenceOutcome.environmentLabel}: ${unfenceOutcome.error}`,
+        });
+        return;
+      }
     }
     if (sendQueuesBehindSetup) {
       setSetupQueueSendThreadKey(activeThreadKey);
@@ -1821,14 +1842,15 @@ export function useComposerSend(input: ComposerSendInput) {
       if (backgroundThreadRef) {
         try {
           backgroundDraftOpened = Boolean(
-            await handleNewThread(
-              scopeProjectRef(activeProject.environmentId, activeProject.id),
-              resolveBackgroundDraftWorkspaceOptions({
+            await handleNewThread(scopeProjectRef(activeProject.environmentId, activeProject.id), {
+              ...resolveBackgroundDraftWorkspaceOptions({
                 envMode: sendEnvMode,
                 branch: activeThreadBranch,
                 startFromOrigin,
               }),
-            ),
+              ...(draftThread?.group ? { group: draftThread.group } : {}),
+              ...(draftThread?.fenced === true ? { fenced: true } : {}),
+            }),
           );
         } catch (error) {
           clearBackgroundDraftSubmissionByRef(backgroundThreadRef);
