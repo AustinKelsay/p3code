@@ -916,6 +916,8 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
       orderKey: Schema.NullOr(TrimmedNonEmptyString),
     }),
   ),
+  /** Preserves thread-level fencing when moving a fenced thread across linked machines. */
+  fenced: Schema.optional(Schema.Boolean),
   /** Where the conversation comes from; with `handoffId`, this names the import. */
   source: Schema.Struct({
     environmentId: EnvironmentId,
