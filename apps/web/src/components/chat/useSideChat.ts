@@ -148,7 +148,7 @@ export function useSideChat(input: {
       reportFailure(fork, m(msg("Could not start a side chat.")));
       return false;
     }
-    void refreshFencingSnapshot(threadRef.environmentId);
+    await refreshFencingSnapshot(threadRef.environmentId);
     if (!(await waitForThreadShell(targetRef))) {
       if (reused !== null) unconfirmedForks.clear(threadRef, commandId);
       input.onError(m(msg("The side chat was created, but it did not reach this client.")));
