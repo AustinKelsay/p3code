@@ -15,6 +15,7 @@ import {
   CopyIcon,
   FlaskConicalIcon,
   InboxIcon,
+  LockIcon,
   MessageSquareIcon,
   MoreHorizontalIcon,
   PackageIcon,
@@ -22,6 +23,7 @@ import {
   PlayIcon,
   GitBranchIcon,
   PlusIcon,
+  ShieldAlertIcon,
   Trash2Icon,
 } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
@@ -102,6 +104,12 @@ import { requestConfirmDialog } from "../../confirmDialog";
 import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import {
+  isProjectFencedInSnapshot,
+  isProviderPrivateInSnapshot,
+  resolveThreadFenceInSnapshot,
+  useFencingSnapshot,
+} from "../../state/fencing";
 import { ScheduledRelativeLabel } from "./ScheduledRelativeLabel";
 import {
   useEnvironment,
@@ -984,6 +992,12 @@ function ScheduledTaskRow({
     serverEnvironment.upsertScheduledTask.permissionAtom(environmentId),
   );
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const fencingSnapshot = useFencingSnapshot(environmentId);
+  const projectFenced = isProjectFencedInSnapshot(fencingSnapshot, task.projectId);
+  const modelIsPrivate = isProviderPrivateInSnapshot(
+    fencingSnapshot,
+    task.modelSelection.instanceId,
+  );
   const [busy, setBusy] = useState(false);
   const [deliveriesOpen, setDeliveriesOpen] = useState(false);
   const isWebhook = task.schedule.type === "webhook";
@@ -1026,7 +1040,14 @@ function ScheduledTaskRow({
   };
   return (
     <SettingsRow
-      title={<span dir={textDirection(task.title)}>{task.title}</span>}
+      title={
+        <span className="inline-flex items-center gap-1.5">
+          {projectFenced ? (
+            <LockIcon aria-label={gt`Fenced project`} className="size-3.5 shrink-0 text-warning" />
+          ) : null}
+          <span dir={textDirection(task.title)}>{task.title}</span>
+        </span>
+      }
       description={
         <span dir="auto" className="line-clamp-2">
           {task.prompt}
@@ -1034,6 +1055,12 @@ function ScheduledTaskRow({
       }
       status={
         <div className="flex flex-wrap items-center gap-2">
+          {projectFenced && !modelIsPrivate ? (
+            <span className="inline-flex items-center gap-1 rounded-sm bg-warning/15 px-1.5 py-0.5 text-2xs font-medium text-warning-foreground">
+              <ShieldAlertIcon className="size-3 shrink-0 text-warning" />
+              <T>Cloud model on fenced project</T>
+            </span>
+          ) : null}
           <span>
             {scheduleLabel(
               task.schedule,
@@ -1542,6 +1569,47 @@ function useScheduledTaskThreadTitle(
   );
 }
 
+function useScheduledTaskThreadModelSelection(
+  environmentId: EnvironmentId,
+  threadId: ThreadId | null,
+): { readonly instanceId: ProviderInstanceId; readonly model: string } | null {
+  const ref = threadId === null ? null : scopeThreadRef(environmentId, threadId);
+  const shellInstanceId = useQuietThreadShellSelector(ref, selectShellModelInstanceId);
+  const shellModel = useQuietThreadShellSelector(ref, selectShellModel);
+  // The shell can omit older settled threads; their family read still carries the row.
+  const family = useEnvironmentQuery(
+    ref !== null && shellInstanceId === null
+      ? threadFamilies.familyAtom(environmentId, ref.threadId)
+      : null,
+  );
+  if (shellInstanceId !== null && shellModel !== null) {
+    return { instanceId: shellInstanceId, model: shellModel };
+  }
+  return family.data?.threads.find((row) => row.id === threadId)?.modelSelection ?? null;
+}
+
+function useScheduledTaskThreadFenced(
+  environmentId: EnvironmentId,
+  threadId: ThreadId | null,
+  fencingSnapshot: ReturnType<typeof useFencingSnapshot>,
+): boolean {
+  const ref = threadId === null ? null : scopeThreadRef(environmentId, threadId);
+  const selectFenced = useCallback(
+    (shell: EnvironmentThreadShell | null) =>
+      shell === null ? null : resolveThreadFenceInSnapshot(fencingSnapshot, shell).fenced,
+    [fencingSnapshot],
+  );
+  const shellFenced = useQuietThreadShellSelector(ref, selectFenced);
+  // The shell can omit older settled threads; their family read still carries the row.
+  const family = useEnvironmentQuery(
+    ref !== null && shellFenced === null
+      ? threadFamilies.familyAtom(environmentId, ref.threadId)
+      : null,
+  );
+  if (shellFenced !== null) return shellFenced;
+  const familyThread = family.data?.threads.find((row) => row.id === threadId) ?? null;
+  return familyThread ? resolveThreadFenceInSnapshot(fencingSnapshot, familyThread).fenced : false;
+}
 function ScheduledTaskDestination({
   environmentId,
   projectId,
@@ -1785,6 +1853,19 @@ function ScheduledTaskEditorForm({
     settings,
     selectedProject?.id ?? null,
   );
+  const fencingSnapshot = useFencingSnapshot(environmentId);
+  const selectedProjectFenced = selectedProject
+    ? isProjectFencedInSnapshot(fencingSnapshot, selectedProject.id)
+    : false;
+  const boundThreadFenced = useScheduledTaskThreadFenced(
+    environmentId,
+    draft.threadId ? (draft.threadId as ThreadId) : null,
+    fencingSnapshot,
+  );
+  const targetFenced = selectedProjectFenced || boundThreadFenced;
+  const privateProviders = providers.filter((provider) =>
+    isProviderPrivateInSnapshot(fencingSnapshot, provider.instanceId),
+  );
 
   const firstInstance = instanceEntries[0];
   const draftSelection = draft.modelSelection;
@@ -1792,7 +1873,13 @@ function ScheduledTaskEditorForm({
     draftSelection &&
     instanceEntries.some((entry) => entry.instanceId === draftSelection.instanceId && entry.enabled)
       ? draftSelection
-      : scheduledTaskDefaultModel({ settings, providers, managedPolicy }, selectedProject ?? null);
+      : ((targetFenced && privateProviders.length > 0
+          ? scheduledTaskDefaultModel(
+              { settings, providers: privateProviders, managedPolicy },
+              selectedProject ?? null,
+            )
+          : null) ??
+        scheduledTaskDefaultModel({ settings, providers, managedPolicy }, selectedProject ?? null));
   const activeInstanceId =
     activeSelection?.instanceId ?? firstInstance?.instanceId ?? ("" as ProviderInstanceId);
   const activeModel = activeSelection?.model ?? "";
@@ -1805,6 +1892,10 @@ function ScheduledTaskEditorForm({
     : { instanceId: activeInstanceId, model: activeModel };
   const shownInstanceId = shownSelection?.instanceId ?? activeInstanceId;
   const shownModel = shownSelection?.model ?? "";
+  const shownModelIsPrivate = shownInstanceId
+    ? isProviderPrivateInSnapshot(fencingSnapshot, shownInstanceId)
+    : false;
+  const showsFencedCloudWarning = targetFenced && Boolean(shownInstanceId) && !shownModelIsPrivate;
   const activeEntry = instanceEntries.find((entry) => entry.instanceId === activeInstanceId);
   const modelOptionsByInstance = getCustomModelOptionsByInstance(
     settings,
@@ -1895,6 +1986,11 @@ function ScheduledTaskEditorForm({
     if (draft.workspaceMode === "existing_worktree" && !draft.existingWorktreePath.trim()) {
       reportFailure(gt`Checkout path is required`, gt`Enter the path of the checkout to run in.`);
       return;
+    }
+    if (showsFencedCloudWarning) {
+      const promptText = gt`This scheduled task targets a fenced project or thread, but uses a non-private cloud model. Save it anyway? Background runs on a fenced target require a private provider to execute.`;
+      const confirmed = (await requestConfirmDialog(promptText)) ?? window.confirm(promptText);
+      if (!confirmed) return;
     }
     const workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy =
       draft.workspaceMode === "root"
@@ -2261,6 +2357,20 @@ function ScheduledTaskEditorForm({
                 />
               ) : null}
             </div>
+            {showsFencedCloudWarning ? (
+              <div
+                role="alert"
+                className="mt-2 flex items-start gap-2 rounded-md border border-warning/35 bg-warning/10 px-2.5 py-2 text-xs text-warning-foreground"
+              >
+                <ShieldAlertIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
+                <span>
+                  <T>
+                    This project or thread is fenced. Choose a private provider so scheduled runs
+                    are not blocked by the server fence.
+                  </T>
+                </span>
+              </div>
+            ) : null}
           </Field>
 
           <div className="space-y-3">
