@@ -3,10 +3,16 @@ import * as NodeCrypto from "node:crypto";
 
 import { CommandId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { sameThreadGroup, type ThreadGroup } from "@t3tools/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 
+import {
+  isFencingConfigured,
+  isProviderPrivateIfConfigured,
+  resolveThreadFenceIfConfigured,
+} from "../fencing/FencingService.ts";
 import { canShareGroup, newGroupFor } from "../orchestration-v2/threadGroups.ts";
 import type * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
@@ -104,11 +110,12 @@ export const groupSpawnedThread = Effect.fn("SpawnGroup.groupSpawnedThread")(fun
   parentId: ThreadId,
   joinChild: (group: ThreadGroup) => Effect.Effect<unknown, E, R>,
   once?: string,
+  targetProviderInstanceId?: ProviderInstanceId | "remote",
 ) {
   if (scope.threadGroups !== true) return;
   yield* Effect.acquireUseRelease(
     enterBatch(parentId),
-    (batch) => groupInBatch(batch, threads, parentId, joinChild, once),
+    (batch) => groupInBatch(batch, threads, parentId, joinChild, once, targetProviderInstanceId),
     (batch) => leaveBatch(threads, parentId, batch),
   );
 });
@@ -119,6 +126,7 @@ const groupInBatch = Effect.fnUntraced(function* <E, R>(
   parentId: ThreadId,
   joinChild: (group: ThreadGroup) => Effect.Effect<unknown, E, R>,
   once: string | undefined,
+  targetProviderInstanceId: ProviderInstanceId | "remote" | undefined,
 ) {
   if (batch.undoing !== undefined) yield* Deferred.await(batch.undoing);
   const groupOfParent = threads.getThreadShell(parentId).pipe(
@@ -128,6 +136,18 @@ const groupInBatch = Effect.fnUntraced(function* <E, R>(
   const parent = yield* threads.getThreadShell(parentId).pipe(Effect.orElseSucceed(() => null));
   // A subagent made before subagents stopped inheriting groups still carries its parent's.
   if (parent === null || !canShareGroup(parent)) return;
+  if (yield* isFencingConfigured) {
+    const parentFence = yield* resolveThreadFenceIfConfigured(parent);
+    if (
+      parentFence.fenced &&
+      (targetProviderInstanceId === undefined ||
+        targetProviderInstanceId === "remote" ||
+        !(yield* isProviderPrivateIfConfigured(targetProviderInstanceId)))
+    ) {
+      // Never copy a fenced parent thread's title/group onto a non-private cloud or remote child.
+      return;
+    }
+  }
   const made = parent.group ? undefined : newGroupFor(parent);
   let group = parent.group ?? made;
   if (group === undefined) return;
