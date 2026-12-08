@@ -990,12 +990,14 @@ const make = Effect.gen(function* () {
                       "Fencing state is unreadable. Repair or recover fencing state before forking threads.",
                   });
                 }
-                const sourceProjection = yield* orchestrator.getThreadRecords(
-                  command.sourceThreadId,
-                  [],
-                );
-                const sourceFence = yield* fencing.resolveThreadFence(sourceProjection.thread);
-                if (sourceFence.fenced && sourceFence.reason === "thread") {
+                const sourceShell = yield* orchestrator
+                  .getThreadShell(command.sourceThreadId)
+                  .pipe(Effect.orElseSucceed(() => null));
+                const sourceThread =
+                  sourceShell ??
+                  (yield* orchestrator.getThreadRecords(command.sourceThreadId, [])).thread;
+                const sourceFence = yield* fencing.resolveThreadFence(sourceThread);
+                if (sourceFence.fenced && sourceFence.reason !== "project") {
                   yield* fencing.setThreadFenced(command.targetThreadId, true).pipe(
                     Effect.mapError(
                       (cause) =>
@@ -1200,6 +1202,18 @@ const make = Effect.gen(function* () {
                   records: command.context?.records,
                 }),
               ),
+              Effect.andThen(
+                projection.thread.lineage?.sideChat === true &&
+                  projection.thread.lineage.parentThreadId != null
+                  ? assertProviderAllowedForFencedThread({
+                      threadId: projection.thread.lineage.parentThreadId,
+                      projectId: projection.thread.projectId,
+                      commandId: command.commandId,
+                      instanceId: targetInstanceId,
+                      worktreePath: projection.thread.worktreePath,
+                    })
+                  : Effect.void,
+              ),
             );
           }),
         );
@@ -1255,6 +1269,18 @@ const make = Effect.gen(function* () {
                   records: command.context?.records,
                 }),
               ),
+              Effect.andThen(
+                projection.thread.lineage?.sideChat === true &&
+                  projection.thread.lineage.parentThreadId != null
+                  ? assertProviderAllowedForFencedThread({
+                      threadId: projection.thread.lineage.parentThreadId,
+                      projectId: projection.thread.projectId,
+                      commandId: command.commandId,
+                      instanceId: targetInstanceId,
+                      worktreePath: projection.thread.worktreePath,
+                    })
+                  : Effect.void,
+              ),
             );
           }),
         );
@@ -1283,6 +1309,62 @@ const make = Effect.gen(function* () {
         );
       case "thread.fork":
         return preserveThreadFenceOnFork(command);
+      case "thread.merge_back":
+        return Effect.gen(function* () {
+          const targetProjection = yield* orchestrator.getThreadRecords(command.targetThreadId, []);
+          const targetInstanceId = targetProjection.thread.modelSelection.instanceId;
+          yield* assertProviderAllowedForFencedThread({
+            threadId: command.sourceThreadId,
+            projectId: targetProjection.thread.projectId,
+            commandId: command.commandId,
+            instanceId: targetInstanceId,
+            worktreePath: targetProjection.thread.worktreePath,
+          });
+        });
+      case "queued-run.start":
+      case "queued-message.promote-to-steer": {
+        const queuedRunId =
+          command.type === "queued-run.start" ? command.runId : command.queuedRunId;
+        return orchestrator
+          .getThreadRecords(command.threadId, ["runs"], { runIds: [queuedRunId] })
+          .pipe(
+            Effect.flatMap((projection) => {
+              const run = projection.runs.find((candidate) => candidate.id === queuedRunId);
+              const targetInstanceId =
+                run?.providerInstanceId ?? projection.thread.modelSelection.instanceId;
+              return assertProviderAllowedForFencedThread({
+                threadId: command.threadId,
+                projectId: projection.thread.projectId,
+                commandId: command.commandId,
+                instanceId: targetInstanceId,
+                worktreePath: projection.thread.worktreePath,
+              });
+            }),
+          );
+      }
+      case "queue.resume":
+        return orchestrator.getThreadRecords(command.threadId, ["runs"]).pipe(
+          Effect.flatMap((projection) => {
+            const queuedInstances = new Set<ProviderInstanceId>([
+              projection.thread.modelSelection.instanceId,
+              ...projection.runs
+                .filter((run) => run.status === "queued")
+                .map((run) => run.providerInstanceId),
+            ]);
+            return Effect.forEach(
+              queuedInstances,
+              (instanceId) =>
+                assertProviderAllowedForFencedThread({
+                  threadId: command.threadId,
+                  projectId: projection.thread.projectId,
+                  commandId: command.commandId,
+                  instanceId,
+                  worktreePath: projection.thread.worktreePath,
+                }),
+              { discard: true },
+            );
+          }),
+        );
       case "prepared-run.release":
       case "prepared-run.retry":
         return orchestrator

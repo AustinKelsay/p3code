@@ -212,7 +212,7 @@ export function useTimelineRewind(input: TimelineRewindInput) {
       }
       return;
     }
-    void refreshFencingSnapshot(environmentId);
+    await refreshFencingSnapshot(environmentId);
     const targetThreadReady = await waitForThreadShell(targetThreadRef);
     if (!targetThreadReady) {
       setThreadError(

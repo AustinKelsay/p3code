@@ -1,0 +1,31 @@
+# P3 Code Fencing Philosophy
+
+P3 Code enforces one clear rule for privacy boundaries:
+
+> **Hard-block silent, automatic, or agent-driven leaks. Warn (never silently block) when the user explicitly chooses to share fenced context with a cloud provider.**
+
+---
+
+## 1. Hard-Block: Silent, Automatic, or Agent-Driven Paths
+
+Anything the user might not realize is happening — or that runs in the background or on behalf of an AI agent — must **fail closed** on the server:
+
+- **Background & automatic runs:** Idle auto-compaction (`/compact`), queued runs released after a thread is fenced, PR-watch wakes, delegated-question wakes, and direct orchestrator turn starts must never send a fenced thread or fenced project to a cloud provider.
+- **Background AI helpers:** Title generation, summaries, commit/PR/branch text generation, voice transcription (STT), dictation cleanup, and read-aloud (TTS) must use private/local providers on fenced contexts and fail closed if none is configured.
+- **Cloud MCP agents & external surfaces:** Non-private MCP callers must never list, read, search, watch, link, or receive milestone notifications for fenced threads or projects (`t3_thread_*`, `t3_project_*`, `PullRequests`, `Issues`, `Workflow`, `MilestoneEvents`, `device_open`, remote launches/delegations).
+- **External sharing & relays:** Guest sharing links (T3 Connect), cloud relay presence (`AgentAwarenessRelay`), and telemetry/feedback uploads must block fenced threads (and immediately revoke access if a thread is fenced after sharing).
+- **Boundary inheritance:** Moving a thread out of a fenced project, forking a fenced thread (including threads fenced by earlier private-provider history), or handing a fenced thread off to another linked machine must preserve the fence automatically so it never silently lands unfenced on a cloud provider.
+- **Corrupt fencing state:** If `fencing.json` cannot be read or validated, fail closed on all non-private operations until explicitly recovered.
+
+---
+
+## 2. Warn & Confirm: Explicit, Visible User Actions
+
+When the user is directly and intentionally acting in the UI, P3 Code should make private vs. cloud unmistakably visible, **default to private**, and **warn clearly** rather than dead-ending an explicit choice:
+
+- **Switching a fenced thread, project draft, or group draft to a cloud model:** Warn and ask for confirmation before unfencing and switching.
+- **Dragging, pasting, or quoting a fenced thread into a cloud thread:** Keep enabled with a clear amber warning label in the composer and confirmation on send (while keeping automatic/agent cross-boundary references blocked on the server).
+- **Multi-model fanout (Shift-clicking models):** Allow fanning out across private models freely; warn when explicitly adding a cloud model in a fenced context.
+- **Mixing fenced and unfenced threads in a Thread Group:** Show lock / mixed-privacy icons and confirm before mixing (because group names are shared across members).
+- **Scheduled tasks, project default models, PR Review Guide, and publishing repos:** Show lock badges, default to private models for fenced projects/threads, and warn before saving a cloud model or publishing a fenced project as Public.
+- **Model picker & headers:** Badge private providers with a lock icon, sort private providers first in fenced contexts, and display lock indicators in the sidebar, chat header, side chat header, and draft hero so fencing state is never hidden.

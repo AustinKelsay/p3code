@@ -162,6 +162,10 @@ export function useThreadActionMenu(input: {
     const groups = joinableGroups([thread]);
     // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
     const wasPoppedOut = isThreadPoppedOut(threadRef);
+    const isFenced = resolveThreadFenceInSnapshot(
+      readFencingSnapshot(threadRef.environmentId),
+      thread,
+    ).fenced;
     const items = buildThreadActionMenuItems({
       canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
       canTriage: threadTriagePermitted(threadRef.environmentId),
@@ -173,8 +177,7 @@ export function useThreadActionMenu(input: {
       ...(groups ? { grouped: !!thread.group, groups } : {}),
       branch: thread.branch ?? null,
       isPinned: thread.pinnedAt != null,
-      isFenced: resolveThreadFenceInSnapshot(readFencingSnapshot(threadRef.environmentId), thread)
-        .fenced,
+      isFenced,
       isBot: sidebarBotsTabEnabled ? readProjectIsBot(projects, thread) : null,
       isSettled: supports.settlement && thread.settledOverride === "settled",
       autoSettleEnabled: thread.autoSettleDisabledAt == null,
@@ -185,7 +188,7 @@ export function useThreadActionMenu(input: {
       hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
       supports,
       snoozePresets,
-      canShareWithGuest,
+      canShareWithGuest: canShareWithGuest && !isFenced,
       canMoveWorkspace:
         thread.lineage.relationshipToParent !== "subagent" &&
         threadCanStartHandoff(thread.handoff) &&
@@ -287,6 +290,7 @@ export function useThreadActionMenu(input: {
               worktreePath: thread.worktreePath,
               envMode: thread.worktreePath ? "worktree" : "local",
               startFromOrigin: false,
+              ...(isFenced ? { fenced: true } : {}),
             }),
           );
           if (result._tag === "Failure") {

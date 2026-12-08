@@ -736,6 +736,135 @@ it.effect(
   },
 );
 
+it.effect(
+  "blocks thread.merge_back, queued-run.start, and queue.resume across fencing boundaries and preserves provider-history fences on fork",
+  () =>
+    Effect.gen(function* () {
+      const projectId = ProjectId.make("project:thread-management:stage1-fencing");
+      const fencedSourceId = ThreadId.make("thread:thread-management:stage1-source");
+      const cloudTargetId = ThreadId.make("thread:thread-management:stage1-target");
+      const forkTargetId = ThreadId.make("thread:thread-management:stage1-fork-target");
+      const queuedRunId = RunId.make("run:thread-management:stage1-queued");
+      const cloudInstanceId = ProviderInstanceId.make("codex");
+      const privateInstanceId = ProviderInstanceId.make("ollama");
+
+      const makeLayer = (fencingLayer: Layer.Layer<FencingService.FencingService>) =>
+        ThreadManagementService.layer.pipe(
+          Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
+          Layer.provide(
+            Layer.mock(Orchestrator.OrchestratorV2)({
+              getThreadRecords: (threadId) =>
+                Effect.succeed({
+                  thread: {
+                    id: threadId,
+                    projectId,
+                    providerInstanceId: cloudInstanceId,
+                    modelSelection: { instanceId: cloudInstanceId, model: "gpt-5.4" },
+                    worktreePath: null,
+                  },
+                  runs: [
+                    {
+                      id: queuedRunId,
+                      status: "queued",
+                      providerInstanceId: cloudInstanceId,
+                    },
+                  ],
+                } as never),
+              getThreadShell: (threadId) =>
+                Effect.succeed(
+                  threadId === fencedSourceId
+                    ? ({
+                        id: fencedSourceId,
+                        projectId,
+                        providerInstanceId: cloudInstanceId,
+                        modelSelection: { instanceId: cloudInstanceId, model: "gpt-5.4" },
+                        providerInstanceHistory: [privateInstanceId, cloudInstanceId],
+                        worktreePath: null,
+                      } as never)
+                    : null,
+                ),
+              dispatch: () => Effect.succeed({ sequence: 1, storedEvents: [] } as never),
+            }),
+          ),
+          Layer.provide(
+            ServerSettings.layerTest({
+              providerInstances: {
+                [cloudInstanceId]: { driver: "codex", displayName: "plus", enabled: true },
+                [privateInstanceId]: {
+                  driver: "opencode",
+                  displayName: "Local Ollama",
+                  enabled: true,
+                },
+              },
+            }),
+          ),
+          Layer.provideMerge(fencingLayer),
+          Layer.provideMerge(layerReceiptsTest),
+        );
+
+      yield* Effect.gen(function* () {
+        const threads = yield* ThreadManagementService.ThreadManagementService;
+        const fencing = yield* FencingService.FencingService;
+
+        // 1. thread.merge_back from fenced source to cloud target is blocked.
+        const mergeBlocked = yield* Effect.flip(
+          threads.dispatch({
+            type: "thread.merge_back",
+            commandId: CommandId.make("cmd:stage1-merge-back"),
+            sourceThreadId: fencedSourceId,
+            targetThreadId: cloudTargetId,
+            sourcePoint: { type: "latest_stable" },
+            createdBy: "user",
+            creationSource: "web",
+          }),
+        );
+        expect(mergeBlocked._tag).toBe("ThreadManagementProviderInstanceDisabledError");
+
+        // 2. queued-run.start and queue.resume on a fenced thread targeting a cloud run are blocked.
+        const queuedStartBlocked = yield* Effect.flip(
+          threads.dispatch({
+            type: "queued-run.start",
+            commandId: CommandId.make("cmd:stage1-queued-start"),
+            threadId: fencedSourceId,
+            runId: queuedRunId,
+          }),
+        );
+        expect(queuedStartBlocked._tag).toBe("ThreadManagementProviderInstanceDisabledError");
+
+        const queueResumeBlocked = yield* Effect.flip(
+          threads.dispatch({
+            type: "queue.resume",
+            commandId: CommandId.make("cmd:stage1-queue-resume"),
+            threadId: fencedSourceId,
+          }),
+        );
+        expect(queueResumeBlocked._tag).toBe("ThreadManagementProviderInstanceDisabledError");
+
+        // 3. thread.fork preserves provider-history fences even when current provider is cloud.
+        yield* threads.dispatch({
+          type: "thread.fork",
+          commandId: CommandId.make("cmd:stage1-fork-history"),
+          sourceThreadId: fencedSourceId,
+          targetThreadId: forkTargetId,
+          sourcePoint: { type: "latest_stable" },
+          title: "Fork of private-history thread",
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const forkState = yield* fencing.getState;
+        expect(forkState.fencedThreadIds).toContain(forkTargetId);
+      }).pipe(
+        Effect.provide(
+          makeLayer(
+            FencingService.FencingService.layerTest({
+              privateProviderInstanceIds: [privateInstanceId],
+            }),
+          ),
+        ),
+      );
+    }),
+);
+
 it.effect.each([
   { label: "fails a send that starts a turn", running: false },
   { label: "still steers a running turn", running: true },

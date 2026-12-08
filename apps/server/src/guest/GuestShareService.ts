@@ -45,6 +45,7 @@ import {
 } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import { CloudManagedEndpointRuntime } from "../cloud/ManagedEndpointRuntime.ts";
+import { FencingService } from "../fencing/FencingService.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import { GUEST_FAILURE } from "../orchestration-v2/GuestShareDecider.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -246,6 +247,26 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const analytics = yield* AnalyticsService.AnalyticsService;
   const documents = yield* DocumentText.DocumentText;
+  const makeFencing = Option.getOrUndefined(yield* Effect.serviceOption(FencingService));
+  const isThreadFencedForGuest = Effect.fn("GuestShareService.isThreadFencedForGuest")(function* (
+    threadId: ThreadId,
+  ) {
+    const fencing =
+      Option.getOrUndefined(yield* Effect.serviceOption(FencingService)) ?? makeFencing;
+    if (fencing === undefined) return false;
+    if (yield* fencing.isCorrupt) return true;
+    const shell = yield* orchestrator
+      .getThreadShell(threadId)
+      .pipe(Effect.orElseSucceed(() => null));
+    if (shell !== null) {
+      return (yield* fencing.resolveThreadFence(shell)).fenced;
+    }
+    const fallback = yield* orchestrator
+      .getThreadRecords(threadId, [])
+      .pipe(Effect.orElseSucceed(() => null));
+    if (fallback === null) return false;
+    return (yield* fencing.resolveThreadFence(fallback.thread)).fenced;
+  });
   const signer = yield* PayloadSigner.make(SIGNING_SECRET_NAME);
   /** A truncated HMAC keeps invite links short. 128 bits is still far beyond guessing range. */
   const inviteSignature = (shareId: string) =>
@@ -341,6 +362,7 @@ const make = Effect.gen(function* () {
     const now = yield* DateTime.now;
     if (
       !(yield* sharingEnabled) ||
+      (yield* isThreadFencedForGuest(claims.value.threadId)) ||
       !share ||
       share.id !== claims.value.shareId ||
       thread.archivedAt !== null ||
@@ -357,6 +379,9 @@ const make = Effect.gen(function* () {
   const create = Effect.fn("GuestShareService.create")(function* (input: GuestShareCreateInput) {
     if (!(yield* sharingEnabled)) {
       return yield* new GuestShareCreateError({ reason: "disabled" });
+    }
+    if (yield* isThreadFencedForGuest(input.threadId)) {
+      return yield* new GuestShareCreateError({ reason: "fenced" });
     }
     const host = yield* connectHostname;
     if (host === null) {

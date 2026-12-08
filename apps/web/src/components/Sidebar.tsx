@@ -3369,9 +3369,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               isRegeneratingTitle,
               isRunning: !threadRuntimeCanArchive(thread.runtime),
               hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
-              canShareWithGuest: appAtomRegistry.get(
-                canShareWithGuestAtom(threadRef.environmentId),
-              ),
+              canShareWithGuest:
+                !isFenced && appAtomRegistry.get(canShareWithGuestAtom(threadRef.environmentId)),
               canMoveWorkspace: canMoveThreadWorkspace(thread),
               canContinueElsewhere:
                 threadCanStartHandoff(thread.handoff) &&

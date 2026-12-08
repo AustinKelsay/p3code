@@ -2,6 +2,8 @@
 
 This document captures where P3 Code stands after **Stage 1**, the trade-offs of keeping the stock T3 Code mobile app versus maintaining a mobile fork, and a minimal outline of what **Stage 2** could cover in the future.
 
+For the core design rule governing which actions are hard-blocked versus warned, see [`FENCING_PHILOSOPHY.md`](./FENCING_PHILOSOPHY.md).
+
 ## Stage 1 Status (Shipped)
 
 Stage 1 puts the privacy boundary on the **server**, so privacy enforcement does not depend on any single client:

@@ -41,6 +41,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as EffectAcpErrors from "effect-acp/errors";
 
 import * as ServerConfig from "../config.ts";
+import { FencingService } from "../fencing/FencingService.ts";
 import {
   CLAUDE_PROVIDER,
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
@@ -478,6 +479,7 @@ export const layer: Layer.Layer<
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const makeFencing = Option.getOrUndefined(yield* Effect.serviceOption(FencingService));
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -941,6 +943,33 @@ export const layer: Layer.Layer<
         return;
       }
       captureStartingRun(run);
+      const fencing =
+        Option.getOrUndefined(yield* Effect.serviceOption(FencingService)) ?? makeFencing;
+      if (fencing !== undefined) {
+        if (yield* fencing.isCorrupt) {
+          return yield* new ProviderTurnStartError({
+            runId,
+            cause:
+              "Fencing state is unreadable. Repair or recover fencing state before starting turns.",
+          });
+        }
+        const providerInstanceHistory = projection.providerThreads.map(
+          (candidate) => candidate.providerInstanceId,
+        );
+        const threadFence = yield* fencing.resolveThreadFence({
+          id: projection.thread.id,
+          projectId: projection.thread.projectId,
+          providerInstanceId: projection.thread.providerInstanceId,
+          modelSelection: projection.thread.modelSelection,
+          providerInstanceHistory,
+        });
+        if (threadFence.fenced && !(yield* fencing.isProviderPrivate(run.providerInstanceId))) {
+          return yield* new ProviderTurnStartError({
+            runId,
+            cause: "Fenced thread or project cannot start a turn on a non-private provider.",
+          });
+        }
+      }
       const rootNode = projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
       const attempt = projection.attempts.find((candidate) => candidate.id === run.activeAttemptId);
       const providerThread = projection.providerThreads.find(
