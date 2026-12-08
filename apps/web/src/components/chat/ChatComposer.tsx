@@ -2413,9 +2413,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       (model) => model.slug === selectedModel && model.supportsAudioInput === true,
     );
   const fencingSnapshot = useFencingSnapshot(environmentId);
+  const draftFenced = useComposerDraftStore((store) =>
+    draftId ? store.getDraftSession(draftId)?.fenced === true : false,
+  );
   const composerSpeechFenced = activeThread
     ? resolveThreadFenceInSnapshot(fencingSnapshot, activeThread).fenced
-    : (activeProjectId ? isProjectFencedInSnapshot(fencingSnapshot, activeProjectId) : false) ||
+    : draftFenced ||
+      (activeProjectId ? isProjectFencedInSnapshot(fencingSnapshot, activeProjectId) : false) ||
       isProviderPrivateInSnapshot(fencingSnapshot, selectedModelSelection.instanceId);
   const speechInput = useEnvironmentSpeechInput({
     acceptsAudio,
