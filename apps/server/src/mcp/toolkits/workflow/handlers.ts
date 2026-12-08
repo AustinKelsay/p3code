@@ -3,6 +3,8 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import * as Workflows from "../../../workflows/Workflows.ts";
+import { FencingService, isCallerPrivateIfConfigured } from "../../../fencing/FencingService.ts";
+import * as Option from "effect/Option";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { WORKFLOW_READ_ACTIONS, WorkflowToolkit } from "./tools.ts";
@@ -22,6 +24,22 @@ export const layer = McpToolAccess.toLayer(WorkflowToolkit, {
     (input) => isRead(input.action),
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const fencing = Option.getOrUndefined(yield* Effect.serviceOption(FencingService));
+        if (fencing !== undefined && !(yield* isCallerPrivateIfConfigured(scope))) {
+          const state = yield* fencing.getState;
+          const hasFencedWork =
+            (yield* fencing.isCorrupt) ||
+            state.fencedProjectIds.length > 0 ||
+            state.fencedThreadIds.length > 0;
+          if (hasFencedWork) {
+            return yield* new OrchestratorMcpFailure({
+              code: "capability_denied",
+              message:
+                "Workflow reads are unavailable to non-private callers while fenced projects or threads exist.",
+            });
+          }
+        }
         const workflows = yield* Workflows.Workflows;
         if (input.action === "questions") {
           const questions = yield* workflows.questions.pipe(Effect.mapError(refused));

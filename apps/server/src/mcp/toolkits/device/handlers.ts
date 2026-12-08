@@ -16,6 +16,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as DeviceService from "../../../device/DeviceService.ts";
+import { canAccessThreadIfConfigured } from "../../../fencing/FencingService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import { threadWorkspaceRoot } from "../../../project/threadWorkspaceRoot.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -253,25 +254,34 @@ const settleClaims = Effect.fn("handlers.settleClaims")(function* (opened: {
 }) {
   const devices = yield* DeviceService.DeviceService;
   const threads = yield* ThreadManagementService.ThreadManagementService;
+  const scope = Option.getOrUndefined(
+    yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+  );
   const holders: Array<string> = [];
   for (const claim of yield* devices.agentClaims(opened)) {
     let holder: string | undefined;
     // Read once the device lifecycle lock is held, so a holder that resumed while the release
     // queued for the lock keeps its session. An unreadable thread is treated as running.
-    const idle = threads.getThreadShell(claim.threadId).pipe(
-      Effect.option,
-      Effect.map((shell) => {
-        const thread = Option.getOrUndefined(shell);
-        holder = thread ? `'${slicePrefix(thread.title, 64)}' (${thread.id})` : claim.threadId;
-        return (
-          Option.isSome(shell) &&
-          (!thread ||
-            // Work the thread resumes after keeps the device; a dev server left running does not.
-            (thread.activeRunId === null &&
-              !backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])))
-        );
-      }),
-    );
+    const idle = Effect.gen(function* () {
+      const shell = yield* threads.getThreadShell(claim.threadId).pipe(Effect.option);
+      const thread = Option.getOrUndefined(shell);
+      if (thread != null) {
+        const visible =
+          scope === undefined ? true : yield* canAccessThreadIfConfigured(scope, thread);
+        holder = visible
+          ? `'${slicePrefix(thread.title, 64)}' (${thread.id})`
+          : "another fenced thread";
+      } else {
+        holder = "another thread";
+      }
+      return (
+        Option.isSome(shell) &&
+        (!thread ||
+          // Work the thread resumes after keeps the device; a dev server left running does not.
+          (thread.activeRunId === null &&
+            !backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])))
+      );
+    });
     const released = yield* devices
       .releaseIdleClaim(claim, idle)
       .pipe(

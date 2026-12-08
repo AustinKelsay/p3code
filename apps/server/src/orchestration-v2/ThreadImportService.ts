@@ -26,6 +26,8 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
+import { FencingService } from "../fencing/FencingService.ts";
+import * as Option from "effect/Option";
 import * as EventSink from "./EventSink.ts";
 import * as ImportedHistory from "./importedHistory.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
@@ -117,6 +119,7 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const crypto = yield* Digest.Digest;
   const imports = yield* KeyedLock.make<ThreadId>();
+  const makeFencing = Option.getOrUndefined(yield* Effect.serviceOption(FencingService));
 
   const historyEvents = (
     threadId: ThreadId,
@@ -135,6 +138,20 @@ const make = Effect.gen(function* () {
     "ThreadImportService.importThread",
   )(function* (input) {
     const threadId = yield* importedThreadId(crypto, input.source);
+    const fencing =
+      Option.getOrUndefined(yield* Effect.serviceOption(FencingService)) ?? makeFencing;
+    if (fencing !== undefined && (yield* fencing.isCorrupt)) {
+      return yield* new ThreadImportWriteError({
+        threadId,
+        cause:
+          "Fencing state is unreadable. Repair or recover fencing state before importing threads.",
+      });
+    }
+    if (input.fenced === true && fencing !== undefined) {
+      yield* fencing
+        .setThreadFenced(threadId, true)
+        .pipe(Effect.mapError((cause) => new ThreadImportWriteError({ threadId, cause })));
+    }
     const created = yield* imports.withLock(
       threadId,
       Effect.gen(function* () {
