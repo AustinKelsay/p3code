@@ -709,6 +709,23 @@ export const assertCanAccessProjectIfConfigured = (
     ),
   );
 
+export const canAccessProjectIfConfigured = (
+  scope: Pick<McpInvocationScope, "thread" | "client">,
+  projectId: string,
+): Effect.Effect<boolean> =>
+  Effect.serviceOption(FencingService).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.succeed(true),
+        onSome: (fencing) =>
+          fencing.assertCanAccessProject(scope, projectId).pipe(
+            Effect.as(true),
+            Effect.orElseSucceed(() => false),
+          ),
+      }),
+    ),
+  );
+
 export const canAccessThreadIfConfigured = (
   scope: Pick<McpInvocationScope, "thread" | "client">,
   thread: FencableThread,

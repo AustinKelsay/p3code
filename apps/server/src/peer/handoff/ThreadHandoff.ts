@@ -35,6 +35,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import { runtimeModeRank } from "../../mcp/delegatedTaskModes.ts";
+import { FencingService } from "../../fencing/FencingService.ts";
 import type * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import { AttachmentToolkit } from "../../mcp/toolkits/attachment/tools.ts";
 import { ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
@@ -236,6 +237,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
+  const makeFencing = Option.getOrUndefined(yield* Effect.serviceOption(FencingService));
   const hereId = yield* ServerEnvironment.ServerEnvironment.pipe(
     Effect.flatMap((environment) => environment.getEnvironmentId),
   );
@@ -845,6 +847,22 @@ const make = Effect.gen(function* () {
           : extras.some((extra) => extra.commit !== null && extra.lfs)
             ? ` Some moved subagent branches contain Git LFS pointers. ${LFS_DOWNLOAD_GUIDANCE}`
             : "";
+      const fencing =
+        Option.getOrUndefined(yield* Effect.serviceOption(FencingService)) ?? makeFencing;
+      let sourceFenced = false;
+      if (fencing !== undefined) {
+        if (yield* fencing.isCorrupt) {
+          return yield* new ThreadHandoffError({
+            reason: "refused",
+            message:
+              "Fencing state is unreadable. Repair or recover fencing state before moving threads.",
+          });
+        }
+        const sourceShell = yield* threads
+          .getThreadShell(threadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        sourceFenced = (yield* fencing.resolveThreadFence(sourceShell ?? thread)).fenced;
+      }
       const importArgs = {
         source: {
           environmentId: hereId,
@@ -860,6 +878,7 @@ const make = Effect.gen(function* () {
         continuationPrompt: continuation.slice(0, 120_000 - lfsNotice.length) + lfsNotice,
         ...(subagentBranches.length === 0 ? {} : { subagentBranches }),
         ...(bundle === undefined ? {} : { bundle }),
+        ...(sourceFenced ? { fenced: true } : {}),
       };
       const importWith = (args: typeof importArgs & { readonly group?: ThreadGroup }) =>
         Effect.suspend(() =>
@@ -875,7 +894,9 @@ const make = Effect.gen(function* () {
         ? importWith({ ...importArgs, group }).pipe(
             Effect.catchIf(
               (error) =>
-                refusesArgument(error, "group") && !refusesArgument(error, "subagentBranches"),
+                refusesArgument(error, "group") &&
+                !refusesArgument(error, "fenced") &&
+                !refusesArgument(error, "subagentBranches"),
               () => importWith(importArgs),
             ),
           )
