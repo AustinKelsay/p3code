@@ -6,18 +6,25 @@ import { threadGroups } from "@t3tools/client-runtime/state/thread-groups";
 import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
 import type { ThreadGroup } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
-import { ListTreeIcon } from "lucide-react";
+import { ListTreeIcon, LockIcon, ShieldAlertIcon } from "lucide-react";
 import { useState } from "react";
 import { create } from "zustand";
 
+import { readLocalApi } from "../localApi";
 import {
   readEnvironmentThreadGroupsEnabled,
   readThreadShells,
   useThreadShells,
   useDelegatedUnderParent,
 } from "../state/entities";
+import { readFencingSnapshot, useFencingSnapshots } from "../state/fencing";
 import { threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
+import {
+  findMixedThreadGroupChanges,
+  resolveThreadGroupFenceStatus,
+  wouldMixThreadGroupFencing,
+} from "./sidebar/threadGroupFencing.logic";
 import { Button } from "./ui/button";
 import { DialogWindow } from "./DialogWindow";
 import {
@@ -31,6 +38,7 @@ import {
 } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { toastManager } from "./ui/toast";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 
 type Thread = EnvironmentThreadShell;
 type Request =
@@ -85,7 +93,21 @@ export function useSetThreadGroups() {
   const gt = useGT();
   const m = useMessages();
   const setGroup = useOrchestrationCommand(threadEnvironment.setGroup, { reportFailure: false });
-  return async (changes: readonly GroupChange[]) => {
+  return async (changes: readonly GroupChange[]): Promise<boolean> => {
+    const mixedGroups = findMixedThreadGroupChanges(
+      readThreadShells(),
+      changes,
+      readFencingSnapshot,
+    );
+    if (mixedGroups.length > 0) {
+      const groupNames = mixedGroups.map((entry) => `"${entry.group.name}"`).join(", ");
+      const promptText = gt`Mixing fenced and unfenced threads in ${{ groups: groupNames }} shares the group name across every thread in the group, including unfenced threads that cloud models can see. Continue?`;
+      const api = readLocalApi();
+      const confirmed = await (api
+        ? api.dialogs.confirm(promptText)
+        : Promise.resolve(typeof window !== "undefined" ? window.confirm(promptText) : false));
+      if (!confirmed) return false;
+    }
     const results = await Promise.all(
       changes.map(({ thread, group }) =>
         setGroup({
@@ -104,6 +126,7 @@ export function useSetThreadGroups() {
           gt`Check the connection and try again.`,
       });
     }
+    return true;
   };
 }
 
@@ -113,7 +136,17 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
   const all = filterVisibleThreadListThreads(shells, {
     delegatedUnderParent: useDelegatedUnderParent(),
   });
-  const groups = [...threadGroups(all).values()].map((members) => members[0]!.group!);
+  const membersByGroupId = threadGroups(all);
+  const groups = [...membersByGroupId.values()].map((members) => members[0]!.group!);
+  const fencingEnvironmentIds = [
+    ...new Set([
+      ...all.map((thread) => thread.environmentId),
+      ...request.threads.map((thread) => thread.environmentId),
+    ]),
+  ];
+  const fencingSnapshots = useFencingSnapshots(fencingEnvironmentIds);
+  const getFencingSnapshot = (environmentId: Thread["environmentId"]) =>
+    fencingSnapshots[environmentId];
   const [name, setName] = useState(request.kind === "rename" ? request.group.name : "");
   const [busy, setBusy] = useState(false);
   const setGroups = useSetThreadGroups();
@@ -123,6 +156,15 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
     request.kind === "add"
       ? groups.find((g) => g.name.toLowerCase() === name.trim().toLowerCase())
       : undefined;
+  const showsMixedWarning =
+    request.kind === "add" &&
+    (namedGroup
+      ? wouldMixThreadGroupFencing(
+          membersByGroupId.get(namedGroup.id) ?? [],
+          request.threads,
+          getFencingSnapshot,
+        )
+      : resolveThreadGroupFenceStatus(request.threads, getFencingSnapshot).status === "mixed");
 
   const apply = async (target: ThreadGroup | null) => {
     setBusy(true);
@@ -131,8 +173,12 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
       request.kind === "add"
         ? request.threads
         : shells.filter((thread) => thread.group?.id === request.group.id);
-    await setGroups(targets.map((thread) => ({ thread, group: target })));
-    close();
+    const applied = await setGroups(targets.map((thread) => ({ thread, group: target })));
+    if (applied) {
+      close();
+    } else {
+      setBusy(false);
+    }
   };
 
   const title =
@@ -190,6 +236,20 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
                 onChange={(event) => setName(event.target.value)}
               />
             )}
+            {showsMixedWarning ? (
+              <div
+                className="mt-3 flex items-start gap-2 rounded-md border border-warning/30 bg-warning/10 px-2.5 py-2 text-xs text-warning-foreground"
+                role="alert"
+              >
+                <ShieldAlertIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
+                <span>
+                  <T>
+                    This mixes fenced and unfenced threads. The group name is saved on every member
+                    thread and can be seen by cloud models on unfenced threads.
+                  </T>
+                </span>
+              </div>
+            ) : null}
             {request.kind === "add" && groups.length > 0 ? (
               <div className="mt-3 flex flex-col">
                 {groups
@@ -198,18 +258,50 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
                       request.threads.some((t) => t.group?.id !== g.id) &&
                       g.name.toLowerCase().includes(name.trim().toLowerCase()),
                   )
-                  .map((g) => (
-                    <button
-                      key={g.id}
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void apply(g)}
-                      className="flex h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-accent"
-                    >
-                      <ListTreeIcon className="size-4 shrink-0 text-muted-foreground" />
-                      <span className="truncate">{g.name}</span>
-                    </button>
-                  ))}
+                  .map((g) => {
+                    const groupMembers = membersByGroupId.get(g.id) ?? [];
+                    const fenceSummary = resolveThreadGroupFenceStatus(
+                      groupMembers,
+                      getFencingSnapshot,
+                    );
+                    return (
+                      <button
+                        key={g.id}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void apply(g)}
+                        className="flex h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-accent"
+                      >
+                        <ListTreeIcon className="size-4 shrink-0 text-muted-foreground" />
+                        <span className="min-w-0 flex-1 truncate">{g.name}</span>
+                        {fenceSummary.status === "all" ? (
+                          <Tooltip>
+                            <TooltipTrigger render={<span className="inline-flex shrink-0" />}>
+                              <LockIcon
+                                aria-label={gt`Fenced group`}
+                                className="size-3.5 shrink-0 text-warning"
+                              />
+                            </TooltipTrigger>
+                            <TooltipPopup side="top">
+                              {gt`All threads in this group are fenced`}
+                            </TooltipPopup>
+                          </Tooltip>
+                        ) : fenceSummary.status === "mixed" ? (
+                          <Tooltip>
+                            <TooltipTrigger render={<span className="inline-flex shrink-0" />}>
+                              <ShieldAlertIcon
+                                aria-label={gt`Mixed fenced and unfenced group`}
+                                className="size-3.5 shrink-0 text-warning"
+                              />
+                            </TooltipTrigger>
+                            <TooltipPopup side="top">
+                              {gt`Mixed group: ${{ fenced: fenceSummary.fencedCount }} fenced and ${{ unfenced: fenceSummary.unfencedCount }} unfenced`}
+                            </TooltipPopup>
+                          </Tooltip>
+                        ) : null}
+                      </button>
+                    );
+                  })}
               </div>
             ) : null}
           </DialogPanel>

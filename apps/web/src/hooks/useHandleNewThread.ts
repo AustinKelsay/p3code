@@ -60,6 +60,8 @@ import { useThreadRouteTarget } from "./useThreadRouteTarget";
 import { readUnloadedThreadCount } from "../state/olderSettledShelf";
 import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+import { resolvePrivateModelSelectionForFencedDraft } from "../components/sidebar/threadGroupFencing.logic";
+import { readFencingSnapshot } from "../state/fencing";
 
 export const LAST_USED_PROJECT_STORAGE_KEY = "t3code:last-used-project:v1";
 export const lastUsedProjectKeySchema = Schema.NullOr(Schema.String);
@@ -119,6 +121,8 @@ export function createNewThreadHandler(router: AnyRouter) {
        * never the project's ordinary draft, and an ordinary call never opens or changes it.
        */
       group?: ThreadGroup;
+      /** Mark this draft fenced so it stays private before and after send. */
+      fenced?: boolean;
     },
   ): Promise<{ draftId: DraftId; threadId: ThreadId } | null> => {
     const projects = readProjects();
@@ -210,6 +214,27 @@ export function createNewThreadHandler(router: AnyRouter) {
           currentRouteTarget?.kind === "draft" ? currentRouteTarget.draftId : null,
         destinationDraftId,
       });
+    const ensurePrivateModelSelection = (destinationDraftId: DraftId) => {
+      if (!options?.fenced) return;
+      const draft = getComposerDraft(destinationDraftId);
+      const currentSelection = draft?.activeProvider
+        ? (draft.modelSelectionByProvider[draft.activeProvider] ?? null)
+        : null;
+      const privateSelection = resolvePrivateModelSelectionForFencedDraft({
+        providers: environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
+        settings: targetServerSettings,
+        projectId: projectRef.projectId,
+        snapshot: readFencingSnapshot(projectRef.environmentId),
+        candidateSelection: currentSelection,
+      });
+      if (
+        privateSelection &&
+        (privateSelection.instanceId !== currentSelection?.instanceId ||
+          privateSelection.model !== currentSelection?.model)
+      ) {
+        setModelSelection(destinationDraftId, privateSelection, { replaceOptions: true });
+      }
+    };
     const envModeFor = (projectFile: T3ProjectFile | null): DraftThreadEnvMode =>
       resolveNewThreadEnvMode({
         projectSettings: resolveProjectSettings(
@@ -340,6 +365,7 @@ export function createNewThreadHandler(router: AnyRouter) {
               replaceOptions: true,
             });
           }
+          ensurePrivateModelSelection(emptyStoredDraftThread.draftId);
         }
         // Remapping physical projects clears workspace context; preserve the branch and worktree.
         setLogicalProjectDraftThreadId(
@@ -353,6 +379,7 @@ export function createNewThreadHandler(router: AnyRouter) {
             ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
             // Also takes the group's current name.
             ...(group ? { group } : {}),
+            ...(options?.fenced ? { fenced: true } : {}),
           },
         );
         const opened = {
@@ -400,7 +427,9 @@ export function createNewThreadHandler(router: AnyRouter) {
         runtimeMode: latestActiveDraftThread.runtimeMode,
         interactionMode: latestActiveDraftThread.interactionMode,
         ...pickExplicitWorkspaceOptions(options),
+        ...(options?.fenced ? { fenced: true } : {}),
       });
+      ensurePrivateModelSelection(currentRouteTarget.draftId);
       seedPrompt(currentRouteTarget.draftId);
       return Promise.resolve({
         draftId: currentRouteTarget.draftId,
@@ -427,12 +456,14 @@ export function createNewThreadHandler(router: AnyRouter) {
         runtimeMode: defaultRuntimeMode,
         ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
         ...(group ? { group } : {}),
+        ...(options?.fenced ? { fenced: true } : {}),
       });
       applyStickyState(draftId);
       const modelSelectionOverride = resolveModelSelectionOverride(draftId);
       if (modelSelectionOverride) {
         setModelSelection(draftId, modelSelectionOverride, { replaceOptions: true });
       }
+      ensurePrivateModelSelection(draftId);
       seedPrompt(draftId);
       defaultEnvMode?.applyProjectFile(draftId);
       await router.navigate({

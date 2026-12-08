@@ -107,6 +107,7 @@ import {
   responseContextReference,
 } from "../../lib/composerContextRecords";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
+import { setThreadFencedDetailed } from "../../state/fencing";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { threadEnvironment } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
@@ -1438,6 +1439,21 @@ export function useComposerSend(input: ComposerSendInput) {
             description: m(msg("Send again when it's ready.")),
           });
         }
+        return;
+      }
+    }
+    if (isLocalDraftThread && multipleModelSelections === null && draftThread?.fenced === true) {
+      const fenceOutcome = await setThreadFencedDetailed(environmentId, threadIdForSend, true);
+      if (!fenceOutcome.ok) {
+        sendInFlightRef.current = false;
+        setDockedDraftHeroThreadKey((currentThreadKey) =>
+          currentThreadKey === activeThreadKey ? null : currentThreadKey,
+        );
+        toastManager.add({
+          type: "error",
+          title: m(msg("Couldn't fence new thread")),
+          description: `${fenceOutcome.environmentLabel}: ${fenceOutcome.error}`,
+        });
         return;
       }
     }

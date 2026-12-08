@@ -3471,18 +3471,32 @@ export default function ChatView(props: ChatViewProps) {
   useFencingSnapshot(environmentId);
   const onProviderModelSelectWithFenceGuard = useStableCallback(
     (instanceId: ProviderInstanceId, model: string, options?: { focusComposer?: boolean }) => {
+      const snapshot = readFencingSnapshot(environmentId);
+      const targetEntry = providerStatuses.find((provider) => provider.instanceId === instanceId);
+      const targetIsPrivate = isProviderPrivateInSnapshot(
+        snapshot,
+        instanceId,
+        targetEntry?.displayName,
+        targetEntry?.driver,
+      );
+      if (isLocalDraftThread && draftId && draftThread?.fenced === true && !targetIsPrivate) {
+        const providerLabel = targetEntry?.displayName ?? instanceId;
+        const promptText = gt`This draft is fenced because it belongs to a fenced thread group. Unfence this draft and switch to ${{ provider: providerLabel }}?`;
+        const api = readLocalApi();
+        const confirmSwitch = api
+          ? api.dialogs.confirm(promptText)
+          : Promise.resolve(typeof window !== "undefined" ? window.confirm(promptText) : false);
+        void confirmSwitch.then((confirmed: boolean) => {
+          if (!confirmed) return;
+          useComposerDraftStore.getState().setDraftThreadContext(draftId, { fenced: false });
+          onProviderModelSelectStable(instanceId, model, options);
+        });
+        return;
+      }
       if (activeThread && !isLocalDraftThread) {
-        const snapshot = readFencingSnapshot(environmentId);
         const fence = resolveThreadFenceInSnapshot(snapshot, activeThread);
         const currentInstanceId =
           activeRuntime?.providerInstanceId ?? activeThread.modelSelection.instanceId;
-        const targetEntry = providerStatuses.find((provider) => provider.instanceId === instanceId);
-        const targetIsPrivate = isProviderPrivateInSnapshot(
-          snapshot,
-          instanceId,
-          targetEntry?.displayName,
-          targetEntry?.driver,
-        );
         if (fence.fenced && !targetIsPrivate && instanceId !== currentInstanceId) {
           const providerLabel = targetEntry?.displayName ?? instanceId;
           const promptText = gt`This thread is fenced. Unfence it and switch to ${{ provider: providerLabel }}? Unfencing allows future turns on this thread to use non-private cloud providers.`;

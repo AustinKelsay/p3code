@@ -24,15 +24,20 @@ import {
   ChevronDownIcon,
   CircleCheckIcon,
   EllipsisIcon,
+  LockIcon,
+  LockOpenIcon,
   PencilIcon,
   PinIcon,
   PinOffIcon,
+  ShieldAlertIcon,
   SquarePenIcon,
   Undo2Icon,
   UngroupIcon,
 } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
+import { useFencingSnapshots } from "../../state/fencing";
+import { resolveThreadGroupFenceStatus } from "./threadGroupFencing.logic";
 import {
   animateSidebarLayoutChanges,
   resolveSidebarFolderDot,
@@ -46,6 +51,7 @@ import {
 } from "./SidebarThreadRow";
 import { Button } from "../ui/button";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   Menu,
   MenuItem,
@@ -181,6 +187,8 @@ export function useSidebarOutlines(input: {
 
 export function SidebarThreadGroup(props: {
   outline: Outline;
+  /** All non-archived members of this group across sections, used for privacy status & bulk fencing. */
+  allMembers?: readonly Thread[];
   canEdit: boolean;
   canSettle: boolean;
   canPin: boolean;
@@ -196,6 +204,7 @@ export function SidebarThreadGroup(props: {
   snoozeNow: string;
   onSnooze: (choice: Pick<SnoozePreset, "snoozedUntil">) => void;
   onWake: () => void;
+  onToggleGroupFence?: (fenced: boolean) => void;
   onEdit: (action: "rename" | "dissolve") => void;
   /** Read when the menu opens: the projects and machines a new thread in the group can start in. */
   newThreadDestinations: () => readonly ThreadGroupDestination[];
@@ -219,6 +228,14 @@ export function SidebarThreadGroup(props: {
     if (!snoozed)
       setPresets(resolveSnoozePresets(new Date(), props.timestampFormat, environmentId, m));
   };
+  const fencingMembers =
+    props.allMembers && props.allMembers.length > 0 ? props.allMembers : members;
+  const fencingEnvironmentIds = [...new Set(fencingMembers.map((member) => member.environmentId))];
+  const fencingSnapshots = useFencingSnapshots(fencingEnvironmentIds);
+  const fenceSummary = resolveThreadGroupFenceStatus(
+    fencingMembers,
+    (envId) => fencingSnapshots[envId],
+  );
   const sharedWake = props.outline.sharedWakeAt
     ? snoozeWakeLabel(props.outline.sharedWakeAt, { now: props.snoozeNow }, m)
     : null;
@@ -299,6 +316,32 @@ export function SidebarThreadGroup(props: {
         <span className="min-w-0 flex-1 truncate" dir={textDirection(group.name)}>
           {group.name}
         </span>
+        {fenceSummary.status === "all" ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={<span className="inline-flex shrink-0" data-testid="sidebar-group-fenced" />}
+            >
+              <LockIcon aria-label={gt`Fenced group`} className="size-3 shrink-0 text-warning" />
+            </TooltipTrigger>
+            <TooltipPopup side="top">{gt`All threads in this group are fenced`}</TooltipPopup>
+          </Tooltip>
+        ) : fenceSummary.status === "mixed" ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <span className="inline-flex shrink-0" data-testid="sidebar-group-mixed-fence" />
+              }
+            >
+              <ShieldAlertIcon
+                aria-label={gt`Mixed fenced and unfenced group`}
+                className="size-3.5 shrink-0 text-warning"
+              />
+            </TooltipTrigger>
+            <TooltipPopup side="top">
+              {gt`Mixed group: ${{ fenced: fenceSummary.fencedCount }} fenced and ${{ unfenced: fenceSummary.unfencedCount }} unfenced`}
+            </TooltipPopup>
+          </Tooltip>
+        ) : null}
         {dot ? (
           <span
             className={cn(
@@ -474,6 +517,18 @@ export function SidebarThreadGroup(props: {
             </MenuSub>
           )}
           <MenuSeparator />
+          {props.onToggleGroupFence ? (
+            <>
+              <MenuItem
+                disabled={!props.canEdit}
+                onClick={() => props.onToggleGroupFence?.(fenceSummary.status !== "all")}
+              >
+                {fenceSummary.status === "all" ? <LockOpenIcon /> : <LockIcon />}
+                {fenceSummary.status === "all" ? <T>Unfence group</T> : <T>Fence group</T>}
+              </MenuItem>
+              <MenuSeparator />
+            </>
+          ) : null}
           <MenuItem disabled={!props.canEdit} onClick={() => props.onEdit("rename")}>
             <PencilIcon />
             <T>Rename group</T>

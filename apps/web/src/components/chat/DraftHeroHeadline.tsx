@@ -93,6 +93,9 @@ export function DraftHeroHeadline({
   const groupName = useComposerDraftStore((store) =>
     draftId ? (store.getDraftSession(draftId)?.group?.name ?? null) : null,
   );
+  const draftFenced = useComposerDraftStore((store) =>
+    draftId ? store.getDraftSession(draftId)?.fenced === true : false,
+  );
   // A machine with Thread groups off starts the thread ungrouped, so the draft names no group.
   const sendsToGroup =
     environments.find((entry) => entry.environmentId === activeProjectRef?.environmentId)
@@ -276,6 +279,19 @@ export function DraftHeroHeadline({
         <p className="mt-2 flex max-w-full items-center justify-center gap-1.5 text-muted-foreground text-sm">
           <ListTreeIcon aria-hidden className="size-4 shrink-0" />
           <span className="min-w-0 truncate">{gt`In group ${{ name: groupName }}`}</span>
+          {draftFenced ? (
+            <Tooltip>
+              <TooltipTrigger render={<span className="inline-flex shrink-0" />}>
+                <LockIcon
+                  aria-label={gt`Fenced draft`}
+                  className="size-3.5 shrink-0 text-warning"
+                />
+              </TooltipTrigger>
+              <TooltipPopup side="top">
+                {gt`Fenced draft: stays private in this fenced group`}
+              </TooltipPopup>
+            </Tooltip>
+          ) : null}
         </p>
       )}
     </div>

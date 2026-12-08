@@ -320,6 +320,7 @@ import {
   resolveSidebarTab,
   type SidebarTab,
 } from "./sidebar/sidebarTabs.logic";
+import { resolveThreadGroupFenceStatus } from "./sidebar/threadGroupFencing.logic";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -4135,10 +4136,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         const outline = groupOutlines.get(item.key);
                         if (!outline) continue;
                         const pinTargets = groupPinTargets(outline);
+                        const groupMembers = threads.filter(
+                          (t) => t.group?.id === outline.group.id && t.archivedAt === null,
+                        );
                         items.push(
                           <SidebarThreadGroup
                             key={outline.id}
                             outline={outline}
+                            allMembers={groupMembers}
                             canEdit={canOperateThreads(outline.members)}
                             canSettle={canOperateThreads(outline.members, true)}
                             canPin={
@@ -4172,11 +4177,54 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 settleThreads(outline.members.map(threadShellKey));
                               }
                             }}
+                            onToggleGroupFence={(nextFenced) => {
+                              if (!checkThreadOperations(groupMembers)) return;
+                              const applyGroupFence = async (targets: typeof groupMembers) => {
+                                const outcomes = await Promise.all(
+                                  targets.map(async (member) => ({
+                                    member,
+                                    outcome: await setThreadFencedDetailed(
+                                      member.environmentId,
+                                      member.id,
+                                      nextFenced,
+                                    ),
+                                  })),
+                                );
+                                const failed = outcomes.filter((entry) => !entry.outcome.ok);
+                                if (failed.length > 0) {
+                                  const firstFailure = failed[0]!.outcome;
+                                  const errorDetail = !firstFailure.ok
+                                    ? `${firstFailure.environmentLabel}: ${firstFailure.error}`
+                                    : undefined;
+                                  toastManager.add({
+                                    type: "error",
+                                    title: nextFenced
+                                      ? gt`Failed to fence group`
+                                      : gt`Failed to unfence group`,
+                                    ...(errorDetail ? { description: errorDetail } : {}),
+                                    actionProps: {
+                                      children: gt`Retry`,
+                                      onClick: () => {
+                                        void applyGroupFence(failed.map((entry) => entry.member));
+                                      },
+                                    },
+                                  });
+                                }
+                              };
+                              const pendingTargets = groupMembers.filter(
+                                (member) =>
+                                  resolveThreadFenceInSnapshot(
+                                    readFencingSnapshot(member.environmentId),
+                                    member,
+                                  ).fenced !== nextFenced,
+                              );
+                              if (pendingTargets.length > 0) {
+                                void applyGroupFence(pendingTargets);
+                              }
+                            }}
                             newThreadDestinations={() =>
                               threadGroupDestinations({
-                                members: threads.filter(
-                                  (t) => t.group?.id === outline.group.id && t.archivedAt === null,
-                                ),
+                                members: groupMembers,
                                 projectLabel: (projectRef) => {
                                   const key =
                                     `${projectRef.environmentId}:${projectRef.projectId}` as const;
@@ -4198,17 +4246,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             }
                             onNewThread={(projectRef) => {
                               if (isMobile) setOpenMobile(false);
-                              void handleNewThread(projectRef, { group: outline.group });
+                              const shouldFenceDraft =
+                                resolveThreadGroupFenceStatus(groupMembers, readFencingSnapshot)
+                                  .status !== "none";
+                              void handleNewThread(projectRef, {
+                                group: outline.group,
+                                ...(shouldFenceDraft ? { fenced: true } : {}),
+                              });
                             }}
                             onEdit={(kind) => {
-                              const members = threads.filter(
-                                (t) => t.group?.id === outline.group.id && t.archivedAt === null,
-                              );
-                              if (checkThreadOperations(members))
+                              if (checkThreadOperations(groupMembers))
                                 openThreadGroupDialog({
                                   kind,
                                   group: outline.group,
-                                  threads: members,
+                                  threads: groupMembers,
                                 });
                             }}
                           />,
