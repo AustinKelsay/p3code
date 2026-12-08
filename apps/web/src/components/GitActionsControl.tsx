@@ -48,6 +48,8 @@ import { RadioGroup } from "~/components/ui/radio-group";
 import { Spinner } from "~/components/ui/spinner";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
+import { useProjects } from "~/state/entities";
+import { isProjectFencedInSnapshot, useFencingSnapshot } from "~/state/fencing";
 import {
   buildMenuItems,
   formatGitActionElapsed,
@@ -460,6 +462,18 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
   const messages = useMessages();
   const openLink = useOpenLink(props.threadRef);
   const navigate = useNavigate();
+  const projects = useProjects();
+  const threadShell = useQuietThreadShell(props.threadRef);
+  const fencingSnapshot = useFencingSnapshot(props.environmentId);
+  const matchedProjectId =
+    threadShell?.projectId ??
+    projects.find(
+      (project) =>
+        project.environmentId === props.environmentId && project.workspaceRoot === props.gitCwd,
+    )?.id ??
+    null;
+  const isFencedProject =
+    matchedProjectId !== null && isProjectFencedInSnapshot(fencingSnapshot, matchedProjectId);
   const sourceControlDiscovery = useEnvironmentQuery(
     props.environmentId === null
       ? null
@@ -813,6 +827,20 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
                   );
                 })}
               </RadioGroup>
+              {isFencedProject && publishVisibility === "public" ? (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-md border border-warning/35 bg-warning/10 px-2.5 py-2 text-xs text-warning-foreground"
+                >
+                  <LockIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
+                  <span>
+                    <T>
+                      This project is fenced. Publishing as Public will make this repository visible
+                      to anyone on the web.
+                    </T>
+                  </span>
+                </div>
+              ) : null}
             </div>
 
             <div>

@@ -16,6 +16,11 @@ import { getClientSettings } from "../hooks/useSettings";
 import { hasActiveVoiceInput } from "../speech/voiceInputSession";
 import { trackPendingWorkspaceDefault } from "./draftWorkspaceDefaults";
 import { retargetDraftWorkspace } from "./retargetDraftWorkspace";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { resolvePrivateModelSelectionForFencedDraft } from "../components/sidebar/threadGroupFencing.logic";
+import { isProjectFencedInSnapshot, readFencingSnapshot } from "../state/fencing";
+import { environmentServerConfigsAtom } from "../state/server";
 import { seedDraftModelSelection } from "./seedDraftModelSelection";
 
 /**
@@ -58,5 +63,29 @@ export function moveDraftToProject(draftId: DraftId, project: EnvironmentProject
     );
   }
   seedDraftModelSelection(draftId, projectRef);
+  const fencingSnapshot = readFencingSnapshot(project.environmentId);
+  if (isProjectFencedInSnapshot(fencingSnapshot, project.id)) {
+    const draft = store.getComposerDraft(draftId);
+    const currentSelection = draft?.activeProvider
+      ? (draft.modelSelectionByProvider[draft.activeProvider] ?? null)
+      : null;
+    const serverConfig = appAtomRegistry
+      .get(environmentServerConfigsAtom)
+      .get(project.environmentId);
+    const privateSelection = resolvePrivateModelSelectionForFencedDraft({
+      providers: serverConfig?.providers ?? [],
+      settings: serverConfig?.settings ?? DEFAULT_SERVER_SETTINGS,
+      projectId: project.id,
+      snapshot: fencingSnapshot,
+      candidateSelection: currentSelection,
+    });
+    if (
+      privateSelection &&
+      (privateSelection.instanceId !== currentSelection?.instanceId ||
+        privateSelection.model !== currentSelection?.model)
+    ) {
+      store.setModelSelection(draftId, privateSelection, { replaceOptions: true });
+    }
+  }
   return true;
 }

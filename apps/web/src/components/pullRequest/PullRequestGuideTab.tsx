@@ -4,6 +4,14 @@ import { ScrollTextIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useEffectEvent } from "react";
 
 import type { ReviewCommentContext } from "~/reviewCommentContext";
+import { readLocalApi } from "~/localApi";
+import { useEnvironmentSettings } from "~/hooks/useSettings";
+import { useProjects } from "~/state/entities";
+import {
+  isProjectFencedInSnapshot,
+  isProviderPrivateInSnapshot,
+  useFencingSnapshot,
+} from "~/state/fencing";
 
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
@@ -53,11 +61,37 @@ export function PullRequestGuideTab({
 }) {
   const gt = useGT();
   const resolve = useMessages();
+  const projects = useProjects();
+  const envSettings = useEnvironmentSettings(environmentId);
+  const fencingSnapshot = useFencingSnapshot(environmentId);
+  const matchedProject =
+    projects.find(
+      (project) =>
+        project.environmentId === environmentId && project.workspaceRoot === workspaceRoot,
+    ) ?? null;
+  const isFencedProject =
+    matchedProject !== null && isProjectFencedInSnapshot(fencingSnapshot, matchedProject.id);
+  const configuredGuideInstanceId = envSettings.reviewGuideModelSelection?.instanceId ?? null;
+  const guideUsesCloudOnFencedProject =
+    isFencedProject &&
+    (configuredGuideInstanceId === null ||
+      !isProviderPrivateInSnapshot(fencingSnapshot, configuredGuideInstanceId));
   const { query, data, running, canWrite, write } = useReviewGuideWriter({
     environmentId,
     reference,
     title,
   });
+  const handleWriteGuide = async () => {
+    if (guideUsesCloudOnFencedProject) {
+      const promptText = gt`This project is fenced, and the PR review guide model is not marked Private. Continue writing the review guide?`;
+      const api = readLocalApi();
+      const confirmed = await (api
+        ? api.dialogs.confirm(promptText)
+        : Promise.resolve(typeof window !== "undefined" ? window.confirm(promptText) : false));
+      if (!confirmed) return;
+    }
+    await write();
+  };
   const reviewKey = pullRequestReviewKey(reference);
   const pending = usePendingReviewComments(reference);
   const addComment = usePullRequestReviewStore((store) => store.addComment);
@@ -96,7 +130,12 @@ export function PullRequestGuideTab({
     runState?._tag === "Failed" && runState.headSha === currentHeadSha ? runState.detail : null;
   const writeButton = (label: string, size: "sm" | "xs") =>
     canWrite ? (
-      <Button size={size} variant="outline" disabled={running} onClick={() => void write()}>
+      <Button
+        size={size}
+        variant="outline"
+        disabled={running}
+        onClick={() => void handleWriteGuide()}
+      >
         {running ? <Spinner /> : <ScrollTextIcon aria-hidden className="size-3.5" />}
         {running ? gt`Reading the change...` : label}
       </Button>

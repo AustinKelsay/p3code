@@ -108,7 +108,7 @@ export function useSideChat(input: {
       reportFailure(fork, m(msg("Could not start a side chat.")));
       return false;
     }
-    void refreshFencingSnapshot(threadRef.environmentId);
+    await refreshFencingSnapshot(threadRef.environmentId);
     // Drops the empty side chat a failed start leaves behind; one that got its message stays.
     const discard = () =>
       void deleteThread({

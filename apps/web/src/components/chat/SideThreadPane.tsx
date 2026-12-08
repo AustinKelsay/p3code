@@ -20,7 +20,14 @@ import {
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
 import { T, useGT, useMessages } from "gt-react";
-import { ArrowLeftIcon, ArrowUpRightIcon, SquareIcon, Trash2Icon, XIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ArrowUpRightIcon,
+  LockIcon,
+  SquareIcon,
+  Trash2Icon,
+  XIcon,
+} from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { useClosedViewStore } from "../../closedViewStore";
@@ -38,6 +45,7 @@ import {
 } from "../../rightPanelStore";
 import { useQuietThreadProjection, useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentProviders } from "../../state/environments";
+import { resolveThreadFenceInSnapshot, useFencingSnapshot } from "../../state/fencing";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentScope } from "../../state/session";
 import { useEnvironmentShellStatus } from "../../state/shell";
@@ -183,6 +191,14 @@ export default function SideThreadPane(props: {
   );
   const projection = useQuietThreadProjection(threadRef)?.projection;
   const providers = useEnvironmentProviders().get(parentRef.environmentId);
+  const parentShell = useQuietThreadShell(parentRef);
+  const fencingSnapshot = useFencingSnapshot(parentRef.environmentId);
+  const isSideChatFenced = shell
+    ? resolveThreadFenceInSnapshot(fencingSnapshot, shell).fenced
+    : fencingSnapshot.corrupt === true;
+  const isParentFenced = parentShell
+    ? resolveThreadFenceInSnapshot(fencingSnapshot, parentShell).fenced
+    : false;
   const thread = shell ?? projection?.thread ?? null;
   // `EnvironmentThreadShell` omits `creationSource`; read the underlying wire shell or projection thread.
   const threadMeta = shell?.source ?? projection?.thread ?? null;
@@ -216,6 +232,13 @@ export default function SideThreadPane(props: {
       .addThreadContexts(parentRef, [threadContextRecord(threadRef, shell.title)], {
         insertAtCaret: false,
       });
+    if (isSideChatFenced && !isParentFenced) {
+      toastManager.add({
+        type: "warning",
+        title: gt`Added fenced side chat to an unfenced thread`,
+        description: gt`Sending it to a cloud model will share context from this fenced side chat.`,
+      });
+    }
   };
 
   const deleteSideChat = async () => {
@@ -348,6 +371,18 @@ export default function SideThreadPane(props: {
     >
       {isSideChat ? (
         <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border pr-1 pl-3">
+          {isSideChatFenced ? (
+            <SharedTooltipTrigger
+              render={<span className="inline-flex shrink-0" />}
+              label={gt`Fenced side chat`}
+              side="bottom"
+            >
+              <LockIcon
+                aria-label={gt`Fenced side chat`}
+                className="size-3.5 shrink-0 text-warning"
+              />
+            </SharedTooltipTrigger>
+          ) : null}
           <h2 className="min-w-0 flex-1 truncate text-xs font-medium" dir={textDirection(title)}>
             {title}
           </h2>

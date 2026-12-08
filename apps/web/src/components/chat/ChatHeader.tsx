@@ -16,7 +16,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, LockIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -32,7 +32,12 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { readLocalApi } from "~/localApi";
-import { useProjects } from "../../state/entities";
+import { useProjects, useQuietThreadShell } from "../../state/entities";
+import {
+  isProjectFencedInSnapshot,
+  resolveThreadFenceInSnapshot,
+  useFencingSnapshot,
+} from "../../state/fencing";
 import { threadEnvironment } from "../../state/threads";
 import { canShareWithGuestAtom } from "./guestShareAvailability";
 import { shortcutLabelForCommand } from "../../keybindings";
@@ -221,12 +226,30 @@ export const ChatHeader = memo(function ChatHeader({
       }
     });
   };
+  const activeThreadShell = useQuietThreadShell(isServerThread ? activeThreadRef : null);
+  const fencingSnapshot = useFencingSnapshot(activeThreadEnvironmentId);
+  const threadFence = activeThreadShell
+    ? resolveThreadFenceInSnapshot(fencingSnapshot, activeThreadShell)
+    : activeProject
+      ? {
+          fenced: isProjectFencedInSnapshot(fencingSnapshot, activeProject.id),
+          reason: "project" as const,
+        }
+      : { fenced: false, reason: "open" as const };
+  const threadFenceTooltip =
+    threadFence.reason === "project"
+      ? gt`Fenced project: private models only by default`
+      : threadFence.reason === "provider"
+        ? gt`Fenced by private provider history`
+        : threadFence.reason === "corrupt"
+          ? gt`Fencing state unreadable: failing closed`
+          : gt`Fenced thread`;
   const { openMenu, closeMenu } = useThreadActionMenu({
     threadRef: isServerThread ? activeThreadRef : null,
     projectCwd: activeProjectCwd,
     onStartRename: startRename,
     onFind: onFindInThread,
-    canShareWithGuest,
+    canShareWithGuest: canShareWithGuest && !threadFence.fenced,
     shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command),
   });
   const openMenuFromTitle = (event: ReactMouseEvent<HTMLButtonElement>) => {
@@ -406,6 +429,12 @@ export const ChatHeader = memo(function ChatHeader({
               }
               label={activeThreadTitle}
             >
+              {threadFence.fenced ? (
+                <LockIcon
+                  aria-label={threadFenceTooltip}
+                  className="size-3.5 shrink-0 text-warning"
+                />
+              ) : null}
               <h2 className="min-w-0" dir={textDirection(activeThreadTitle)}>
                 <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
               </h2>
@@ -420,12 +449,22 @@ export const ChatHeader = memo(function ChatHeader({
               render={
                 <h2
                   aria-label={activeThreadTitle}
-                  className="min-w-0 flex-1"
+                  className="inline-flex min-w-0 flex-1 items-center gap-1.5"
                   dir={textDirection(activeThreadTitle)}
                 />
               }
-              label={activeThreadTitle}
+              label={
+                threadFence.fenced
+                  ? `${activeThreadTitle} (${threadFenceTooltip})`
+                  : activeThreadTitle
+              }
             >
+              {threadFence.fenced ? (
+                <LockIcon
+                  aria-label={threadFenceTooltip}
+                  className="size-3.5 shrink-0 text-warning"
+                />
+              ) : null}
               <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
             </SharedTooltipTrigger>
           )}

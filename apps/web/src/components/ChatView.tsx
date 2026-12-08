@@ -3480,9 +3480,21 @@ export default function ChatView(props: ChatViewProps) {
         targetEntry?.displayName,
         targetEntry?.driver,
       );
-      if (isLocalDraftThread && draftId && draftThread?.fenced === true && !targetIsPrivate) {
+      const draftIsFencedByProject =
+        draftThread?.fenced !== false &&
+        activeProject !== null &&
+        isProjectFencedInSnapshot(snapshot, activeProject.id);
+      if (
+        isLocalDraftThread &&
+        draftId &&
+        (draftThread?.fenced === true || draftIsFencedByProject) &&
+        !targetIsPrivate
+      ) {
         const providerLabel = targetEntry?.displayName ?? instanceId;
-        const promptText = gt`This draft is fenced because it belongs to a fenced thread group. Unfence this draft and switch to ${{ provider: providerLabel }}?`;
+        const promptText =
+          draftThread?.fenced === true
+            ? gt`This draft is fenced because it belongs to a fenced thread group. Unfence this draft and switch to ${{ provider: providerLabel }}?`
+            : gt`This project is fenced. Switch this draft to non-private cloud provider ${{ provider: providerLabel }}? This thread will be unfenced when sent.`;
         const api = readLocalApi();
         const confirmSwitch = api
           ? api.dialogs.confirm(promptText)

@@ -61,7 +61,7 @@ import { readUnloadedThreadCount } from "../state/olderSettledShelf";
 import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { resolvePrivateModelSelectionForFencedDraft } from "../components/sidebar/threadGroupFencing.logic";
-import { readFencingSnapshot } from "../state/fencing";
+import { isProjectFencedInSnapshot, readFencingSnapshot } from "../state/fencing";
 
 export const LAST_USED_PROJECT_STORAGE_KEY = "t3code:last-used-project:v1";
 export const lastUsedProjectKeySchema = Schema.NullOr(Schema.String);
@@ -215,7 +215,11 @@ export function createNewThreadHandler(router: AnyRouter) {
         destinationDraftId,
       });
     const ensurePrivateModelSelection = (destinationDraftId: DraftId) => {
-      if (!options?.fenced) return;
+      const fencingSnapshot = readFencingSnapshot(projectRef.environmentId);
+      const shouldPreferPrivate =
+        Boolean(options?.fenced) ||
+        isProjectFencedInSnapshot(fencingSnapshot, projectRef.projectId);
+      if (!shouldPreferPrivate) return;
       const draft = getComposerDraft(destinationDraftId);
       const currentSelection = draft?.activeProvider
         ? (draft.modelSelectionByProvider[draft.activeProvider] ?? null)
@@ -224,7 +228,7 @@ export function createNewThreadHandler(router: AnyRouter) {
         providers: environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
         settings: targetServerSettings,
         projectId: projectRef.projectId,
-        snapshot: readFencingSnapshot(projectRef.environmentId),
+        snapshot: fencingSnapshot,
         candidateSelection: currentSelection,
       });
       if (
