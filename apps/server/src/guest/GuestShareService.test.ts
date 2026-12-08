@@ -54,6 +54,7 @@ import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as FencingService from "../fencing/FencingService.ts";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import { makeTestAnalytics } from "../../testkit/AnalyticsFixtures.ts";
 import * as GuestShareService from "./GuestShareService.ts";
@@ -1538,4 +1539,29 @@ it.effect(
         "unavailable",
       );
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
+it.effect(
+  "blocks guest link creation on fenced threads and revokes active sessions once fenced",
+  () =>
+    Effect.gen(function* () {
+      const fencedId = ThreadId.make("thread:guest-share-service:fenced");
+      const { guestShares, credential } = yield* shareThreadFor(fencedId);
+      const fencing = yield* FencingService.FencingService;
+      const redeemed = yield* guestShares.redeem({ credential, name: "Guest" });
+      yield* guestShares.check(redeemed.token);
+
+      yield* fencing.setThreadFenced(fencedId, true);
+      assert.strictEqual(
+        (yield* Effect.flip(guestShares.check(redeemed.token))).reason,
+        "inactive",
+      );
+      assert.strictEqual(
+        (yield* Effect.flip(guestShares.create({ threadId: fencedId }))).reason,
+        "fenced",
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(layerTest, FencingService.FencingService.layerTest({}))),
+    ),
 );
