@@ -2100,11 +2100,19 @@ const make = Effect.gen(function* () {
       .findAppOwnedTaskThreadId(taskId)
       .pipe(Effect.mapError(threadManagementFailure));
     if (owner !== null && owner !== scope.thread.threadId) {
-      return yield* failure(
-        "task_not_found",
-        `Delegated task ${taskId} belongs to thread ${owner}, not thread ${scope.thread.threadId}. ` +
-          "Only the thread that delegated a task can check or cancel it.",
-      );
+      const ownerShell = yield* threadManagement
+        .getThreadShell(owner)
+        .pipe(Effect.orElseSucceed(() => null));
+      const ownerVisible =
+        ownerShell !== null &&
+        (yield* withMakeFencing(canAccessThreadIfConfigured(scope, ownerShell)));
+      if (ownerVisible) {
+        return yield* failure(
+          "task_not_found",
+          `Delegated task ${taskId} belongs to thread ${owner}, not thread ${scope.thread.threadId}. ` +
+            "Only the thread that delegated a task can check or cancel it.",
+        );
+      }
     }
     const { subagents } = yield* loadThreadRecords(scope.thread.threadId, ["subagents"], {
       omitSettledSubagents: true,
@@ -3283,19 +3291,29 @@ const make = Effect.gen(function* () {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
         const remoteTargetProvider = input.target.providerInstanceId ?? input.target.driverKind;
-        if (remoteTargetProvider !== undefined && (yield* isFencingConfigured)) {
+        if (yield* withMakeFencing(isFencingConfigured)) {
           const callerShell = yield* threadManagement
             .getThreadShell(scope.thread.threadId)
             .pipe(Effect.orElseSucceed(() => null));
           const sourceFenced =
             callerShell === null
               ? true
-              : (yield* resolveThreadFenceIfConfigured(callerShell)).fenced;
-          yield* assertCanCrossToCloudFromFencedIfConfigured({
-            sourceFenced,
-            targetProviderInstanceId: remoteTargetProvider,
-            allowCloudFromFenced: input.allowCloudFromFenced,
-          });
+              : (yield* withMakeFencing(resolveThreadFenceIfConfigured(callerShell))).fenced;
+          if (sourceFenced && input.allowCloudFromFenced !== true) {
+            if (remoteTargetProvider === undefined) {
+              return yield* failure(
+                "capability_denied",
+                "This thread is fenced. Delegating to a linked environment without a verified private provider requires following the 'unfenced' skill (~/.agents/skills/unfenced/SKILL.md) to scrub sensitive data and retrying with allowCloudFromFenced: true.",
+              );
+            }
+            yield* withMakeFencing(
+              assertCanCrossToCloudFromFencedIfConfigured({
+                sourceFenced,
+                targetProviderInstanceId: remoteTargetProvider,
+                allowCloudFromFenced: input.allowCloudFromFenced,
+              }),
+            );
+          }
         }
         // The task's child runs as an ordinary thread there; this thread keeps the task.
         const { taskId } = yield* remoteDelegation.delegate(scope, {

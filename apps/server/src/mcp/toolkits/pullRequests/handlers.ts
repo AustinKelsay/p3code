@@ -31,6 +31,10 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as GitManager from "../../../git/GitManager.ts";
+import {
+  canAccessProjectIfConfigured,
+  canAccessThreadIfConfigured,
+} from "../../../fencing/FencingService.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchService.ts";
@@ -469,7 +473,11 @@ const make = Effect.gen(function* () {
       Effect.map(Option.fromNullishOr),
       Effect.mapError((cause) => new Failure({ cause })),
     );
-    if (Option.isNone(thread) || thread.value.deletedAt !== null) {
+    if (
+      Option.isNone(thread) ||
+      thread.value.deletedAt !== null ||
+      !(yield* canAccessThreadIfConfigured(scope, thread.value))
+    ) {
       return yield* threadNotFound(engine, scope, threadId, `Thread ${threadId} was not found.`);
     }
     return thread.value;
@@ -538,6 +546,12 @@ const make = Effect.gen(function* () {
     const scope = yield* McpInvocationContext.requireMcpCapability("pull-requests");
     const threadId = input.threadId ?? scope.thread?.threadId;
     if (threadId === undefined) return yield* new PullRequestThreadRequiredError();
+    const targetShell = yield* engine
+      .getThreadShell(threadId)
+      .pipe(Effect.orElseSucceed(() => null));
+    if (targetShell !== null && !(yield* canAccessThreadIfConfigured(scope, targetShell))) {
+      return yield* threadNotFound(engine, scope, threadId, `Thread ${threadId} was not found.`);
+    }
     return yield* watches
       .setWatching({ threadId, target: input, watching, until: input.until })
       .pipe(
@@ -568,9 +582,12 @@ const make = Effect.gen(function* () {
             Effect.orElseSucceed(() => null),
             Effect.map((shell) => shell ?? undefined),
           );
-    const known = yield* projects
+    const allKnown = yield* projects
       .listShells()
       .pipe(Effect.mapError((cause) => new PullRequestListFailedError({ cause })));
+    const known = yield* Effect.filter(allKnown, (project) =>
+      canAccessProjectIfConfigured(scope, project.id),
+    );
     const callerProject =
       callerThread === undefined
         ? undefined

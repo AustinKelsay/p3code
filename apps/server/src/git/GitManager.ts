@@ -965,13 +965,40 @@ export const make = Effect.gen(function* () {
       input.threadId === undefined
         ? null
         : yield* threads.getThreadShell(input.threadId).pipe(Effect.orElseSucceed(() => null));
+    const resolvedProjectIdFromCwd = yield* projects.findActiveByWorkspaceRoot(input.cwd).pipe(
+      Effect.map((project) => Option.getOrNull(project)?.projectId ?? null),
+      Effect.orElseSucceed(() => null),
+    );
+    const resolvedProjectIdFromWorktree =
+      resolvedProjectIdFromCwd !== null ||
+      threadShell?.projectId !== undefined ||
+      input.projectId !== undefined
+        ? null
+        : yield* gitCore
+            .execute({
+              operation: "GitManager.resolveCommonDir",
+              cwd: input.cwd,
+              args: ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+              allowNonZeroExit: true,
+            })
+            .pipe(
+              Effect.flatMap((result) => {
+                const commonDir = result.stdout.split("\n", 1)[0]?.trim() ?? "";
+                if (!commonDir) return Effect.succeed(null);
+                const mainRoot = commonDir.replace(/[/\\]\.git[/\\]?$/, "");
+                if (!mainRoot || mainRoot === input.cwd) return Effect.succeed(null);
+                return projects.findActiveByWorkspaceRoot(mainRoot).pipe(
+                  Effect.map((project) => Option.getOrNull(project)?.projectId ?? null),
+                  Effect.orElseSucceed(() => null),
+                );
+              }),
+              Effect.orElseSucceed(() => null),
+            );
     const projectId =
       threadShell?.projectId ??
       input.projectId ??
-      (yield* projects.findActiveByWorkspaceRoot(input.cwd).pipe(
-        Effect.map((project) => Option.getOrNull(project)?.projectId ?? null),
-        Effect.orElseSucceed(() => null),
-      ));
+      resolvedProjectIdFromCwd ??
+      resolvedProjectIdFromWorktree;
     let requirePrivate = false;
     if (fencingEnabled) {
       if (input.threadId !== undefined) {

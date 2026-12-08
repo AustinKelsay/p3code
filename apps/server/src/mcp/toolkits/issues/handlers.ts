@@ -12,6 +12,10 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import * as IssueService from "../../../issue/IssueService.ts";
+import {
+  canAccessProjectIfConfigured,
+  canAccessThreadIfConfigured,
+} from "../../../fencing/FencingService.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -82,7 +86,11 @@ const make = Effect.gen(function* () {
       Effect.map(Option.fromNullishOr),
       Effect.mapError((cause) => new IssueLinkFailedError({ cause })),
     );
-    if (Option.isNone(thread) || thread.value.deletedAt !== null) {
+    if (
+      Option.isNone(thread) ||
+      thread.value.deletedAt !== null ||
+      !(yield* canAccessThreadIfConfigured(scope, thread.value))
+    ) {
       return yield* new IssueThreadNotFoundError({ threadId });
     }
     return thread.value;
@@ -94,9 +102,12 @@ const make = Effect.gen(function* () {
     select?: { readonly key?: string | undefined; readonly scope?: string | undefined },
   ) {
     // A named project skips the caller's thread, so the capability is checked here too.
-    yield* McpInvocationContext.requireMcpCapability("issues");
+    const scope = yield* McpInvocationContext.requireMcpCapability("issues");
     const projectId = requested ?? (yield* callerThread())?.projectId;
     if (projectId === undefined) return yield* new IssueProjectRequiredError();
+    if (!(yield* canAccessProjectIfConfigured(scope, projectId))) {
+      return yield* new IssueProjectNotFoundError({ projectId });
+    }
     return yield* issues.projectScope(projectId, select).pipe(
       Effect.catchTags({
         IssueUnavailableError: () => Effect.fail(new IssueProjectNotFoundError({ projectId })),
@@ -112,10 +123,13 @@ const make = Effect.gen(function* () {
   const resolveTarget = Effect.fn("IssuesToolkit.resolveTarget")(function* (
     input: IssueTargetInput,
   ) {
-    yield* McpInvocationContext.requireMcpCapability("issues");
+    const callerScope = yield* McpInvocationContext.requireMcpCapability("issues");
     if (input.url !== undefined) {
       const preferred = input.projectId ?? (yield* callerThread())?.projectId;
       const resolved = yield* issues.resolveUrl(input.url, preferred);
+      if (!(yield* canAccessProjectIfConfigured(callerScope, resolved.projectId))) {
+        return yield* new IssueProjectNotFoundError({ projectId: resolved.projectId });
+      }
       return { ...resolved, url: input.url } satisfies ResolvedTarget;
     }
     if (input.key === undefined) return yield* new IssueTargetIncompleteError();

@@ -24,6 +24,12 @@ import {
   type DispatchModeRefusal,
 } from "../orchestration-v2/DispatchModeLimit.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
+import {
+  canAccessThreadIfConfigured,
+  isFencingConfigured,
+  resolveThreadFenceIfConfigured,
+} from "../fencing/FencingService.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ToolFailures from "./ToolFailures.ts";
 import {
   assertFullAccessNamingLink,
@@ -244,8 +250,11 @@ export const writesThreads = <P, A, E, R>(
             .getThreadShell(threadId)
             .pipe(Effect.mapError(unavailable));
           if (target !== null && target.deletedAt === null) {
-            yield* assertTargetWithinLimits(caller.limits, target, caller.scope.client);
-            yield* assertSameLink(caller, target);
+            // Skip mode-limit inspection on fenced threads the caller cannot see so errors never leak existence/modes.
+            if (yield* canAccessThreadIfConfigured(caller.scope, target)) {
+              yield* assertTargetWithinLimits(caller.limits, target, caller.scope.client);
+              yield* assertSameLink(caller, target);
+            }
           }
         }
         // Modes can rise after this check; the orchestrator rechecks under lock and records refusal before handlers wrap errors.
@@ -490,6 +499,32 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         const target = PeerForwarding.remoteTarget(scope, environmentId);
         if (target === undefined) return yield* here(params);
         if (scope.linkedEnvironments === false) return yield* PeerForwarding.linkedEnvironmentsOff;
+        if (
+          name === "t3_thread_launch" &&
+          scope.thread !== undefined &&
+          (yield* isFencingConfigured) &&
+          (params as { readonly allowCloudFromFenced?: boolean }).allowCloudFromFenced !== true
+        ) {
+          const threadsOpt = yield* Effect.serviceOption(
+            ThreadManagementService.ThreadManagementService,
+          );
+          const callerShell = Option.isSome(threadsOpt)
+            ? yield* threadsOpt.value
+                .getThreadShell(scope.thread.threadId)
+                .pipe(Effect.orElseSucceed(() => null))
+            : null;
+          const sourceFenced =
+            callerShell === null
+              ? true
+              : (yield* resolveThreadFenceIfConfigured(callerShell)).fenced;
+          if (sourceFenced) {
+            return yield* new OrchestratorMcpFailure({
+              code: "capability_denied",
+              message:
+                "This thread is fenced. Launching a thread on a linked environment requires following the 'unfenced' skill (~/.agents/skills/unfenced/SKILL.md) to scrub sensitive data and retrying with allowCloudFromFenced: true.",
+            });
+          }
+        }
         yield* (remote as RemoteCheck<typeof params>)(params);
         if (Option.isNone(forwarding)) return yield* linksUnavailable;
         const result = yield* forwarding.value.call(scope, tool, target, {

@@ -770,6 +770,18 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             message: "Only a linked environment moving a thread here can import one.",
           });
         yield* assertCanAccessProjectIfConfigured(scope, input.projectId);
+        const destinationProjectFenced = yield* isProjectFencedIfConfigured(input.projectId);
+        if (input.fenced === true || destinationProjectFenced) {
+          const targetPrivate = yield* isProviderPrivateIfConfigured(
+            input.modelSelection.instanceId,
+          );
+          if (!targetPrivate) {
+            return yield* new OrchestratorMcpFailure({
+              code: "capability_denied",
+              message: `This fenced thread cannot move to non-private provider '${input.modelSelection.instanceId}' on the destination machine. Configure a matching private provider there first.`,
+            });
+          }
+        }
         if (input.messages.some((message) => Option.isNone(DateTime.make(message.createdAt))))
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
