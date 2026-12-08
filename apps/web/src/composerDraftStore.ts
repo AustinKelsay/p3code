@@ -1908,7 +1908,7 @@ function createDraftThreadState(
       ? { worktreeRepositories: existingThread.worktreeRepositories }
       : {}),
     ...(group ? { group } : {}),
-    ...(fenced ? { fenced: true } : {}),
+    ...(fenced !== undefined ? { fenced } : {}),
     promotedTo: null,
   };
 }
@@ -2169,7 +2169,9 @@ function normalizePersistedDraftThreads(
             }
           : {}),
         ...(isThreadGroup(candidateDraftThread.group) ? { group: candidateDraftThread.group } : {}),
-        ...(candidateDraftThread.fenced === true ? { fenced: true } : {}),
+        ...(typeof candidateDraftThread.fenced === "boolean"
+          ? { fenced: candidateDraftThread.fenced }
+          : {}),
         promotedTo,
       };
     }
@@ -3028,7 +3030,7 @@ function toHydratedDraftThreadState(
       ? { worktreeRepositories: persistedDraftThread.worktreeRepositories }
       : {}),
     ...(persistedDraftThread.group ? { group: persistedDraftThread.group } : {}),
-    ...(persistedDraftThread.fenced ? { fenced: true } : {}),
+    ...(persistedDraftThread.fenced !== undefined ? { fenced: persistedDraftThread.fenced } : {}),
     promotedTo: persistedDraftThread.promotedTo
       ? scopeThreadRef(
           persistedDraftThread.promotedTo.environmentId as EnvironmentId,
@@ -3331,8 +3333,8 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               ...(checkoutPullRequest ? { checkoutPullRequest } : {}),
               ...(worktreeRepositories ? { worktreeRepositories } : {}),
               ...(existing.group ? { group: existing.group } : {}),
-              ...((options.fenced === undefined ? existing.fenced : options.fenced)
-                ? { fenced: true }
+              ...((options.fenced === undefined ? existing.fenced : options.fenced) !== undefined
+                ? { fenced: options.fenced === undefined ? existing.fenced : options.fenced }
                 : {}),
               promotedTo: existing.promotedTo ?? null,
             };
