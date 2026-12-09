@@ -157,3 +157,21 @@ export function resolvePrivateModelSelectionForFencedDraft(input: {
   const model = getDefaultProviderInstanceModel(providers, selected.instanceId);
   return model ? { instanceId: selected.instanceId, model } : null;
 }
+
+/**
+ * Strips non-private cloud models from multi-model fanout selections when a draft moves into
+ * a fenced workspace. Multi-model fanout requires at least two selections, so fewer than two
+ * remaining private selections clears fanout back to single-model mode.
+ */
+export function filterPrivateFanoutSelections(
+  selections: ReadonlyArray<ModelSelection> | null,
+  snapshot: FencingSnapshot | undefined,
+): ReadonlyArray<ModelSelection> | null {
+  if (selections === null || selections.length === 0) {
+    return selections;
+  }
+  const privateOnly = selections.filter((selection) =>
+    isProviderPrivateInSnapshot(snapshot, selection.instanceId),
+  );
+  return privateOnly.length >= 2 ? privateOnly : null;
+}
