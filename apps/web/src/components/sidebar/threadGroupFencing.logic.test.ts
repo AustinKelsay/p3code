@@ -11,6 +11,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { FencingSnapshot } from "../../state/fencing";
 import {
+  filterPrivateFanoutSelections,
   findMixedThreadGroupChanges,
   resolvePrivateModelSelectionForFencedDraft,
   resolveThreadGroupFenceStatus,
@@ -344,5 +345,31 @@ describe("resolvePrivateModelSelectionForFencedDraft", () => {
         },
       }),
     ).toBeNull();
+  });
+});
+
+describe("filterPrivateFanoutSelections", () => {
+  const cloudA = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-4-6" };
+  const cloudB = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
+  const privateA = { instanceId: ProviderInstanceId.make("ollama-a"), model: "qwen3-coder" };
+  const privateB = { instanceId: ProviderInstanceId.make("ollama-b"), model: "llama-4" };
+
+  it("clears fanout when moving cloud selections into a fenced workspace leaves fewer than two private models", () => {
+    const snapshot = makeSnapshot({ privateProviderInstanceIds: ["ollama-a"] });
+    expect(filterPrivateFanoutSelections([cloudA, cloudB], snapshot)).toBeNull();
+    expect(filterPrivateFanoutSelections([cloudA, privateA], snapshot)).toBeNull();
+  });
+
+  it("retains private-only fanout selections when at least two private models remain", () => {
+    const snapshot = makeSnapshot({ privateProviderInstanceIds: ["ollama-a", "ollama-b"] });
+    expect(filterPrivateFanoutSelections([cloudA, privateA, privateB], snapshot)).toEqual([
+      privateA,
+      privateB,
+    ]);
+  });
+
+  it("fails closed on a corrupt fencing snapshot", () => {
+    const snapshot = makeSnapshot({ privateProviderInstanceIds: ["ollama-a", "ollama-b"] }, true);
+    expect(filterPrivateFanoutSelections([privateA, privateB], snapshot)).toBeNull();
   });
 });
