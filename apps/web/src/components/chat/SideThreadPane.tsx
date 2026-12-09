@@ -429,11 +429,25 @@ export default function SideThreadPane(props: {
           onOpenInMainView={thread !== null ? props.onOpenInMainView : undefined}
           onClose={props.onClose}
           leading={
-            <ThreadRelationshipIcon
-              driver={subagentDriver}
-              provider={subagentProvider}
-              status={subagentStatus}
-            />
+            <>
+              <ThreadRelationshipIcon
+                driver={subagentDriver}
+                provider={subagentProvider}
+                status={subagentStatus}
+              />
+              {isSideChatFenced ? (
+                <SharedTooltipTrigger
+                  render={<span className="inline-flex shrink-0" />}
+                  label={gt`Fenced subagent`}
+                  side="bottom"
+                >
+                  <LockIcon
+                    aria-label={gt`Fenced subagent`}
+                    className="size-3.5 shrink-0 text-warning"
+                  />
+                </SharedTooltipTrigger>
+              ) : null}
+            </>
           }
           trailing={
             <>
