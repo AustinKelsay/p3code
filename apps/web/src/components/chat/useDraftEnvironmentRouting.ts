@@ -6,7 +6,9 @@ import { useLogicalProjectEnvironments } from "../../hooks/useLogicalProjectEnvi
 import { useScratchProject } from "../../hooks/useScratchProject";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {
+  DEFAULT_SERVER_SETTINGS,
   type EnvironmentId,
+  type ProjectId,
   type ProviderDriverKind,
   ProviderInstanceId,
   resolveProjectProviderInstanceEnabled,
@@ -35,7 +37,12 @@ import { useComposerDraftStore, DraftId } from "../../composerDraftStore";
 import { type EnvironmentPresentation, useEnvironmentProviders } from "../../state/environments";
 import { currentClientMetadata } from "../../connection/platform";
 import { readProject, readProjects, subscribeProjects, useProjects } from "../../state/entities";
-import { serverEnvironment } from "../../state/server";
+import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
+import { isProjectFencedInSnapshot, readFencingSnapshot } from "../../state/fencing";
+import {
+  filterPrivateFanoutSelections,
+  resolvePrivateModelSelectionForFencedDraft,
+} from "../sidebar/threadGroupFencing.logic";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { DraftSessionState } from "../../composerDraftStore";
 import { loadBalancingSendWarning } from "./composerSend.logic";
@@ -69,17 +76,25 @@ interface DraftEnvironmentRoutingInput {
 }
 
 // Multiple-model selections are kept per route, so a draft moving machine takes them along.
+// When the destination project or draft is fenced, strip non-private cloud models so moving
+// a draft never silently unfences a multi-model send.
 export function carryFanoutSelections(
-  draft: Pick<DraftSessionState, "environmentId" | "threadId">,
+  draft: Pick<DraftSessionState, "environmentId" | "threadId" | "fenced">,
   environmentId: EnvironmentId,
+  targetProjectId?: ProjectId,
 ) {
-  if (draft.environmentId === environmentId) return;
   const selectionsOn = (id: EnvironmentId) =>
     draftFanoutSelectionsAtom(scopedThreadKey(scopeThreadRef(id, draft.threadId)));
-  appAtomRegistry.set(
-    selectionsOn(environmentId),
-    appAtomRegistry.get(selectionsOn(draft.environmentId)),
-  );
+  const sourceSelections = appAtomRegistry.get(selectionsOn(draft.environmentId));
+  const snapshot = readFencingSnapshot(environmentId);
+  const destinationFenced =
+    draft.fenced === true ||
+    (targetProjectId !== undefined && isProjectFencedInSnapshot(snapshot, targetProjectId));
+  if (draft.environmentId === environmentId && !destinationFenced) return;
+  const nextSelections = destinationFenced
+    ? filterPrivateFanoutSelections(sourceSelections, snapshot)
+    : sourceSelections;
+  appAtomRegistry.set(selectionsOn(environmentId), nextSelections);
 }
 
 // A send waits on this; a read stuck on a reconnecting machine falls back to no project file.
@@ -295,7 +310,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
       )
         return false;
 
-      carryFanoutSelections(originalDraft, target.environmentId);
+      carryFanoutSelections(originalDraft, target.environmentId, target.projectId);
       // The send must read the target project's composer and provider context after retargeting.
       flushSync(() =>
         setDraftThreadContext(draftId, {
@@ -336,7 +351,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
     if (!draft) return;
     const projectRef = scopeProjectRef(target.environmentId, target.projectId);
     const base = worktreeBase(draft);
-    carryFanoutSelections(draft, target.environmentId);
+    carryFanoutSelections(draft, target.environmentId, target.projectId);
     setDraftThreadContext(draftId, {
       projectRef,
       environmentSelection: "auto",
@@ -550,7 +565,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
         worktreeBase(currentDraft) === base
           ? { branch: resolvedBase }
           : {};
-      carryFanoutSelections(currentDraft, target.environmentId);
+      carryFanoutSelections(currentDraft, target.environmentId, project.id);
       if (activeProjectIsScratch) {
         setLogicalProjectDraftThreadId(
           deriveLogicalProjectKeyFromSettings(destination, projectGroupingSettings),
@@ -572,7 +587,37 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
           ...keptBase,
         });
       }
-      if (moved) seedDraftModelSelection(draftId, projectRef);
+      if (moved) {
+        seedDraftModelSelection(draftId, projectRef);
+        const fencingSnapshot = readFencingSnapshot(projectRef.environmentId);
+        if (
+          currentDraft.fenced === true ||
+          isProjectFencedInSnapshot(fencingSnapshot, projectRef.projectId)
+        ) {
+          const store = useComposerDraftStore.getState();
+          const draft = store.getComposerDraft(draftId);
+          const currentSelection = draft?.activeProvider
+            ? (draft.modelSelectionByProvider[draft.activeProvider] ?? null)
+            : null;
+          const serverConfig = appAtomRegistry
+            .get(environmentServerConfigsAtom)
+            .get(projectRef.environmentId);
+          const privateSelection = resolvePrivateModelSelectionForFencedDraft({
+            providers: serverConfig?.providers ?? [],
+            settings: serverConfig?.settings ?? DEFAULT_SERVER_SETTINGS,
+            projectId: projectRef.projectId,
+            snapshot: fencingSnapshot,
+            candidateSelection: currentSelection,
+          });
+          if (
+            privateSelection &&
+            (privateSelection.instanceId !== currentSelection?.instanceId ||
+              privateSelection.model !== currentSelection?.model)
+          ) {
+            store.setModelSelection(draftId, privateSelection, { replaceOptions: true });
+          }
+        }
+      }
     };
     const finish = () => {
       if (environmentChangeRef.current === request) environmentChangeRef.current = null;

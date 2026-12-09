@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { draftFanoutSelectionsAtom } from "../components/chat/chatViewSend";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import type { FencingSnapshot } from "../state/fencing";
 import { readPendingWorkspaceDefault } from "./draftWorkspaceDefaults";
 import { moveDraftToProject } from "./moveDraftToProject";
 
@@ -18,6 +19,15 @@ const destinationWorkspace = vi.hoisted(() => ({
   read: null as Promise<{ envMode?: "local" | "worktree" }> | null,
 }));
 const voiceInput = vi.hoisted(() => ({ ownerKey: null as string | null }));
+const fencingSnapshots = vi.hoisted(() => new Map<string, FencingSnapshot>());
+vi.mock("../state/fencing", async () => {
+  const actual = await vi.importActual<typeof import("../state/fencing")>("../state/fencing");
+  return {
+    ...actual,
+    readFencingSnapshot: (envId: EnvironmentId) =>
+      fencingSnapshots.get(envId) ?? actual.readFencingSnapshot(envId),
+  };
+});
 vi.mock("../speech/voiceInputSession", () => ({
   hasActiveVoiceInput: (ownerKey: string) => voiceInput.ownerKey === ownerKey,
 }));
@@ -50,6 +60,7 @@ const addedRef = scopeProjectRef(environmentId, added.id);
 beforeEach(() => {
   destinationWorkspace.read = null;
   voiceInput.ownerKey = null;
+  fencingSnapshots.clear();
   useComposerDraftStore.setState({
     draftsByThreadKey: {},
     draftThreadsByThreadKey: {},
@@ -87,6 +98,63 @@ describe("moveDraftToProject", () => {
 
     expect(store.getDraftSession(draftId)?.environmentId).toBe(remote.environmentId);
     expect(appAtomRegistry.get(selectionsOn(remote.environmentId))).toEqual(selections);
+  });
+
+  it("clears cloud fanout selections when moving a draft to a fenced project on another machine", () => {
+    const store = useComposerDraftStore.getState();
+    store.setPrompt(draftId, "Sensitive private task");
+    const threadId = store.getDraftSession(draftId)!.threadId;
+    const remoteEnv = EnvironmentId.make("environment-remote-fenced");
+    const remote = { ...added, environmentId: remoteEnv };
+    const selectionsOn = (id: EnvironmentId) =>
+      draftFanoutSelectionsAtom(scopedThreadKey(scopeThreadRef(id, threadId)));
+    const cloudSelections = [
+      createModelSelection(ProviderInstanceId.make("codex"), "gpt-5.4"),
+      createModelSelection(ProviderInstanceId.make("claudeAgent"), "claude-opus-4-6"),
+    ];
+    fencingSnapshots.set(remoteEnv, {
+      state: {
+        privateProviderInstanceIds: ["ollama-local"],
+        cloudProviderInstanceIds: ["codex", "claudeAgent"],
+        fencedProjectIds: [remote.id],
+        fencedThreadIds: [],
+        unfencedThreadIds: [],
+      },
+      defaultPrivateProviderInstanceIds: ["ollama-local"],
+    });
+    appAtomRegistry.set(selectionsOn(remoteEnv), null);
+    appAtomRegistry.set(selectionsOn(environmentId), cloudSelections);
+
+    moveDraftToProject(draftId, remote);
+
+    expect(appAtomRegistry.get(selectionsOn(remoteEnv))).toBeNull();
+  });
+
+  it("strips cloud fanout selections when moving a draft to a fenced project on the same machine while keeping private fanout", () => {
+    const store = useComposerDraftStore.getState();
+    store.setPrompt(draftId, "Sensitive private task");
+    const threadId = store.getDraftSession(draftId)!.threadId;
+    const selectionsAtom = draftFanoutSelectionsAtom(
+      scopedThreadKey(scopeThreadRef(environmentId, threadId)),
+    );
+    const cloudSel = createModelSelection(ProviderInstanceId.make("codex"), "gpt-5.4");
+    const privateA = createModelSelection(ProviderInstanceId.make("ollama-a"), "qwen3-coder");
+    const privateB = createModelSelection(ProviderInstanceId.make("ollama-b"), "llama-4");
+    fencingSnapshots.set(environmentId, {
+      state: {
+        privateProviderInstanceIds: ["ollama-a", "ollama-b"],
+        cloudProviderInstanceIds: ["codex"],
+        fencedProjectIds: [added.id],
+        fencedThreadIds: [],
+        unfencedThreadIds: [],
+      },
+      defaultPrivateProviderInstanceIds: ["ollama-a", "ollama-b"],
+    });
+    appAtomRegistry.set(selectionsAtom, [cloudSel, privateA, privateB]);
+
+    moveDraftToProject(draftId, added);
+
+    expect(appAtomRegistry.get(selectionsAtom)).toEqual([privateA, privateB]);
   });
 
   it("applies the destination's workspace default, which a send waits for", async () => {

@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { KeybindingCommand, ScopedThreadRef } from "@t3tools/contracts";
 import { type NavigateOptions, RouterContextProvider, useRouter } from "@tanstack/react-router";
-import { T } from "gt-react";
+import { T, useGT } from "gt-react";
 import { type CSSProperties, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -17,6 +17,7 @@ import {
   runMainWindowCommand,
 } from "../shortcuts/dispatcher";
 import { useQuietThreadShell } from "../state/entities";
+import { resolveThreadFenceInSnapshot, useFencingSnapshot } from "../state/fencing";
 import { useEnvironmentShellStatus } from "../state/shell";
 import { environmentThreadShells, useEnvironmentThread } from "../state/threads";
 import {
@@ -111,10 +112,15 @@ function startPopoutWindow(view: Window): () => void {
 }
 
 function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
+  const gt = useGT();
   const { threadRef, ChatView } = popout;
   const router = useRouter();
   const [popoutRouter] = useState(() => createPopoutRouter(router));
   const shell = useQuietThreadShell(threadRef);
+  const fencingSnapshot = useFencingSnapshot(threadRef.environmentId);
+  const isFenced = shell
+    ? resolveThreadFenceInSnapshot(fencingSnapshot, shell).fenced
+    : fencingSnapshot.corrupt === true;
   const shellStatus = useEnvironmentShellStatus(threadRef.environmentId);
   // An archived or deleted thread leaves the shell, so its own detail says which it was.
   const unlistedDetail = useEnvironmentThread(
@@ -150,7 +156,13 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
       style={{ "--panel-animation-duration": `${panelAnimations.durationMs}ms` } as CSSProperties}
     >
       {/* React moves a title to the head of the document it is drawn in: the native window's name. */}
-      <title>{shell?.title}</title>
+      <title>
+        {shell?.title
+          ? isFenced
+            ? gt`[Fenced] ${{ title: shell.title }}`
+            : shell.title
+          : undefined}
+      </title>
       <RouterContextProvider router={popoutRouter}>
         <OwnerWindowContext value={popout.window}>
           <PortalContainerContext value={popout.popups}>

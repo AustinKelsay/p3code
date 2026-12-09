@@ -40,7 +40,7 @@ export function moveDraftToProject(draftId: DraftId, project: EnvironmentProject
     return false;
   }
   const projectRef = scopeProjectRef(project.environmentId, project.id);
-  carryFanoutSelections(session, project.environmentId);
+  carryFanoutSelections(session, project.environmentId, project.id);
   store.setLogicalProjectDraftThreadId(
     deriveLogicalProjectKeyFromSettings(
       project,
