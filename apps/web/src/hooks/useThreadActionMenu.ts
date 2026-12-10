@@ -56,7 +56,6 @@ import {
   resolveThreadFenceInSnapshot,
   setThreadFencedDetailed,
 } from "../state/fencing";
-import { moveProjectToBots, readProjectIsBot } from "../state/botProjects";
 import { readLocalApi } from "../localApi";
 import { settleAndAdvance, snoozeAndAdvance } from "../settleAndAdvance";
 import { configuredHostedAppUrl } from "../hostedPairing";
@@ -119,7 +118,6 @@ export function useThreadActionMenu(input: {
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const threadPopoutWindowsEnabled = useClientSettings((s) => s.threadPopoutWindowsEnabled);
-  const sidebarBotsTabEnabled = useClientSettings((s) => s.sidebarBotsTabEnabled);
   const { copyToClipboard: copyPathToClipboard } = useCopyToClipboard<{ path: string }>({
     onError: (error) => failureToast(m(msg("Failed to copy path")), error, m),
   });
@@ -171,7 +169,6 @@ export function useThreadActionMenu(input: {
         branch: thread.branch ?? null,
         isPinned: thread.pinnedAt != null,
         isFenced,
-        isBot: sidebarBotsTabEnabled ? readProjectIsBot(projects, thread) : null,
         isSettled: supports.settlement && thread.settledOverride === "settled",
         autoSettleEnabled: thread.autoSettleDisabledAt == null,
         isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
@@ -347,10 +344,6 @@ export function useThreadActionMenu(input: {
           await applyThreadFence();
           return;
         }
-        case "move-to-bots":
-        case "move-to-threads":
-          await moveProjectToBots(thread, action === "move-to-bots");
-          return;
         case "auto-settle:enabled":
         case "auto-settle:disabled":
           await reportFailure(m(msg("Failed to update auto-settle")), () =>
