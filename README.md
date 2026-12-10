@@ -37,8 +37,8 @@
 - **Fail-closed persistence:** Fence state lives in a sidecar `fencing.json`. If the file is unreadable or corrupt, normal writes stop until it is explicitly backed up and reset.
 
 <p align="center">
-  <img src="./docs/p3code/project-fencing.png" width="100%" alt="Sidebar folder view showing a fenced personal-vault project with an amber lock badge, inherited thread locks, and the project folder context menu with Unfence project and Move project to Bots" />
-  <sub><em>Folder view: fenced projects show an amber lock on the folder header, and right-clicking exposes <strong>Fence / Unfence project</strong> and <strong>Move project to Bots</strong>.</em></sub>
+  <img src="./docs/p3code/project-fencing.png" width="100%" alt="Sidebar folder view showing a fenced personal-vault project with an amber lock badge, inherited thread locks, and the project folder context menu with Unfence project" />
+  <sub><em>Folder view: fenced projects show an amber lock on the folder header, and right-clicking exposes <strong>Fence / Unfence project</strong>.</em></sub>
 </p>
 
 ---
@@ -103,25 +103,7 @@ Upstream nudges users into **T3 Connect**, routing traffic and pairing through t
 
 ---
 
-### 6. Optional Bots Sidebar Tab
-
-- **Turn it on:** **Settings → General → Sidebar → Bots tab** (off by default, per device).
-- **Move projects:** Right-click any thread or project folder → **Move project to Bots** / **Move project to Threads**.
-- **Independent of fencing:** Keeps bot projects in a separate **Bots** tab ordered by recent activity; turning the tab off shows them back in **Threads** without losing their assignments.
-
-<p align="center">
-  <img src="./docs/p3code/settings-bots-tab.png" width="100%" alt="Settings General Sidebar section showing the opt-in Bots tab toggle" />
-  <sub><em>Enable the <strong>Bots tab</strong> per device in <strong>Settings → General → Sidebar</strong>.</em></sub>
-</p>
-
-<p align="center">
-  <img src="./docs/p3code/bots-tab.png" width="100%" alt="P3 Code sidebar showing the Threads and Bots tab switcher with bot projects ordered by recent activity and a fenced bot showing an amber lock" />
-  <sub><em>The <strong>Bots</strong> tab orders bot projects by recent activity while preserving per-project and per-thread fences.</em></sub>
-</p>
-
----
-
-### 7. Privacy-First Defaults & Fork-Safe Updates
+### 6. Privacy-First Defaults & Fork-Safe Updates
 
 - **Telemetry off by default:** Product analytics and cloud relay OpenTelemetry tracing default to **off**.
 - **No upstream feedback from fenced threads:** Feedback submission is blocked on fenced threads.

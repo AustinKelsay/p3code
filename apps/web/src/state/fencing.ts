@@ -1,11 +1,9 @@
 import type { EnvironmentId, ModelSelection } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 import { useEffect } from "react";
 import { create } from "zustand";
 
-import { readLocalStorageValue, writeLocalStorageValue } from "../hooks/useLocalStorage";
 import { m } from "../i18n/messages";
 import { readDesktopPrimaryBearerToken } from "../environments/primary/desktopAuth";
 import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary/target";
@@ -19,8 +17,6 @@ export interface FencingState {
   readonly fencedProjectIds: ReadonlyArray<string>;
   readonly fencedThreadIds: ReadonlyArray<string>;
   readonly unfencedThreadIds: ReadonlyArray<string>;
-  /** Absent from servers that predate the Bots tab. */
-  readonly botProjectIds?: ReadonlyArray<string>;
   /** Dedicated private text generation model override for fenced threads/projects. */
   readonly privateTextGenerationModelSelection?: ModelSelection | null;
 }
@@ -241,50 +237,17 @@ async function fencingFetch(
 
 const FAILED_RETRY_COOLDOWN_MS = 5_000;
 
-type BotProjectIdsByEnv = Readonly<Record<string, ReadonlyArray<string>>>;
-
-// Snapshots arrive after the thread list, and never from an offline machine, so the last known
-// marks keep its bots out of Threads meanwhile.
-const BOT_PROJECTS_KEY = "p3code:bot-projects";
-const BotProjectIdsByEnvSchema = Schema.Record(Schema.String, Schema.Array(Schema.String));
-const NO_BOT_PROJECTS: BotProjectIdsByEnv = {};
-
-function withBotProjects(
-  current: BotProjectIdsByEnv,
-  environmentId: EnvironmentId,
-  ids: ReadonlyArray<string>,
-): BotProjectIdsByEnv {
-  const previous = current[environmentId] ?? [];
-  if (previous.length === ids.length && previous.every((id, index) => id === ids[index])) {
-    return current;
-  }
-  const next = { ...current, [environmentId]: ids };
-  writeLocalStorageValue(BOT_PROJECTS_KEY, next, NO_BOT_PROJECTS, BotProjectIdsByEnvSchema);
-  return next;
-}
-
 interface FencingStoreState {
-  readonly botProjectIdsByEnv: BotProjectIdsByEnv;
   readonly snapshotsByEnv: Record<string, FencingSnapshot>;
   readonly loadedEnvs: Record<string, boolean>;
   readonly setSnapshot: (environmentId: EnvironmentId, snapshot: FencingSnapshot) => void;
 }
 
 const useFencingStore = create<FencingStoreState>((set) => ({
-  botProjectIdsByEnv: readLocalStorageValue(
-    BOT_PROJECTS_KEY,
-    NO_BOT_PROJECTS,
-    BotProjectIdsByEnvSchema,
-  ),
   snapshotsByEnv: {},
   loadedEnvs: {},
   setSnapshot: (environmentId, snapshot) =>
     set((prev) => ({
-      botProjectIdsByEnv: withBotProjects(
-        prev.botProjectIdsByEnv,
-        environmentId,
-        snapshot.state.botProjectIds ?? [],
-      ),
       snapshotsByEnv: { ...prev.snapshotsByEnv, [environmentId]: snapshot },
       loadedEnvs: { ...prev.loadedEnvs, [environmentId]: true },
     })),
@@ -397,14 +360,6 @@ export function useFencingSnapshots(
   return result;
 }
 
-export function readBotProjectIdsByEnvironment(): BotProjectIdsByEnv {
-  return useFencingStore.getState().botProjectIdsByEnv;
-}
-
-export function useBotProjectIdsByEnvironment(): BotProjectIdsByEnv {
-  return useFencingStore((state) => state.botProjectIdsByEnv);
-}
-
 type FencingMutation =
   | {
       readonly action: "set_provider_private";
@@ -412,7 +367,6 @@ type FencingMutation =
       readonly isPrivate: boolean;
     }
   | { readonly action: "set_project_fenced"; readonly projectId: string; readonly fenced: boolean }
-  | { readonly action: "set_project_bot"; readonly projectId: string; readonly bot: boolean }
   | { readonly action: "set_thread_fenced"; readonly threadId: string; readonly fenced: boolean }
   | {
       readonly action: "set_private_text_generation_model";
@@ -518,19 +472,6 @@ export function setThreadFencedDetailed(
     threadId,
     fenced,
   });
-}
-
-export async function setProjectBot(
-  environmentId: EnvironmentId,
-  projectId: string,
-  bot: boolean,
-): Promise<boolean> {
-  const snapshot = await mutateFencing(environmentId, {
-    action: "set_project_bot",
-    projectId,
-    bot,
-  });
-  return snapshot !== null;
 }
 
 export function setPrivateTextGenerationModelSelection(

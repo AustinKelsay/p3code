@@ -8,10 +8,9 @@ import { environmentSession } from "./session";
 import {
   isProjectFencedInSnapshot,
   isProviderPrivateInSnapshot,
-  readBotProjectIdsByEnvironment,
+  readFencingSnapshot,
   resolveThreadFenceInSnapshot,
   setPrivateTextGenerationModelSelection,
-  setProjectBot,
   setProjectFenced,
   setProjectFencedDetailed,
 } from "./fencing";
@@ -123,7 +122,7 @@ describe("web fencing state", () => {
     expect(getLocalToken).not.toHaveBeenCalled();
   });
 
-  it("runs overlapping bot moves in order so a late response cannot drop a newer mark", async () => {
+  it("runs overlapping fencing mutations in order so a late response cannot drop a newer fence", async () => {
     vi.spyOn(appAtomRegistry, "get").mockImplementation((atom: unknown) =>
       atom === environmentSession.preparedConnectionValueAtom(remoteEnv)
         ? Option.some({
@@ -141,7 +140,13 @@ describe("web fencing state", () => {
       vi.fn(async (_url: string, init: RequestInit) => {
         saved.push(JSON.parse(String(init.body)).projectId);
         const response = Response.json({
-          state: { botProjectIds: [...saved] },
+          state: {
+            privateProviderInstanceIds: [],
+            cloudProviderInstanceIds: [],
+            fencedProjectIds: [...saved],
+            fencedThreadIds: [],
+            unfencedThreadIds: [],
+          },
           defaultPrivateProviderInstanceIds: [],
         });
         if (saved.length === 1) await firstHeld;
@@ -149,12 +154,12 @@ describe("web fencing state", () => {
       }),
     );
 
-    const first = setProjectBot(remoteEnv, "bot-a", true);
-    const second = setProjectBot(remoteEnv, "bot-b", true);
+    const first = setProjectFenced(remoteEnv, "proj-a", true);
+    const second = setProjectFenced(remoteEnv, "proj-b", true);
     releaseFirst();
 
-    expect(await Promise.all([first, second])).toEqual([true, true]);
-    expect(readBotProjectIdsByEnvironment()[remoteEnv]).toEqual(["bot-a", "bot-b"]);
+    await Promise.all([first, second]);
+    expect(readFencingSnapshot(remoteEnv).state.fencedProjectIds).toEqual(["proj-a", "proj-b"]);
   });
 
   it("refuses to send the primary desktop bearer to a remote DPoP environment", async () => {
