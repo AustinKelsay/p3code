@@ -13,6 +13,10 @@ For the core rule behind hard blocks vs. user warnings, see [`FENCING_PHILOSOPHY
 
 - **Fenced draft fanout & popout/subagent indicators:** Stripped cloud fanout selections when moving a draft onto a fenced project and added fence lock indicators on subagent panels and popped-out thread windows.
 
+### Removed
+
+- **Bots sidebar tab & bot-project UI:** Removed the P3-specific Bots sidebar tab, `sidebarBotsTabEnabled` client setting, `Move project to Bots/Threads` menu actions, `set_project_bot` mutation, and associated sidebar/row variants so P3 Code stays tightly focused on privacy/fencing with minimal upstream drift. Existing `fencing.json` files that still contain legacy `botProjectIds` entries continue to load cleanly without triggering corrupt state.
+
 ### Upstream Sync Notes
 
 - Rebased onto upstream `622d5846111` (308 upstream commits).
