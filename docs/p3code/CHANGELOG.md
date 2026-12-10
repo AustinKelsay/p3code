@@ -7,6 +7,20 @@ For the core rule behind hard blocks vs. user warnings, see [`FENCING_PHILOSOPHY
 
 ---
 
+## 2026-12-10 · based on upstream T3 Code `v0.1.15` (`622d5846111`)
+
+### Added & Hardened
+
+- **Fenced draft fanout & popout/subagent indicators:** Stripped cloud fanout selections when moving a draft onto a fenced project and added fence lock indicators on subagent panels and popped-out thread windows.
+
+### Upstream Sync Notes
+
+- Rebased onto upstream `622d5846111` (308 upstream commits).
+- Carried project fence lock badges into upstream's newly extracted `SidebarProjectScopeMenu` and `DraftHeroProjectPicker` components.
+- Verified `IdleCompactionService` fencing gate covers upstream's new scheduled-task warm-cache compaction path, preserved fencing filters alongside `list_scheduled_tasks` prompt omission, preserved fencing args on exact-offset `readAloudController.start`, and updated `agentContextBudget.json` for upstream MCP schema wording.
+
+---
+
 ## 2026-12-08 · based on upstream T3 Code `v0.1.15` (`b3cd1f6939`)
 
 ### Added & Hardened
