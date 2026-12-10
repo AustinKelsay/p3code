@@ -40,11 +40,6 @@ const FencingMutationSchema = Schema.Union([
     fenced: Schema.Boolean,
   }),
   Schema.Struct({
-    action: Schema.Literal("set_project_bot"),
-    projectId: Schema.String,
-    bot: Schema.Boolean,
-  }),
-  Schema.Struct({
     action: Schema.Literal("reset_thread_fence"),
     threadId: Schema.String,
   }),
@@ -122,8 +117,6 @@ const postFencingRoute = HttpRouter.add(
           return fencing.setProjectFenced(mutation.projectId, mutation.fenced);
         case "set_thread_fenced":
           return fencing.setThreadFenced(mutation.threadId, mutation.fenced);
-        case "set_project_bot":
-          return fencing.setProjectBot(mutation.projectId, mutation.bot);
         case "reset_thread_fence":
           return fencing.resetThreadFence(mutation.threadId);
         case "set_private_text_generation_model":

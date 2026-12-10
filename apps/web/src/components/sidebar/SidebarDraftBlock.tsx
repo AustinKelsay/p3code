@@ -300,7 +300,7 @@ function listedDraftComposer(draftId: string | null): ComposerThreadDraftState |
  * row it had on arrival (frozen content), so its row and jump number stay put.
  */
 export function useSidebarDrafts(
-  scopedProjectKeys: Pick<ReadonlySet<string>, "has"> | null,
+  scopedProjectKeys: ReadonlySet<string> | null,
   routeDraftId: string | null,
   terminalLabels: ReadonlyMap<string, string>,
 ): { draftIds: readonly DraftId[]; routeDraftComposer: ComposerThreadDraftState | null } {

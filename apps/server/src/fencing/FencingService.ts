@@ -66,10 +66,6 @@ export const FencingStateSchema = Schema.Struct({
   unfencedThreadIds: Schema.Array(Schema.String).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),
   ),
-  // Sidebar placement only: a bot project is fenced by the lists above, never by this one.
-  botProjectIds: Schema.Array(Schema.String).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed([])),
-  ),
   // Dedicated private model override for background text generation on fenced threads/projects.
   privateTextGenerationModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(null)),
@@ -84,7 +80,6 @@ const EMPTY_FENCING_STATE: FencingState = {
   fencedProjectIds: [],
   fencedThreadIds: [],
   unfencedThreadIds: [],
-  botProjectIds: [],
   privateTextGenerationModelSelection: null,
 };
 
@@ -213,15 +208,6 @@ function applySetProjectFenced(
   };
 }
 
-function applySetProjectBot(state: FencingState, projectId: string, bot: boolean): FencingState {
-  return {
-    ...state,
-    botProjectIds: bot
-      ? addUnique(state.botProjectIds, projectId)
-      : removeValue(state.botProjectIds, projectId),
-  };
-}
-
 function applySetThreadFenced(
   state: FencingState,
   threadId: string,
@@ -280,10 +266,6 @@ export class FencingService extends Context.Service<
     readonly setThreadFenced: (
       threadId: string,
       fenced: boolean,
-    ) => Effect.Effect<FencingSnapshot, FencingPersistenceError>;
-    readonly setProjectBot: (
-      projectId: string,
-      bot: boolean,
     ) => Effect.Effect<FencingSnapshot, FencingPersistenceError>;
     readonly resetThreadFence: (
       threadId: string,
@@ -462,9 +444,6 @@ function buildService(input: {
     setThreadFenced: Effect.fn("FencingService.setThreadFenced")(
       (threadId: string, fenced: boolean) =>
         mutate((state) => applySetThreadFenced(state, threadId, fenced)),
-    ),
-    setProjectBot: Effect.fn("FencingService.setProjectBot")((projectId: string, bot: boolean) =>
-      mutate((state) => applySetProjectBot(state, projectId, bot)),
     ),
     resetThreadFence: Effect.fn("FencingService.resetThreadFence")((threadId: string) =>
       mutate((state) => applyResetThreadFence(state, threadId)),

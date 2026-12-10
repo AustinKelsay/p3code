@@ -303,7 +303,7 @@ DMG_PATH="$REPO_ROOT/release/P3-Code-${VERSION}-arm64.dmg"
 if [[ "$SKIP_BUILD" -eq 0 ]]; then
   echo "==> Building P3 Code v${VERSION} at $(git rev-parse --short HEAD)..."
 
-  echo "==> Running fencing, telemetry, Bots-tab, MCP, and update guardrail test suites..."
+  echo "==> Running fencing, telemetry, MCP, and update guardrail test suites..."
   vp test run \
     apps/server/src/fencing/FencingService.test.ts \
     apps/web/src/state/fencing.test.ts \
@@ -327,13 +327,9 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
     apps/web/src/components/settings/SavedEnvironmentRows.browser.test.tsx \
     apps/desktop/src/ipc/methods/window.test.ts \
     apps/server/src/feedback/FeedbackService.test.ts \
-    apps/web/src/components/sidebar/sidebarTabs.logic.test.ts \
     apps/web/src/components/sidebar/threadGroupFencing.logic.test.ts \
     apps/web/src/components/chat/fencedContextReferences.logic.test.ts \
     apps/web/src/lib/moveDraftToProject.test.ts \
-    apps/web/src/state/botProjects.test.ts \
-    apps/web/src/components/Sidebar.tabs.browser.test.tsx \
-    apps/web/src/components/Sidebar.botSettle.browser.test.tsx \
     apps/web/src/components/settings/ProjectSettingsPanel.browser.test.tsx \
     apps/server/src/mcp/McpHttpServer.test.ts \
     apps/server/src/mcp/OrchestratorMcpService.test.ts \

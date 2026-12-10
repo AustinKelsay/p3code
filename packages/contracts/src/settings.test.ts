@@ -9,7 +9,6 @@ import {
   ProviderInstanceId,
 } from "./providerInstance.ts";
 import {
-  ClientSettingsPatch,
   ClientSettingsSchema,
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
@@ -23,7 +22,6 @@ import {
 } from "./settings.ts";
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
-const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const encodeProviderInstanceEnvironment = Schema.encodeSync(ProviderInstanceEnvironment);
@@ -170,16 +168,6 @@ describe("resolveIdleCompaction", () => {
       expect(encoded.compactIdleThreads).toBe(mode === "beforeCacheExpires");
       expect(encoded.idleCompaction).toBe(mode);
     }
-  });
-});
-
-describe("ClientSettings sidebar Bots tab", () => {
-  it("defaults off and decodes explicit patches", () => {
-    expect(decodeClientSettings({}).sidebarBotsTabEnabled).toBe(false);
-    expect(decodeClientSettingsPatch({})).not.toHaveProperty("sidebarBotsTabEnabled");
-    expect(decodeClientSettingsPatch({ sidebarBotsTabEnabled: true })).toEqual({
-      sidebarBotsTabEnabled: true,
-    });
   });
 });
 

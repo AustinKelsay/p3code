@@ -115,14 +115,6 @@ describe("searchSettings", () => {
       expect.arrayContaining(["unpin-confirmation", "terminal-close-confirmation"]),
     );
   });
-
-  it("finds the sidebar Bots tab setting", () => {
-    expect(searchSettings("bots tab")[0]).toMatchObject({
-      id: "bots-tab",
-      to: "/settings/general",
-    });
-  });
-
   it("matches query words across fields and ranks the strongest result first", () => {
     expect(searchSettings("pairing remote", ITEMS).map((item) => item.id)).toEqual([
       "network-access",

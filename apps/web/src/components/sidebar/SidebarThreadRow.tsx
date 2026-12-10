@@ -681,9 +681,7 @@ type SidebarThreadRowProps = {
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group. Its layout holds only what differs in the group.
-  // "bot" is a one-line row in the Bots tab; "bot-other" also names the machine, for a bot's
-  // further threads on other machines.
-  variant: "card" | "slim" | "folder" | "folder-multiline" | "outline" | "bot" | "bot-other";
+  variant: "card" | "slim" | "folder" | "folder-multiline" | "outline";
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
   /** The heading of this row's group is being dragged, and the row moves with it. */
@@ -1793,7 +1791,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     // Outline rows show no time, so the hover controls take their own room instead of covering
     // the traits at the end of the line.
     const controlsTakeRoom = outline && "group-any-hover/sidebar-row:static";
-    const isBotRow = variant === "bot" || variant === "bot-other";
     return (
       <li
         data-thread-item={threadKey}
@@ -1845,9 +1842,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   ? "sidebar-row-outline"
                   : inFolder
                     ? "sidebar-row-folder"
-                    : isBotRow
-                      ? "sidebar-row-bot"
-                      : "sidebar-row-slim"
+                    : "sidebar-row-slim"
               }
               aria-busy={isRegeneratingTitle || undefined}
               className={cn(
@@ -1875,8 +1870,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               <span
                 className={cn(
                   "flex shrink-0 items-center transition-opacity",
-                  !isBotRow &&
-                    (!props.isActive || variantAction === "unsettle") &&
+                  (!props.isActive || variantAction === "unsettle") &&
                     DIMMED_PROJECT_ICON_CLASS_NAME,
                 )}
               >
@@ -1892,11 +1886,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {outline ? projectFavicon : null}
             {draftIndicator}
             {title}
-            {variant === "bot-other" && props.environmentLabel ? (
-              <span className="max-w-16 truncate text-secondary-label text-xs">
-                {props.environmentLabel}
-              </span>
-            ) : null}
             {outline ? (
               // The title keeps most of the line: a long machine name truncates first.
               <span className="flex max-w-[40%] min-w-0 items-center gap-1.5">
@@ -1905,7 +1894,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : multiline ? (
               titleLineItems
             ) : null}
-            {isBotRow ? null : pinIndicator}
+            {pinIndicator}
             {hostPressureIcon}
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
             {multiline || !shows("issues") ? null : issueBadge}
@@ -1949,7 +1938,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <AlarmClockIcon aria-hidden className="size-3" />
                       {props.snoozeWakeLabelText}
                     </span>
-                  ) : (inFolder || isBotRow ? isWokeStatus : isWoke) ? (
+                  ) : (inFolder ? isWokeStatus : isWoke) ? (
                     <SharedTooltipTrigger
                       holdPositionOnExit
                       render={
@@ -1971,8 +1960,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         </>
                       }
                     />
-                  ) : (inFolder || isBotRow) && topStatus ? (
-                    // Folder and bot rows have no status line, so the status takes the time slot.
+                  ) : inFolder && topStatus ? (
+                    // Folder rows have no status line, so the status takes the time slot.
                     // Outline rows keep the room for the title and show the icon alone.
                     <span
                       className={cn(

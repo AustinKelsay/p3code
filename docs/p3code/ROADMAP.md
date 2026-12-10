@@ -34,17 +34,16 @@ Because enforcement lives on the server, **Stage 1 already protects fenced data 
 | **Controls**               | No mobile UI to fence/unfence threads or projects, or toggle Private providers / Private text generator | Fencing changes must be made from P3 Code Desktop or the web UI                                                            |
 | **Model-switch UX**        | No "Unfence and switch?" confirmation dialog                                                            | Switching to a cloud model succeeds locally in the composer, then fails with the server's hard-block banner when you send  |
 | **Voice dictation**        | Stock mobile does not attach thread/project fencing context to `/api/speech/transcribe`                 | Server fails closed on contextless cloud transcription, so cloud STT from stock mobile is blocked even on unfenced threads |
-| **Bots tab**               | No optional Bots sidebar tab                                                                            | Bot projects appear mixed into the standard thread list on mobile                                                          |
 | **Corrupt-state recovery** | No mobile banner/button to inspect or recover a corrupt `fencing.json`                                  | Recovery must be triggered from desktop/web or the server API                                                              |
 
 ### Trade-offs of forking the mobile app
 
-- **Pros of forking mobile:** Full visual parity (fence badges, fence/unfence actions, "Unfence and switch?" prompt, Bots tab) and context-aware mobile voice transcription so unfenced threads can still use cloud STT cleanly.
+- **Pros of forking mobile:** Full visual parity (fence badges, fence/unfence actions, "Unfence and switch?" prompt) and context-aware mobile voice transcription so unfenced threads can still use cloud STT cleanly.
 - **Cons of forking mobile:**
   - **Rebase & maintenance surface:** Upstream React Native / Expo / native iOS code moves quickly; carrying mobile patches across upstream syncs multiplies merge-conflict work.
   - **Build, signing & distribution overhead:** Requires Apple Developer signing, TestFlight or sideloading pipelines, and manual app updates instead of zero-effort App Store updates.
 - **Pragmatic middle ground (current recommendation):** Keep using the **stock T3 Code mobile app** for daily reading and private-provider turns, and use **P3 Code's web UI over Tailscale** on mobile Safari/PWA whenever you need to fence/unfence a thread or adjust provider privacy settings.
-- **When to reconsider:** Only fork mobile if daily mobile usage regularly needs native fence toggling, the mobile Bots tab, or context-aware cloud voice dictation that the web UI cannot comfortably cover.
+- **When to reconsider:** Only fork mobile if daily mobile usage regularly needs native fence toggling or context-aware cloud voice dictation that the web UI cannot comfortably cover.
 
 ---
 
@@ -62,4 +61,4 @@ Nothing below is required for Stage 1 to be safe; these are the main candidates 
    - Add an in-app recovery banner for HTTP `409` corrupt `fencing.json` states (calling `recover_corrupt_state` directly from the UI).
    - Optional fleet provider/fencing parity check command to verify private-provider alignment across linked environments.
 4. **Optional mobile fork (only if triggered above)**
-   - Keep the mobile diff strictly minimal: fence badges, fence/unfence menu actions, "Unfence and switch?" dialog, fencing context on speech requests, and optional Bots tab.
+   - Keep the mobile diff strictly minimal: fence badges, fence/unfence menu actions, "Unfence and switch?" dialog, and fencing context on speech requests.
