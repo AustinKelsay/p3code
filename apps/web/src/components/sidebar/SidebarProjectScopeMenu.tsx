@@ -358,12 +358,6 @@ export function SidebarProjectScopeMenu({
                 >
                   <FolderPlusIcon className="size-4 shrink-0" />
                   <span className="min-w-0 truncate text-sm">{label}</span>
-                {project && isProjectGroupFenced(project) ? (
-                  <LockIcon
-                    aria-label={gt`Fenced project`}
-                    className="size-3 shrink-0 text-warning"
-                  />
-                ) : null}
                   {/* Keeps "Add project" as tall as the project rows. */}
                   <span className="ml-auto size-7 shrink-0 sm:size-6" />
                 </ComboboxItem>
