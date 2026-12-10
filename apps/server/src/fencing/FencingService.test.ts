@@ -347,40 +347,44 @@ describe("FencingService", () => {
     ).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("marks a bot project without fencing it, and keeps the mark across a reload", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const tempBase = yield* fs.makeTempDirectoryScoped({ prefix: "t3-fencing-bot-test-" });
-        const fencingLayer = FencingService.layer.pipe(
-          Layer.provide(ServerConfig.ServerConfig.layerTest(tempBase, tempBase)),
-          Layer.provide(NodeServices.layer),
-        );
-        const fenced = yield* Effect.gen(function* () {
-          const fencing = yield* FencingService.FencingService;
-          yield* fencing.setProjectBot("project-bot", true);
-          yield* fencing.setProjectBot("project-moved-out", true);
-          yield* fencing.setProjectBot("project-moved-out", false);
-          return yield* fencing.isProjectFenced("project-bot");
-        }).pipe(Effect.provide(fencingLayer));
-        assert.equal(fenced, false);
-
-        const reloaded = yield* Effect.gen(function* () {
-          const fencing = yield* FencingService.FencingService;
-          return yield* fencing.getState;
-        }).pipe(Effect.provide(fencingLayer));
-        assert.deepEqual(reloaded.botProjectIds, ["project-bot"]);
-      }),
-    ).pipe(Effect.provide(NodeServices.layer)),
-  );
-
-  it.effect("refuses to mark a bot while fencing.json is corrupt, so it stays fail-closed", () =>
-    Effect.gen(function* () {
-      const fencing = yield* FencingService.FencingService;
-      const result = yield* Effect.exit(fencing.setProjectBot("project-bot", true));
-      assert.equal(result._tag, "Failure");
-      assert.equal(yield* fencing.isProjectFenced("project-anything"), true);
-    }).pipe(Effect.provide(FencingService.FencingService.layerTest({}, [], { corrupt: true }))),
+  it.effect(
+    "ignores legacy botProjectIds in existing fencing.json files without corrupting state",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const tempBase = yield* fs.makeTempDirectoryScoped({ prefix: "t3-fencing-legacy-test-" });
+          const serverConfigLayer = ServerConfig.ServerConfig.layerTest(tempBase, tempBase);
+          yield* Effect.gen(function* () {
+            const config = yield* ServerConfig.ServerConfig;
+            yield* fs.makeDirectory(config.stateDir, { recursive: true });
+            yield* fs.writeFileString(
+              `${config.stateDir}/${FencingService.FENCING_FILE_NAME}`,
+              JSON.stringify({
+                fencedProjectIds: ["project-private"],
+                botProjectIds: ["legacy-bot-project"],
+              }),
+            );
+          }).pipe(Effect.provide(serverConfigLayer));
+          const fencingLayer = FencingService.layer.pipe(
+            Layer.provide(serverConfigLayer),
+            Layer.provide(NodeServices.layer),
+          );
+          const result = yield* Effect.gen(function* () {
+            const fencing = yield* FencingService.FencingService;
+            return {
+              corrupt: yield* fencing.isCorrupt,
+              privateFenced: yield* fencing.isProjectFenced("project-private"),
+              legacyFenced: yield* fencing.isProjectFenced("legacy-bot-project"),
+            };
+          }).pipe(Effect.provide(fencingLayer));
+          assert.deepEqual(result, {
+            corrupt: false,
+            privateFenced: true,
+            legacyFenced: false,
+          });
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("defaults all text generators to non-private until explicitly marked private", () =>
