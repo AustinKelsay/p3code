@@ -710,9 +710,15 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
 done
 
 [ -x "$DEST/t3" ] && cp -a "$DEST/t3" "$DEST/t3.prev"
-cp -f "$STAGE/t3" "$DEST/t3"
-chmod 755 "$DEST/t3"
-chown root:wheel "$DEST/t3"
+# Replace via a fresh inode + ad-hoc re-sign so macOS Apple Silicon does not kill
+# the LaunchDaemon with OS_REASON_CODESIGNING from overwriting an existing executable in place.
+rm -f "$DEST/t3.new"
+cp "$STAGE/t3" "$DEST/t3.new"
+xattr -c "$DEST/t3.new" 2>/dev/null || true
+chmod 755 "$DEST/t3.new"
+chown root:wheel "$DEST/t3.new"
+codesign --force --sign - "$DEST/t3.new" >/dev/null 2>&1
+mv -f "$DEST/t3.new" "$DEST/t3"
 
 rm -rf "$DEST/client.old"
 [ -d "$DEST/client" ] && mv "$DEST/client" "$DEST/client.old"
