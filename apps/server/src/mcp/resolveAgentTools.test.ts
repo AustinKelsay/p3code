@@ -2,7 +2,7 @@ import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts/settings";
-import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
+import { isAgentMcpServerOff, mcpServerIdentity } from "@t3tools/shared/agentTools";
 import { describe, expect, it } from "vite-plus/test";
 
 import { listAgentTools, resolveAgentTools } from "./resolveAgentTools.ts";
@@ -106,12 +106,64 @@ describe("resolveAgentTools", () => {
   it("withholds non-private MCP servers and disables non-private agent MCP servers on fenced threads", () => {
     const fencedContext = {
       fenced: true,
-      privateMcpServerNames: new Set(["docs", "local-vault"]),
-      knownAgentMcpServerNames: ["linear", "local-vault", "docs"],
+      privateMcpServerIds: new Set([mcpServerIdentity(settings.mcpServers.docs.transport)!]),
     };
     const tools = resolveAgentTools(settings, projectId, undefined, fencedContext);
     expect(tools.servers.map((server) => server.name)).toEqual(["docs"]);
-    expect(tools.disabledAgentMcpServers).toEqual(["linear"]);
+    expect(tools.managedOnly).toBe(true);
+    expect(
+      resolveAgentTools(
+        { ...settings, mcpGatewayEnabled: false },
+        projectId,
+        undefined,
+        fencedContext,
+      ).servers,
+    ).toEqual([]);
+    expect(
+      mcpServerIdentity({
+        ...settings.mcpServers.docs.transport,
+        env: [{ name: "BASE_URL", sensitive: true, value: "hidden" }],
+      }),
+    ).toBeUndefined();
+    expect(
+      mcpServerIdentity({ ...settings.mcpServers.docs.transport, command: "different" }),
+    ).not.toBe(mcpServerIdentity(settings.mcpServers.docs.transport));
+    expect(tools.disabledAgentMcpServers).toBeUndefined();
+    const changed = {
+      ...settings,
+      projectSettingsOverrides: {
+        [projectId]: { mcpServers: { docs: { ...settings.mcpServers.github, enabled: true } } },
+      },
+    };
+    expect(resolveAgentTools(changed, projectId, undefined, fencedContext).servers).toEqual([]);
+    expect(
+      listAgentTools({
+        settings: changed,
+        projectId,
+        overrides: undefined,
+        providers: [],
+        fencing: fencedContext,
+      }).mcpServers.every((s) => !s.enabled),
+    ).toBe(true);
+    const renamed = { ...settings, mcpServers: { renamed: settings.mcpServers.docs } };
+    expect(
+      resolveAgentTools(renamed, null, undefined, fencedContext).servers.map((s) => s.name),
+    ).toEqual(["renamed"]);
+    const replaced = {
+      ...settings,
+      mcpServers: {
+        docs: {
+          enabled: true,
+          transport: { ...settings.mcpServers.docs.transport, args: ["other.mjs"] },
+        },
+      },
+    };
+    expect(resolveAgentTools(replaced, null, undefined, fencedContext).servers).toEqual([]);
+    const empty = resolveAgentTools(DEFAULT_SERVER_SETTINGS, null, undefined, fencedContext);
+    expect(empty.managedOnly).toBe(true);
+    expect(empty.fingerprint).not.toBe(
+      resolveAgentTools(DEFAULT_SERVER_SETTINGS, null).fingerprint,
+    );
 
     const listed = listAgentTools({
       settings,

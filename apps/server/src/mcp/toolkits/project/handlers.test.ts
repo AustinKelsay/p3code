@@ -38,6 +38,7 @@ const clientLaunchHarness = (input: {
   readonly runtimeModeCeiling: RuntimeMode;
   readonly pullRequests?: boolean;
   readonly linked?: boolean;
+  readonly requirePrivateProvider?: boolean;
   readonly defaultRuntimeMode?: RuntimeMode;
   readonly defaultThreadEnvMode?: "local" | "worktree";
   readonly fallbackModel?: ModelSelection;
@@ -283,6 +284,7 @@ const clientLaunchHarness = (input: {
               sessionId: "session-1",
               label: "Claude Code",
               access: input.runtimeModeCeiling,
+              ...(input.requirePrivateProvider ? { requirePrivateProvider: true } : {}),
               ...(input.linked ? { linked: true } : {}),
               hostedAppUrl: input.hostedAppUrl,
             }
@@ -1321,5 +1323,40 @@ it.effect(
         type: "message.dispatch",
         threadId: callerId,
       });
+    }),
+);
+
+it.effect(
+  "rechecks private launches against the destination's resolved default and locks the new thread",
+  () =>
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const harness = clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        linked: true,
+        requirePrivateProvider: true,
+        launched,
+      });
+      const deps = Layer.merge(harness.dependencies, FencingService.FencingService.layerTest());
+      yield* Effect.gen(function* () {
+        const fencing = yield* FencingService.FencingService;
+        const toolkit = yield* ProjectToolkit.pipe(
+          Effect.provide(McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer)),
+        );
+        const launch = () =>
+          toolkit
+            .handle("t3_thread_launch", {
+              projectId: harness.projectId,
+              title: "Private task",
+              message: "test",
+            })
+            .pipe(Stream.unwrap, Stream.runCollect);
+        expect((yield* launch()).at(-1)?.result).toMatchObject({ code: "capability_denied" });
+        expect(launched).toHaveLength(0);
+        yield* fencing.setProviderPrivate(harness.modelSelection.instanceId, true);
+        yield* launch();
+        expect(launched).toHaveLength(1);
+        expect((yield* fencing.getState).fencedThreadIds).toContain(launched[0]?.threadId);
+      }).pipe(Effect.provide(deps));
     }),
 );

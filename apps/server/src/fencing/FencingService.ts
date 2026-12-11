@@ -24,6 +24,7 @@ import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
@@ -66,8 +67,8 @@ export const FencingStateSchema = Schema.Struct({
   unfencedThreadIds: Schema.Array(Schema.String).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),
   ),
-  // Explicit opt-in list of MCP server names allowed in fenced threads and projects.
-  privateMcpServerNames: Schema.Array(Schema.String).pipe(
+  // Old name-only grants cannot prove which endpoint was approved. Ignore them on decode.
+  privateMcpServerIds: Schema.Array(Schema.String).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),
   ),
   // Dedicated private model override for background text generation on fenced threads/projects.
@@ -84,7 +85,7 @@ const EMPTY_FENCING_STATE: FencingState = {
   fencedProjectIds: [],
   fencedThreadIds: [],
   unfencedThreadIds: [],
-  privateMcpServerNames: [],
+  privateMcpServerIds: [],
   privateTextGenerationModelSelection: null,
 };
 
@@ -249,14 +250,14 @@ function applySetPrivateTextGenerationModelSelection(
 
 function applySetMcpServerPrivate(
   state: FencingState,
-  serverName: string,
+  serverId: string,
   isPrivate: boolean,
 ): FencingState {
   return {
     ...state,
-    privateMcpServerNames: isPrivate
-      ? addUnique(state.privateMcpServerNames, serverName)
-      : removeValue(state.privateMcpServerNames, serverName),
+    privateMcpServerIds: isPrivate
+      ? addUnique(state.privateMcpServerIds, serverId)
+      : removeValue(state.privateMcpServerIds, serverId),
   };
 }
 
@@ -292,11 +293,11 @@ export class FencingService extends Context.Service<
       selection: ModelSelection | null,
     ) => Effect.Effect<FencingSnapshot, FencingPersistenceError>;
     readonly setMcpServerPrivate: (
-      serverName: string,
+      serverId: string,
       isPrivate: boolean,
     ) => Effect.Effect<FencingSnapshot, FencingPersistenceError>;
-    readonly isMcpServerPrivate: (serverName: string) => Effect.Effect<boolean>;
-    readonly getPrivateMcpServerNames: Effect.Effect<ReadonlySet<string>>;
+    readonly isMcpServerPrivate: (serverId: string) => Effect.Effect<boolean>;
+    readonly getPrivateMcpServerIds: Effect.Effect<ReadonlySet<string>>;
     readonly recoverCorruptState: Effect.Effect<FencingSnapshot, FencingPersistenceError>;
     readonly isCorrupt: Effect.Effect<boolean>;
     readonly getPrivateTextGenerationModelSelection: Effect.Effect<ModelSelection | null>;
@@ -383,6 +384,9 @@ function buildService(input: {
   readonly persist: (state: FencingState) => Effect.Effect<void, FencingPersistenceError>;
   readonly backupCorruptFile?: () => Effect.Effect<void, FencingPersistenceError>;
   readonly getProviderHints: Effect.Effect<ReadonlyMap<string, ProviderPrivacyHint>>;
+  readonly providerThreads?: (
+    id: string,
+  ) => Effect.Effect<ReadonlyArray<string>, FencingPersistenceError>;
 }): FencingService["Service"] {
   const snapshotFor = (state: FencingState): Effect.Effect<FencingSnapshot> =>
     Ref.get(input.corruptRef).pipe(
@@ -401,7 +405,11 @@ function buildService(input: {
         "fencing.json is corrupt or unreadable. Repair it on disk or run an explicit recovery reset before modifying fencing rules.",
     });
 
-  const mutate = (fn: (state: FencingState) => FencingState) =>
+  const mutate = (
+    fn: (
+      state: FencingState,
+    ) => FencingState | Effect.Effect<FencingState, FencingPersistenceError>,
+  ) =>
     input.writeLock.withPermits(1)(
       Effect.gen(function* () {
         // Never allow an ordinary setting change to silently overwrite a corrupt fencing.json
@@ -410,7 +418,8 @@ function buildService(input: {
           return yield* corruptStateError();
         }
         const current = yield* Ref.get(input.stateRef);
-        const next = fn(current);
+        const change = fn(current);
+        const next = Effect.isEffect(change) ? yield* change : change;
         // Persist BEFORE committing to memory so a failed save never claims to be active.
         yield* input.persist(next);
         yield* Ref.set(input.stateRef, next);
@@ -459,7 +468,27 @@ function buildService(input: {
     getSnapshot: Ref.get(input.stateRef).pipe(Effect.flatMap(snapshotFor)),
     setProviderPrivate: Effect.fn("FencingService.setProviderPrivate")(
       (providerInstanceId: string, isPrivate: boolean) =>
-        mutate((state) => applySetProviderPrivate(state, providerInstanceId, isPrivate)),
+        mutate((state) =>
+          Effect.gen(function* () {
+            const next = applySetProviderPrivate(state, providerInstanceId, isPrivate);
+            if (
+              isPrivate ||
+              !isProviderPrivateInState(state, providerInstanceId) ||
+              !input.providerThreads
+            )
+              return next;
+            // Pin history and remove provider trust in the same sidecar write. An explicit
+            // unfence remains the user's decision even when the provider changes later.
+            const ids = yield* input.providerThreads(providerInstanceId);
+            const excluded = new Set(state.unfencedThreadIds);
+            return {
+              ...next,
+              fencedThreadIds: [
+                ...new Set([...state.fencedThreadIds, ...ids.filter((id) => !excluded.has(id))]),
+              ],
+            };
+          }),
+        ),
     ),
     setProjectFenced: Effect.fn("FencingService.setProjectFenced")(
       (projectId: string, fenced: boolean) =>
@@ -478,19 +507,19 @@ function buildService(input: {
       mutate((state) => applySetPrivateTextGenerationModelSelection(state, selection)),
     ),
     setMcpServerPrivate: Effect.fn("FencingService.setMcpServerPrivate")(
-      (serverName: string, isPrivate: boolean) =>
-        mutate((state) => applySetMcpServerPrivate(state, serverName, isPrivate)),
+      (serverId: string, isPrivate: boolean) =>
+        mutate((state) => applySetMcpServerPrivate(state, serverId, isPrivate)),
     ),
     isMcpServerPrivate: Effect.fn("FencingService.isMcpServerPrivate")(function* (
-      serverName: string,
+      serverId: string,
     ) {
       if (yield* Ref.get(input.corruptRef)) return false;
       const state = yield* Ref.get(input.stateRef);
-      return state.privateMcpServerNames.includes(serverName);
+      return state.privateMcpServerIds.includes(serverId);
     }),
-    getPrivateMcpServerNames: Effect.all([Ref.get(input.stateRef), Ref.get(input.corruptRef)]).pipe(
+    getPrivateMcpServerIds: Effect.all([Ref.get(input.stateRef), Ref.get(input.corruptRef)]).pipe(
       Effect.map(([state, corrupt]) =>
-        corrupt ? new Set<string>() : new Set(state.privateMcpServerNames),
+        corrupt ? new Set<string>() : new Set(state.privateMcpServerIds),
       ),
     ),
     recoverCorruptState,
@@ -676,6 +705,23 @@ const make = Effect.gen(function* () {
     yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
   );
   const getProviderHints = buildProviderHintsFromServices(registry, settingsService);
+  const database = yield* Effect.serviceOption(SqlClient.SqlClient);
+  const providerThreads = Effect.fn("FencingService.providerThreads")(function* (id: string) {
+    const failed = (cause: unknown) =>
+      new FencingPersistenceError({ operation: "write", filePath, cause });
+    if (Option.isNone(database))
+      return yield* failed("Cannot preserve provider history without storage.");
+    const sql = database.value;
+    // Mirror the current selection and root-provider history in the shell, including archives.
+    const rows = yield* sql<{ thread_id: string }>`
+      SELECT thread_id FROM orchestration_v2_projection_threads
+      WHERE provider_instance_id = ${id} OR json_extract(payload_json, '$.modelSelection.instanceId') = ${id}
+      UNION
+      SELECT thread_id FROM orchestration_v2_projection_provider_threads
+      WHERE thread_id IS NOT NULL AND owner_node_id IS NULL AND provider_instance_id = ${id}
+    `.pipe(Effect.mapError(failed));
+    return rows.map((row) => row.thread_id);
+  });
 
   return buildService({
     stateRef,
@@ -683,6 +729,7 @@ const make = Effect.gen(function* () {
     writeLock,
     persist,
     backupCorruptFile,
+    providerThreads,
     getProviderHints,
   });
 });
@@ -916,17 +963,13 @@ export const resolveAgentToolsFencingContext = Effect.fn(
   readonly fencing: Option.Option<Context.Service.Shape<typeof FencingService>>;
   readonly thread?: FencableThread | null | undefined;
   readonly projectId?: ProjectId | string | null | undefined;
-  readonly knownAgentMcpServerNames?: ReadonlyArray<string> | undefined;
 }) {
   if (Option.isNone(input.fencing)) return undefined;
   const fencing = input.fencing.value;
   if (yield* fencing.isCorrupt) {
     return {
       fenced: true,
-      privateMcpServerNames: new Set<string>(),
-      ...(input.knownAgentMcpServerNames === undefined
-        ? {}
-        : { knownAgentMcpServerNames: input.knownAgentMcpServerNames }),
+      privateMcpServerIds: new Set<string>(),
     };
   }
   const fenced =
@@ -935,12 +978,9 @@ export const resolveAgentToolsFencingContext = Effect.fn(
       : input.projectId !== undefined && input.projectId !== null
         ? yield* fencing.isProjectFenced(input.projectId)
         : false;
-  const privateMcpServerNames = yield* fencing.getPrivateMcpServerNames;
+  const privateMcpServerIds = yield* fencing.getPrivateMcpServerIds;
   return {
     fenced,
-    privateMcpServerNames,
-    ...(input.knownAgentMcpServerNames === undefined
-      ? {}
-      : { knownAgentMcpServerNames: input.knownAgentMcpServerNames }),
+    privateMcpServerIds,
   };
 });

@@ -304,11 +304,11 @@ describe("web fencing state", () => {
             fencedProjectIds: [],
             fencedThreadIds: [],
             unfencedThreadIds: [],
-            privateMcpServerNames: ["obsidian"],
+            privateMcpServerIds: ["a".repeat(64)],
           },
           defaultPrivateProviderInstanceIds: [],
         },
-        "obsidian",
+        "a".repeat(64),
       ),
     ).toBe(true);
     expect(
@@ -320,12 +320,12 @@ describe("web fencing state", () => {
             fencedProjectIds: [],
             fencedThreadIds: [],
             unfencedThreadIds: [],
-            privateMcpServerNames: ["obsidian"],
+            privateMcpServerIds: ["a".repeat(64)],
           },
           defaultPrivateProviderInstanceIds: [],
           corrupt: true,
         },
-        "obsidian",
+        "a".repeat(64),
       ),
     ).toBe(false);
 
@@ -337,7 +337,7 @@ describe("web fencing state", () => {
           fencedProjectIds: [],
           fencedThreadIds: [],
           unfencedThreadIds: [],
-          privateMcpServerNames: ["obsidian"],
+          privateMcpServerIds: ["a".repeat(64)],
         },
         defaultPrivateProviderInstanceIds: [],
       }),
@@ -354,11 +354,11 @@ describe("web fencing state", () => {
         : Option.none(),
     );
 
-    const outcome = await setMcpServerPrivateDetailed(remoteEnv, "obsidian", true);
+    const outcome = await setMcpServerPrivateDetailed(remoteEnv, "a".repeat(64), true);
     expect(outcome.ok).toBe(true);
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
       action: "set_mcp_server_private",
-      serverName: "obsidian",
+      serverId: "a".repeat(64),
       isPrivate: true,
     });
   });

@@ -333,7 +333,9 @@ const make = Effect.gen(function* () {
         });
       }
       const inheritedOptions =
-        instanceId === inherited.instanceId && model === inherited.model
+        !input.allowCloudFromFenced &&
+        instanceId === inherited.instanceId &&
+        model === inherited.model
           ? // Unset here stays unset there, where omitted options mean the ones saved there.
             (inherited.options ?? [])
           : undefined;
@@ -393,6 +395,7 @@ const make = Effect.gen(function* () {
               ? { type: "worktree" as const, startFromOrigin: true }
               : { type: "root" as const },
           message: task,
+          ...(input.allowCloudFromFenced === true ? { allowCloudFromFenced: true } : {}),
           clientRequestId: `delegate:${scope.thread.threadId}:${key}`,
           // The thread there shows it is this thread's subagent, with a way back.
           delegatedFrom: {

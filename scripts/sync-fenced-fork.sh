@@ -331,6 +331,15 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
     apps/web/src/components/chat/fencedContextReferences.logic.test.ts \
     apps/web/src/lib/moveDraftToProject.test.ts \
     apps/web/src/components/settings/ProjectSettingsPanel.browser.test.tsx \
+    apps/web/src/components/settings/PrivacySettings.browser.test.tsx \
+    apps/server/src/mcp/AgentMcpServers.test.ts \
+    apps/server/src/mcp/McpServerIcons.test.ts \
+    apps/server/src/mcpApps/McpSignIn.test.ts \
+    apps/server/src/peer/PeerForwarding.test.ts \
+    apps/server/src/peer/RemoteDelegation.test.ts \
+    apps/server/src/orchestration-v2/ProviderSessionManager.test.ts \
+    apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts \
+    packages/provider-pi/src/server/mcpInjection.test.ts \
     apps/server/src/mcp/McpHttpServer.test.ts \
     apps/server/src/mcp/OrchestratorMcpService.test.ts \
     apps/server/src/mcp/resolveAgentTools.test.ts \

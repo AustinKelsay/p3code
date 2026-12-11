@@ -270,8 +270,9 @@ export function buildPiRpcLaunch(input: {
 } {
   const hasT3Extension = input.disableExtensions !== true && input.extensionPath !== undefined;
   const hasT3Mcp = hasT3Extension && input.mcpSession !== undefined;
+  const managedOnly = input.mcpSession?.tools?.managedOnly === true;
   const extensionSafeArgs =
-    input.disableExtensions === true
+    managedOnly || input.disableExtensions === true
       ? withoutExplicitExtensions(input.launchArgs)
       : input.launchArgs;
   const launchArgs =
@@ -287,7 +288,8 @@ export function buildPiRpcLaunch(input: {
     ...launchArgs,
     ...(input.shortLived === true && !launchArgs.includes("--offline") ? ["--offline"] : []),
     // Restrictions must follow launch args so user flags cannot re-enable unattended tools/extensions.
-    ...(input.disableExtensions === true ? ["--no-extensions"] : []),
+    ...(managedOnly ? ["--no-mcp"] : []),
+    ...(managedOnly || input.disableExtensions === true ? ["--no-extensions"] : []),
     ...(input.disableTools === true ? ["--no-tools"] : []),
   ];
   if (

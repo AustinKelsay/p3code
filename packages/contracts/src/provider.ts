@@ -118,7 +118,10 @@ export const McpGatewayServer = Schema.Struct({
 export type McpGatewayServer = typeof McpGatewayServer.Type;
 
 /** With `projectId`, that project's own servers rather than the environment's. */
-export const McpGatewayServersInput = Schema.Struct({ projectId: Schema.optionalKey(ProjectId) });
+export const McpGatewayServersInput = Schema.Struct({
+  projectId: Schema.optionalKey(ProjectId),
+  loadIcons: Schema.optionalKey(Schema.Boolean),
+});
 export type McpGatewayServersInput = typeof McpGatewayServersInput.Type;
 
 export const McpGatewayServers = Schema.Struct({
