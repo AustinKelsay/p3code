@@ -51,7 +51,7 @@ const FencingMutationSchema = Schema.Union([
   }),
   Schema.Struct({
     action: Schema.Literal("set_mcp_server_private"),
-    serverName: Schema.String,
+    serverId: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
     isPrivate: Schema.Boolean,
   }),
   Schema.Struct({
@@ -129,7 +129,7 @@ const postFencingRoute = HttpRouter.add(
         case "set_private_text_generation_model":
           return fencing.setPrivateTextGenerationModelSelection(mutation.modelSelection);
         case "set_mcp_server_private":
-          return fencing.setMcpServerPrivate(mutation.serverName, mutation.isPrivate);
+          return fencing.setMcpServerPrivate(mutation.serverId, mutation.isPrivate);
         case "recover_corrupt_state":
           return fencing.recoverCorruptState;
       }
