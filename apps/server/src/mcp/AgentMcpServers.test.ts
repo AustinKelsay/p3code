@@ -1,3 +1,4 @@
+import { McpServerIcons } from "./McpServerIcons.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { ProjectId, ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
@@ -420,4 +421,45 @@ it.effect("expands ~/ in an instance CLAUDE_CONFIG_DIR as Claude's launch does",
     );
     assert.deepStrictEqual(names, ["custom-home"]);
   }),
+);
+
+it.effect("only loads icons for the explicit Tools settings list", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const url = "https://notes.example/mcp";
+      yield* fs.writeFileString(
+        home + "/.claude.json",
+        JSON.stringify({ mcpServers: { notes: { type: "http", url } } }),
+      );
+      const requests: string[] = [];
+      const service = yield* AgentMcpServers.AgentMcpServers.pipe(
+        Effect.provide(
+          AgentMcpServers.layer.pipe(
+            Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
+            Layer.provide(
+              Layer.succeed(McpServerIcons, {
+                cached: () => Effect.undefined,
+                iconFor: (address) =>
+                  Effect.sync(() => {
+                    requests.push(address);
+                    return "icon";
+                  }),
+              }),
+            ),
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        assert.isUndefined((yield* service.list).servers[0]?.icon);
+        assert.deepEqual(requests, []);
+        assert.equal((yield* service.listWithIcons).servers[0]?.icon, "icon");
+        assert.deepEqual(requests, [url]);
+      }).pipe(
+        Effect.provideService(HostProcess.HomeDirectory, home),
+        Effect.provideService(HostProcess.Environment, {}),
+      );
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
 );

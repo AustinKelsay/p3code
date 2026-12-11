@@ -330,7 +330,9 @@ const make = Effect.gen(function* () {
         });
       }
       const inheritedOptions =
-        instanceId === inherited.instanceId && model === inherited.model
+        !input.allowCloudFromFenced &&
+        instanceId === inherited.instanceId &&
+        model === inherited.model
           ? inherited.options
           : undefined;
       // Only full access may pick an agent's own mode there, and the other side cannot see
@@ -389,6 +391,7 @@ const make = Effect.gen(function* () {
               ? { type: "worktree" as const, startFromOrigin: true }
               : { type: "root" as const },
           message: task,
+          ...(input.allowCloudFromFenced === true ? { allowCloudFromFenced: true } : {}),
           clientRequestId: `delegate:${scope.thread.threadId}:${key}`,
           // The thread there shows it is this thread's subagent, with a way back.
           delegatedFrom: {

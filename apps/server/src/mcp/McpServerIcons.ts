@@ -103,6 +103,7 @@ export class McpServerIcons extends Context.Service<
      * the ones an MCP request to it carries once signed in, T3's token included: with them, the
      * icon it advertises comes first.
      */
+    readonly cached: (url: string, signedIn: boolean) => Effect.Effect<string | undefined>;
     readonly iconFor: (
       url: string,
       headers?: Readonly<Record<string, string>>,
@@ -245,7 +246,9 @@ const make = Effect.gen(function* () {
     return icon;
   });
 
-  return McpServerIcons.of({ iconFor });
+  const cached = (url: string, signedIn: boolean) =>
+    Effect.sync(() => cache.get(`${signedIn ? "signed-in" : "public"}\n${url}`)?.icon);
+  return McpServerIcons.of({ iconFor, cached });
 });
 
 export const layer = Layer.effect(McpServerIcons, make);

@@ -1,6 +1,51 @@
-import type { ServerSettings, ThreadToolOverrides } from "@t3tools/contracts";
+import { sha256 } from "@noble/hashes/sha2";
+import * as Hex from "effect/encoding/Hex";
+import type {
+  McpServerTransport,
+  McpServerVariable,
+  ServerSettings,
+  ThreadToolOverrides,
+} from "@t3tools/contracts";
 
 import { mergeProjectDisabledSkills } from "./projectSettings.ts";
+
+/**
+ * The approved definition, independent of its display name and credentials. Never persist
+ * an argument, header, or URL in the fencing file. An address or command assembled at
+ * launch cannot be verified against the one the user saw in Settings.
+ */
+export function mcpServerIdentity(transport: McpServerTransport): string | undefined {
+  // Credential values can be redacted in the UI or rotated by a secret store. A
+  // redacted config value that could instead select a destination is unverifiable.
+  const variables = (entries: ReadonlyArray<McpServerVariable>) => {
+    const values: Array<string> = [];
+    for (const { name, value, sensitive } of entries) {
+      const credential =
+        /^(?:authorization|proxy-authorization|cookie)$|(?:^|[-_])(?:api[-_]?key|token|password|secret)$/i.test(
+          name,
+        );
+      if (sensitive && !credential) return undefined;
+      values.push(JSON.stringify([name, credential ? null : value]));
+    }
+    return values.sort();
+  };
+  const configuration = variables(transport.type === "stdio" ? transport.env : transport.headers);
+  if (!configuration) return undefined;
+  const identity =
+    transport.type === "stdio"
+      ? [transport.type, transport.command, transport.args, configuration]
+      : [
+          transport.type,
+          transport.url,
+          configuration,
+          transport.oauth?.clientId,
+          transport.oauth?.issuer,
+          transport.oauth?.tokenEndpoint,
+        ];
+  const encoded = JSON.stringify(identity);
+  if (encoded.includes("${")) return undefined;
+  return Hex.encode(sha256(new TextEncoder().encode(encoded)));
+}
 
 type EffectiveTools = Pick<ServerSettings, "disabledSkills" | "mcpServers">;
 

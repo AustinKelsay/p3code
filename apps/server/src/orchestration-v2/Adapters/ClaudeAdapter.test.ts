@@ -995,6 +995,18 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       readOnlySandbox: false,
     });
     const initialKey = ClaudeAdapter.claudeEffectiveQueryPolicyKey(queryPolicy, overrides);
+    const restricted = ClaudeAdapter.claudeMcpQueryOverrides({
+      mcpSession: {
+        ...mcpSession,
+        tools: { managedOnly: true, fingerprint: "strict", disabledSkills: [], servers: [] },
+      },
+      readOnlySandbox: false,
+    });
+    assert.isTrue(restricted.strictMcpConfig);
+    assert.notEqual(
+      ClaudeAdapter.claudeEffectiveQueryPolicyKey(queryPolicy, restricted),
+      initialKey,
+    );
     const rotatedKey = ClaudeAdapter.claudeEffectiveQueryPolicyKey(
       queryPolicy,
       ClaudeAdapter.claudeMcpQueryOverrides({
@@ -1449,6 +1461,11 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
             resume: false,
             cwd: null,
             environment: { PATH: "/usr/bin" },
+            strictMcpConfig: true,
+            settings: {
+              ...DEFAULT_CLAUDE_SETTINGS,
+              launchArgs: "--mcp-config /user/other.json",
+            },
             mcpServers: { "t3-code": t3McpServer, tracker: retry },
           }),
           pathToClaudeCodeExecutable: "/opt/claude/cli.js",
@@ -1466,6 +1483,8 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       );
       const spawned = encodeJsonString(spawns);
       assert.notInclude(spawned, "--title");
+      assert.include(spawned, "--strict-mcp-config");
+      assert.notInclude(spawned, "/user/other.json");
       assert.notInclude(spawned, "--mcp-config");
       assert.notInclude(spawned, "dummy-mcp-credential");
       assert.notInclude(spawned, "dummy-tracker-key");

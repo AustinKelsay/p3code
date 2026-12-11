@@ -223,7 +223,12 @@ const make = Effect.gen(function* () {
         ? Deferred.succeed(displaced.previous.revoked, undefined)
         : revoke(displaced.previous);
     }
-    return agentTools(servers, input.tools.disabledSkills, input.tools.disabledAgentMcpServers);
+    return agentTools(
+      servers,
+      input.tools.disabledSkills,
+      input.tools.disabledAgentMcpServers,
+      input.tools.managedOnly,
+    );
   });
 
   const signInTarget = Effect.fn("McpGateway.signInTarget")(function* (
