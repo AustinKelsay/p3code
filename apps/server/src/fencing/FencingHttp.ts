@@ -32,6 +32,11 @@ const FencingMutationSchema = Schema.Union([
     isPrivate: Schema.Boolean,
   }),
   Schema.Struct({
+    action: Schema.Literal("set_native_tool_trust"),
+    providerInstanceId: Schema.String,
+    trusted: Schema.Boolean,
+  }),
+  Schema.Struct({
     action: Schema.Literal("set_project_fenced"),
     projectId: Schema.String,
     fenced: Schema.Boolean,
@@ -120,6 +125,8 @@ const postFencingRoute = HttpRouter.add(
       switch (mutation.action) {
         case "set_provider_private":
           return fencing.setProviderPrivate(mutation.providerInstanceId, mutation.isPrivate);
+        case "set_native_tool_trust":
+          return fencing.setNativeToolTrust(mutation.providerInstanceId, mutation.trusted);
         case "set_project_fenced":
           return fencing.setProjectFenced(mutation.projectId, mutation.fenced);
         case "set_thread_fenced":

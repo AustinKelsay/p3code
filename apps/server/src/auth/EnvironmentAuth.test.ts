@@ -9,6 +9,9 @@ import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
+import { HttpRouter, HttpServer } from "effect/http";
+import * as FencingHttp from "../fencing/FencingHttp.ts";
+import { FencingService } from "../fencing/FencingService.ts";
 import { makeDpopKey } from "./dpop.testkit.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -74,6 +77,52 @@ const requestMetadata = {
   browser: "Chrome",
   ipAddress: "192.168.1.23",
 };
+
+it.live("requires operate access to grant native tool trust", () =>
+  Effect.gen(function* () {
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const fencing = yield* FencingService;
+    const { handler, dispose } = HttpRouter.toWebHandler(
+      FencingHttp.layer.pipe(
+        Layer.provideMerge(Layer.succeed(EnvironmentAuth.EnvironmentAuth, auth)),
+        Layer.provideMerge(Layer.succeed(FencingService, fencing)),
+        Layer.provide(HttpServer.layerServices),
+        Layer.provide(NodeServices.layer),
+      ),
+      { disableLogger: true },
+    );
+    yield* Effect.addFinalizer(() => Effect.promise(dispose));
+    for (const scope of ["orchestration:read", "orchestration:operate"] as const) {
+      const credentials = yield* auth.issueSession({ scopes: [scope] });
+      const response = yield* Effect.promise(() =>
+        handler(
+          new Request("https://backend.example/api/fencing", {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${credentials.token}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              action: "set_native_tool_trust",
+              providerInstanceId: "hermes",
+              trusted: true,
+            }),
+          }),
+        ),
+      );
+      const allowed = scope === "orchestration:operate";
+      expect(response.status).toBe(allowed ? 200 : 403);
+      expect(yield* fencing.fencedToolMode("hermes", false)).toBe(allowed ? "trusted" : null);
+    }
+  }).pipe(
+    Effect.provide(
+      Layer.merge(
+        FencingService.layerTest({ privateProviderInstanceIds: ["hermes"] }),
+        layerEnvironmentAuth({ mode: "web" }),
+      ).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))),
+    ),
+  ),
+);
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
   "EnvironmentAuth.layer",

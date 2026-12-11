@@ -9,8 +9,8 @@ For the core rule behind hard blocks vs. user warnings, see [`FENCING_PHILOSOPHY
 
 ## Unreleased · Fenced conversations and tools
 
-- Existing name-only MCP approvals expire on upgrade. In **Settings → Tools**, import agent-owned servers you trust, review their destinations and mark them **Private**. Renames and credential rotation keep approval. Disabling the gateway withholds external MCP servers from fenced sessions.
-- Claude supports approved managed servers. Pi supports the P3 bridge only. Other adapters, including Codex, OpenCode and Hermes, cannot run fenced sessions until they can exclude inherited servers. Unfenced sessions keep their normal configuration. No CLI settings files are changed.
+- Existing name-only MCP approvals expire on upgrade. In **Settings → Tools**, import agent-owned servers you trust, review their destinations and mark them **Private**. Renames and credential rotation keep approval. Disabling the gateway stops P3 from supplying external MCP servers to fenced sessions.
+- Claude supports approved managed servers. Pi supports the P3 bridge only. For OpenCode, Hermes and other integrations that load their own tools, enable **Private provider (fenced)** and **Trust this provider’s own tools** separately in **Settings → Providers** for each instance you trust. P3 cannot filter tools the provider loads itself. Unfenced sessions keep their normal configuration. No CLI settings files are changed.
 - Changing a provider to Cloud preserves existing conversation locks. Explicitly unfenced conversations remain open.
 - Linked machines verify a private launch before sharing the brief and recheck at the destination. Older peers cannot receive private launches. Explicitly scrubbed cloud tasks omit parent attribution.
 - Chat and session preparation no longer fetch MCP icons. Open **Settings → Tools** to populate the local cache.
