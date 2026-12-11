@@ -70,6 +70,8 @@ import {
 } from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as CommandRelay from "../mcp/CommandRelay.ts";
+import * as FencingService from "../fencing/FencingService.ts";
+import * as AgentMcpServers from "../mcp/AgentMcpServers.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
 import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
 import {
@@ -597,6 +599,8 @@ export const layerWithOptions = (
       const agentScope = yield* AgentScope;
       const internetAddress = yield* HostProcess.InternetAddress;
       const networkInterfaces = yield* HostProcess.NetworkInterfaces;
+      const fencingService = yield* Effect.serviceOption(FencingService.FencingService);
+      const agentMcpServers = yield* Effect.serviceOption(AgentMcpServers.AgentMcpServers);
       const portDiscovery = yield* Effect.serviceOption(PortScanner.PortDiscovery);
       const hasListeningAgentServerFor = (threadIds: ReadonlySet<ThreadId>) =>
         Option.isNone(portDiscovery) || threadIds.size === 0
@@ -649,9 +653,29 @@ export const layerWithOptions = (
             const settings = yield* serverSettings.value.getSettings;
             settingsRead = settings;
             const thread = yield* projectionStore.getThread(threadId);
+            const threadShell = yield* projectionStore
+              .getThreadShell(threadId)
+              .pipe(Effect.orElseSucceed(() => null));
+            const knownAgentMcpServerNames = Option.isSome(agentMcpServers)
+              ? yield* agentMcpServers.value.list.pipe(
+                  Effect.map((list) => list.servers.map((server) => server.name)),
+                  Effect.orElseSucceed(() => [] as ReadonlyArray<string>),
+                )
+              : undefined;
+            const toolsFencing = yield* FencingService.resolveAgentToolsFencingContext({
+              fencing: fencingService,
+              thread: threadShell ?? thread,
+              projectId: thread.projectId,
+              knownAgentMcpServerNames,
+            });
             const mcp = {
               mcpProject: mcpProjectFor(settings, thread),
-              tools: resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
+              tools: resolveAgentTools(
+                settings,
+                thread.projectId,
+                thread.toolOverrides,
+                toolsFencing,
+              ),
             };
             const entries = Object.values(settings.projectSettingsOverrides);
             const browserOverridden = entries.some(
