@@ -71,6 +71,7 @@ import {
 import { ThreadToolkit } from "../thread/tools.ts";
 import {
   assertCanAccessProjectIfConfigured,
+  FencingService,
   assertCanCrossToCloudFromFencedIfConfigured,
   isCallerPrivateIfConfigured,
   isFencingConfigured,
@@ -733,6 +734,23 @@ const launchesThread = McpToolAccess.startsThreads(
         });
       }
       const launchedFrom = McpInvocationContext.callerThread(scope);
+      if (scope.client?.requirePrivateProvider === true) {
+        const fencing = Option.getOrUndefined(yield* Effect.serviceOption(FencingService));
+        if (
+          !scope.client.linked ||
+          !fencing ||
+          !(yield* fencing.isProviderPrivate(modelSelection.instanceId))
+        ) {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "This linked launch requires a private provider on this machine.",
+          });
+        }
+        // Persist before dispatch, so a policy change between validation and turn
+        // start cannot leave the conversation open. Retries never refence an edited thread.
+        if (!replaying)
+          yield* fencing.setThreadFenced(threadId, true).pipe(Effect.mapError(unavailable));
+      }
       const result = yield* ThreadMessageIntake.launchThread({
         commandId,
         threadId,
