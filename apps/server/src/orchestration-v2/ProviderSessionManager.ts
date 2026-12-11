@@ -66,7 +66,6 @@ import {
 } from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as FencingService from "../fencing/FencingService.ts";
-import * as AgentMcpServers from "../mcp/AgentMcpServers.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
 import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
 import {
@@ -200,6 +199,7 @@ export class ProviderSessionOpenError extends Schema.TaggedError<ProviderSession
   },
 ) {
   override get message(): string {
+    if (typeof this.cause === "string") return this.cause;
     return `Failed to open provider instance ${this.instanceId} session ${this.providerSessionId}.`;
   }
 }
@@ -364,6 +364,7 @@ export class ProviderSessionManagerV2 extends Context.Service<
 >()("t3/orchestration-v2/ProviderSessionManager/ProviderSessionManagerV2") {}
 
 interface LiveSessionEntry {
+  readonly isolatedAtOpen: boolean;
   readonly attachedThreadIds: ReadonlySet<ThreadId>;
   readonly lastDetachedThreadId?: ThreadId;
   readonly loadedProviderThreadKeyByThread: ReadonlyMap<ThreadId, string>;
@@ -555,7 +556,12 @@ export const layerWithOptions = (
             missing: expanded.missing,
           });
         }
-        return agentTools(expanded.servers, tools.disabledSkills, tools.disabledAgentMcpServers);
+        return agentTools(
+          expanded.servers,
+          tools.disabledSkills,
+          tools.disabledAgentMcpServers,
+          tools.managedOnly,
+        );
       });
       const eventSink = yield* EventSink.EventSinkV2;
       const commandOutput = yield* CommandOutputHub.CommandOutputHub;
@@ -569,7 +575,6 @@ export const layerWithOptions = (
       const threadViewers = yield* ThreadViewers.ThreadViewers;
       const agentScope = yield* AgentScope;
       const fencingService = yield* Effect.serviceOption(FencingService.FencingService);
-      const agentMcpServers = yield* Effect.serviceOption(AgentMcpServers.AgentMcpServers);
       const portDiscovery = yield* Effect.serviceOption(PortScanner.PortDiscovery);
       const hasListeningAgentServerFor = (threadIds: ReadonlySet<ThreadId>) =>
         Option.isNone(portDiscovery) || threadIds.size === 0
@@ -601,19 +606,20 @@ export const layerWithOptions = (
             Effect.orElseSucceed(() => "off" as const),
           );
       const agentAccessSettings = Effect.fn("ProviderSessionManagerV2.agentAccessSettings")(
-        function* (threadId: ThreadId) {
+        function* (threadId: ThreadId, strict: boolean) {
           if (Option.isNone(serverSettings))
             return {
               mcpProject: undefined,
               browser: true,
               device: false,
-              tools: EMPTY_MCP_PROVIDER_SESSION_TOOLS,
+              tools: strict ? agentTools([], [], [], true) : EMPTY_MCP_PROVIDER_SESSION_TOOLS,
             };
           let settingsRead: ServerSettingsValue | undefined;
           return yield* Effect.gen(function* () {
             const settings = yield* serverSettings.value.getSettings;
             settingsRead = settings;
-            const thread = yield* projectionStore.getThread(threadId);
+            const threadShell = yield* projectionStore.getThreadShell(threadId);
+            const thread = threadShell ?? (yield* projectionStore.getThread(threadId));
             const mcpProject = {
               id: thread.projectId,
               servers: new Set(
@@ -622,20 +628,10 @@ export const layerWithOptions = (
                 ).flatMap(([name, config]) => (config.transport ? [name] : [])),
               ),
             };
-            const threadShell = yield* projectionStore
-              .getThreadShell(threadId)
-              .pipe(Effect.orElseSucceed(() => null));
-            const knownAgentMcpServerNames = Option.isSome(agentMcpServers)
-              ? yield* agentMcpServers.value.list.pipe(
-                  Effect.map((list) => list.servers.map((server) => server.name)),
-                  Effect.orElseSucceed(() => [] as ReadonlyArray<string>),
-                )
-              : undefined;
             const toolsFencing = yield* FencingService.resolveAgentToolsFencingContext({
               fencing: fencingService,
-              thread: threadShell ?? thread,
+              thread,
               projectId: thread.projectId,
-              knownAgentMcpServerNames,
             });
             const entries = Object.values(settings.projectSettingsOverrides);
             const browserOverridden = entries.some(
@@ -706,7 +702,7 @@ export const layerWithOptions = (
                   browser: false,
                   device: false,
                   mcpProject: undefined,
-                  tools: agentTools([], [...lastKnown, ...threadOff], serversOff),
+                  tools: agentTools([], [...lastKnown, ...threadOff], serversOff, strict),
                 };
               }),
             ),
@@ -804,6 +800,7 @@ export const layerWithOptions = (
       });
       const maxIdlePinMs = Math.max(0, options.maxIdlePinMs ?? DEFAULT_MAX_IDLE_PIN_MS);
       interface PreparedMcpCredential {
+        readonly isolated: boolean;
         readonly mcpCredentialId: string | undefined;
         readonly issued: boolean;
       }
@@ -865,21 +862,46 @@ export const layerWithOptions = (
                 mcpGateway.value.signInRequired(threadId, server),
             };
       const mcpPrepareLock = yield* KeyedLock.make<ThreadId>();
+      // Check the actual adapter before starting a process. A provider's Private label
+      // says where inference runs, not which other MCP clients its CLI will launch.
+      const requiresIsolation = Effect.fn("ProviderSessionManagerV2.requiresIsolation")(function* (
+        threadId: ThreadId,
+        instanceId: ProviderInstanceId,
+      ) {
+        if (Option.isNone(fencingService)) return false;
+        const fencing = fencingService.value;
+        const shell = yield* projectionStore
+          .getThreadShell(threadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        if (!shell) return yield* Effect.fail("Could not verify this conversation's privacy");
+        if (!(yield* fencing.resolveThreadFence(shell)).fenced) return false;
+        if (!(yield* fencing.isProviderPrivate(instanceId)))
+          return yield* Effect.fail("Choose a private provider for this fenced conversation");
+        return true;
+      });
       /** Serialize prepares per thread so concurrent rotations cannot revoke each other's credentials. */
       const prepareMcpSession = (
         threadId: ThreadId,
         providerInstanceId: ProviderInstanceId,
-      ): Effect.Effect<PreparedMcpCredential> =>
+        supportsIsolation: boolean,
+      ): Effect.Effect<PreparedMcpCredential, string> =>
         mcpPrepareLock.withLock(
           threadId,
           Effect.gen(function* () {
+            const strict = yield* requiresIsolation(threadId, providerInstanceId);
+            if (strict && !supportsIsolation)
+              return yield* Effect.fail(
+                "This provider session cannot isolate MCP tools. Choose a private provider that supports fenced sessions.",
+              );
             // Live providers build MCP clients once; reuse credentials across workspace handoffs.
             const {
               mcpProject,
               browser: browserToolsAvailable,
               device: deviceToolsAvailable,
               tools,
-            } = yield* agentAccessSettings(threadId);
+            } = yield* agentAccessSettings(threadId, strict);
+            if (strict !== (tools.managedOnly === true))
+              return yield* Effect.fail("Privacy settings changed. Reopen this session.");
             const capabilities = new Set<import("../mcp/McpInvocationContext.ts").McpCapability>([
               "orchestration",
               "worktree",
@@ -950,7 +972,11 @@ export const layerWithOptions = (
                     ),
                   ),
                 );
-                return { mcpCredentialId: existing.providerSessionId, issued: false };
+                return {
+                  isolated: strict,
+                  mcpCredentialId: existing.providerSessionId,
+                  issued: false,
+                };
               }
               dropMcpCredentialReservation(threadId, existing.providerSessionId);
             }
@@ -990,7 +1016,11 @@ export const layerWithOptions = (
                 ),
             });
             reserveMcpCredential(threadId, credential.config.providerSessionId);
-            return { mcpCredentialId: credential.config.providerSessionId, issued: true };
+            return {
+              isolated: strict,
+              mcpCredentialId: credential.config.providerSessionId,
+              issued: true,
+            };
           }),
         );
       const clearMcpSession = (threadId: ThreadId, mcpCredentialId?: string) =>
@@ -2216,7 +2246,7 @@ export const layerWithOptions = (
               attachedThreadIds: new Set([...entry.attachedThreadIds, input.threadId]),
               idleFiber: null,
             });
-            return [{ runtime: entry.runtime, idleFiber: entry.idleFiber }, updated] as const;
+            return [entry, updated] as const;
           }),
         );
 
@@ -2319,17 +2349,24 @@ export const layerWithOptions = (
           const attach = Effect.gen(function* () {
             const attached = yield* attachThread(input).pipe(
               // Record without interruption so cleanup undoes only this call's attachment.
-              Effect.tap((result) =>
+              Effect.tap((entry) =>
                 Effect.sync(() => {
-                  attachedTo = result?.runtime;
-                  idleFiberCleared = result?.idleFiber != null;
+                  attachedTo = entry?.runtime;
+                  idleFiberCleared = entry?.idleFiber != null;
                 }),
               ),
               Effect.uninterruptible,
             );
             if (attached !== undefined) {
               yield* cancelIdleFiber(attached.idleFiber);
-              const prepared = yield* prepareMcpSession(input.threadId, input.providerInstanceId);
+              const prepared = yield* withActivityError(
+                input.providerSessionId,
+                prepareMcpSession(
+                  input.threadId,
+                  input.providerInstanceId,
+                  attached.isolatedAtOpen,
+                ),
+              );
               preparedForCleanup = prepared;
               if (prepared.mcpCredentialId !== undefined) {
                 const mcpCredentialId = prepared.mcpCredentialId;
@@ -2900,6 +2937,7 @@ export const layerWithOptions = (
 
       const decorateRuntime = (
         runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
+        isolatedAtOpen: boolean,
         eventSubscribers: LiveSessionEntry["eventSubscribers"],
         preparingCompactions: LiveSessionEntry["preparingCompactions"],
         readyCompactions: LiveSessionEntry["readyCompactions"],
@@ -2928,6 +2966,50 @@ export const layerWithOptions = (
               modelFamily: normalizeModelMetricLabel(model),
             },
           });
+        // Activity bookkeeping is best-effort. Privacy checks must instead fail the
+        // operation, even for a live process opened before a lock or trust change.
+        const verifyLiveTools = Effect.fn("ProviderSessionManagerV2.verifyLiveTools")(
+          function* (threadId: ThreadId, refresh = false) {
+            if (!(yield* requiresIsolation(threadId, runtime.instanceId))) return;
+            yield* mcpPrepareLock.withLock(
+              threadId,
+              Effect.gen(function* () {
+                const current = yield* mcpSessions.read(threadId);
+                if (
+                  !isolatedAtOpen ||
+                  current?.providerInstanceId !== runtime.instanceId ||
+                  !current.tools?.managedOnly
+                ) {
+                  return yield* Effect.fail(
+                    "This session predates the privacy lock. Reopen it before continuing",
+                  );
+                }
+                const { tools } = yield* agentAccessSettings(threadId, true);
+                if (!tools.managedOnly)
+                  return yield* Effect.fail("Privacy settings changed. Reopen this session");
+                const routed = yield* routeThroughGateway(
+                  threadId,
+                  runtime.instanceId,
+                  current,
+                  tools,
+                );
+                if (routed.fingerprint === current.tools.fingerprint) return;
+                if (!refresh)
+                  return yield* Effect.fail(
+                    "Approved tools changed. Start a fresh turn before continuing",
+                  );
+                yield* mcpSessions.set({ ...current, tools: routed });
+              }),
+            );
+          },
+          Effect.mapError(
+            (detail) =>
+              new ProviderAdapter.ProviderAdapterProtocolError({
+                driver: runtime.driver,
+                detail,
+              }),
+          ),
+        );
         // A start, continuation or compaction keeps the session busy until its turn.terminal.
         const busyTurn = <E>(
           input: Pick<
@@ -2944,6 +3026,7 @@ export const layerWithOptions = (
               providerInstanceId: runtime.instanceId,
             }),
           ).pipe(
+            Effect.andThen(verifyLiveTools(input.threadId, true)),
             // Failed or stopped starts may omit turn.terminal; clear their turns so sessions can idle.
             Effect.andThen(
               holdThreadLoaded({
@@ -3026,6 +3109,7 @@ export const layerWithOptions = (
                 providerInstanceId: runtime.instanceId,
               }),
             ).pipe(
+              Effect.andThen(verifyLiveTools(input.threadId, true)),
               Effect.andThen(runtime.ensureThread(input)),
               Effect.tap((providerThread) =>
                 markProviderThreadLoaded({
@@ -3061,6 +3145,7 @@ export const layerWithOptions = (
                 providerInstanceId: runtime.instanceId,
               }),
             ).pipe(
+              Effect.andThen(verifyLiveTools(threadId, true)),
               Effect.andThen(
                 holdThreadLoaded({
                   providerSessionId,
@@ -3101,6 +3186,7 @@ export const layerWithOptions = (
                 providerInstanceId: runtime.instanceId,
               }),
             ).pipe(
+              Effect.andThen(verifyLiveTools(input.targetThreadId, true)),
               Effect.andThen(runtime.forkThread(input)),
               Effect.tap((providerThread) =>
                 markProviderThreadLoaded({
@@ -3186,6 +3272,7 @@ export const layerWithOptions = (
           steerTurn: (input) =>
             observeActivity(providerSessionId, touchActivity(providerSessionId)).pipe(
               Effect.andThen(prepareTextCache(input.message.attachments)),
+              Effect.andThen(verifyLiveTools(input.threadId)),
               Effect.andThen(runtime.steerTurn(input).pipe(turnMetrics("steer"))),
             ),
           // A provider starved of memory can stop answering, so no caller may wait on it unbounded.
@@ -3807,6 +3894,16 @@ export const layerWithOptions = (
               const prepared = yield* prepareMcpSession(
                 input.threadId,
                 input.modelSelection.instanceId,
+                adapter.supportsManagedMcpOnly === true,
+              ).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderSessionOpenError({
+                      instanceId: input.modelSelection.instanceId,
+                      providerSessionId: input.providerSessionId,
+                      cause,
+                    }),
+                ),
               );
               const mcpCredentialId = prepared.mcpCredentialId;
               let reservationDropped = mcpCredentialId === undefined;
@@ -3908,6 +4005,7 @@ export const layerWithOptions = (
               const readyCompactions = yield* Ref.make<ReadonlySet<string>>(new Set());
               const exposedRuntime = decorateRuntime(
                 runtime,
+                prepared.isolated,
                 eventSubscribers,
                 preparingCompactions,
                 readyCompactions,
@@ -3916,6 +4014,7 @@ export const layerWithOptions = (
                 runtime.providerSession.capabilities.sessions
                   .supportsMultipleProviderThreadsPerSession;
               const entry: LiveSessionEntry = {
+                isolatedAtOpen: prepared.isolated,
                 attachedThreadIds: new Set([input.threadId]),
                 loadedProviderThreadKeyByThread: new Map(),
                 mcpCredentialIdByThread:

@@ -531,8 +531,10 @@ const make = Effect.gen(function* () {
   const iconOf = Effect.fn("McpSignIn.iconOf")(function* (
     server: ResolvedMcpServer,
     holds: boolean,
+    loadIcons: boolean,
   ) {
     if (Option.isNone(icons) || server.transport.type !== "http") return undefined;
+    if (!loadIcons) return yield* icons.value.cached(server.transport.url, holds);
     // A refresh it starts must finish and save, or a rotated token could be lost.
     const token =
       holds && Option.isSome(oauth)
@@ -559,7 +561,7 @@ const make = Effect.gen(function* () {
             Option.isSome(oauth) &&
             server.transport.type === "http" &&
             (yield* oauth.value.holdsToken(server));
-          const icon = yield* iconOf(server, holds);
+          const icon = yield* iconOf(server, holds, false);
           return icon === undefined ? [] : [[server.name, icon] as const];
         }),
       { concurrency: 4 },
@@ -569,7 +571,9 @@ const make = Effect.gen(function* () {
 
   const gatewayServers = Effect.fn("McpSignIn.gatewayServers")(function* ({
     projectId,
+    loadIcons: rawLoadIcons,
   }: McpGatewayServersInput) {
+    const loadIcons = rawLoadIcons === true;
     const { enabled, servers, switchedOn, summaries } = yield* configuredServers(projectId);
     const listed = yield* Effect.forEach(
       servers,
@@ -585,7 +589,8 @@ const make = Effect.gen(function* () {
             (yield* oauth.value.holdsToken(server));
           const signIn = holds
             ? ("signedIn" as const)
-            : Option.isNone(oauth) ||
+            : !loadIcons ||
+                Option.isNone(oauth) ||
                 unavailable === "runs-locally" ||
                 unavailable === "insecure-address"
               ? undefined
@@ -594,7 +599,7 @@ const make = Effect.gen(function* () {
                   // Too slow to answer reads the same as no answer.
                   Effect.map(Option.getOrElse(() => "unreachable" as const)),
                 );
-          const icon = yield* iconOf(server, holds);
+          const icon = yield* iconOf(server, holds, loadIcons);
           // The icon's token refresh can find the grant revoked and drop it.
           const stillHolds =
             holds && Option.isSome(oauth) ? yield* oauth.value.holdsToken(server) : holds;

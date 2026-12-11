@@ -367,6 +367,7 @@ export class AgentMcpServers extends Context.Service<
      * once, with each file it came from; a missing or unreadable file names none.
      */
     readonly list: Effect.Effect<{ readonly servers: ReadonlyArray<AgentMcpServer> }>;
+    readonly listWithIcons: Effect.Effect<{ readonly servers: ReadonlyArray<AgentMcpServer> }>;
   }
 >()("t3/mcp/AgentMcpServers") {}
 
@@ -375,18 +376,18 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const icons = yield* Effect.serviceOption(McpServerIcons.McpServerIcons);
   const serverSettings = yield* ServerSettingsService.ServerSettingsService;
-  const list = Effect.fn("AgentMcpServers.list")(function* () {
+  const list = Effect.fn("AgentMcpServers.list")(function* (loadIcons: boolean) {
     // The instances the registry runs, project-enabled ones included. Unreadable settings name
     // no Claude or Codex instance, so no file of theirs is offered.
     const providerInstances = yield* serverSettings.getSettings.pipe(
       Effect.map(deriveProviderInstanceConfigMap),
       Effect.orElseSucceed((): ProviderInstanceConfigMap => ({})),
     );
-    return yield* listFrom(fs, icons, providerInstances).pipe(
+    return yield* listFrom(fs, loadIcons ? icons : Option.none(), providerInstances).pipe(
       Effect.provideService(Path.Path, path),
     );
   });
-  return AgentMcpServers.of({ list: list() });
+  return AgentMcpServers.of({ list: list(false), listWithIcons: list(true) });
 });
 
 export const layer = Layer.effect(AgentMcpServers, make);
