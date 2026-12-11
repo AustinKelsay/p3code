@@ -332,6 +332,7 @@ describe("FencingService", () => {
           yield* fencing.setProjectFenced(privateProjectId, true);
           yield* fencing.setThreadFenced("thread-manual", true);
           yield* fencing.setProviderPrivate(customPrivateProvider, true);
+          yield* fencing.setNativeToolTrust(customPrivateProvider, true);
         }).pipe(Effect.provide(fencingLayer));
 
         const config = yield* ServerConfig.ServerConfig.pipe(Effect.provide(configLayer));
@@ -346,6 +347,7 @@ describe("FencingService", () => {
         assert.deepEqual(reloaded.fencedProjectIds, [privateProjectId]);
         assert.deepEqual(reloaded.fencedThreadIds, ["thread-manual"]);
         assert.deepEqual(reloaded.privateProviderInstanceIds, [customPrivateProvider]);
+        assert.deepEqual(reloaded.trustedNativeToolProviderIds, [customPrivateProvider]);
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   );
@@ -463,7 +465,34 @@ describe("FencingService", () => {
     });
     assert.deepEqual(decoded.fencedThreadIds, ["locked"]);
     assert.deepEqual(decoded.privateMcpServerIds, []);
+    assert.deepEqual(decoded.trustedNativeToolProviderIds, []);
   });
+
+  it.effect("trusts native tools per private instance and forgets grants on demotion", () =>
+    Effect.gen(function* () {
+      const fences = yield* FencingService.FencingService;
+      for (const id of ["opencode", "hermes-work"]) {
+        yield* fences.setNativeToolTrust(id, true);
+        assert.isNull(yield* fences.fencedToolMode(id, false));
+        yield* fences.setProviderPrivate(id, true);
+        assert.isNull(yield* fences.fencedToolMode(id, false));
+        yield* fences.setNativeToolTrust(id, true);
+        assert.equal(yield* fences.fencedToolMode(id, false), "trusted");
+        assert.equal(yield* fences.fencedToolMode(id, true), "managed");
+        assert.isNull(yield* fences.fencedToolMode("hermes-other", false));
+        yield* fences.setProviderPrivate(id, false);
+        assert.isNull(yield* fences.fencedToolMode(id, true));
+        yield* fences.setProviderPrivate(id, true);
+        assert.isNull(yield* fences.fencedToolMode(id, false));
+      }
+    }).pipe(
+      Effect.provide(
+        FencingService.FencingService.layerTest({
+          privateProviderInstanceIds: ["hermes-other"],
+        }),
+      ),
+    ),
+  );
 
   it.effect("preserves current and past private threads across provider changes and restarts", () =>
     Effect.gen(function* () {

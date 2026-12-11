@@ -52,7 +52,7 @@ Because enforcement lives on the server, **Stage 1 already protects fenced data 
 Nothing below is required for Stage 1 to be safe; these are the main candidates if/when P3 Code moves into Stage 2:
 
 1. **External tool & integration egress controls on fenced threads _(MCP server privacy shipped)_**
-   - Fenced sessions require MCP isolation. Claude uses strict configuration. Pi keeps the P3 bridge with native MCP and external extensions disabled. Other integrations must implement isolation before they can run fenced sessions. See [the privacy rules](./FENCING_PHILOSOPHY.md).
+   - Claude uses strict configuration. Pi keeps the P3 bridge with native MCP and external extensions disabled. Other private integrations require explicit per-instance trust for their own tools. See [the privacy rules](./FENCING_PHILOSOPHY.md).
    - **Remaining (if needed):** Audit built-in provider web search/fetch tools and non-MCP external integrations.
 2. **Local notification & metadata hygiene**
    - Redact or suppress fenced thread titles and message previews in OS desktop notifications and any cross-device status surfaces.

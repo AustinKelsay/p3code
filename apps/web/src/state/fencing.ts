@@ -13,6 +13,7 @@ import { environmentSession } from "./session";
 
 export interface FencingState {
   readonly privateProviderInstanceIds: ReadonlyArray<string>;
+  readonly trustedNativeToolProviderIds?: ReadonlyArray<string>;
   readonly cloudProviderInstanceIds: ReadonlyArray<string>;
   readonly fencedProjectIds: ReadonlyArray<string>;
   readonly fencedThreadIds: ReadonlyArray<string>;
@@ -377,6 +378,11 @@ type FencingMutation =
       readonly providerInstanceId: string;
       readonly isPrivate: boolean;
     }
+  | {
+      readonly action: "set_native_tool_trust";
+      readonly providerInstanceId: string;
+      readonly trusted: boolean;
+    }
   | { readonly action: "set_project_fenced"; readonly projectId: string; readonly fenced: boolean }
   | { readonly action: "set_thread_fenced"; readonly threadId: string; readonly fenced: boolean }
   | {
@@ -455,6 +461,18 @@ export function setProviderPrivateDetailed(
     action: "set_provider_private",
     providerInstanceId,
     isPrivate,
+  });
+}
+
+export function setNativeToolTrustDetailed(
+  environmentId: EnvironmentId,
+  providerInstanceId: string,
+  trusted: boolean,
+) {
+  return mutateFencingDetailed(environmentId, {
+    action: "set_native_tool_trust",
+    providerInstanceId,
+    trusted,
   });
 }
 
