@@ -65,6 +65,8 @@ import {
   type McpProviderSessionTools,
 } from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as FencingService from "../fencing/FencingService.ts";
+import * as AgentMcpServers from "../mcp/AgentMcpServers.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
 import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
 import {
@@ -565,6 +567,8 @@ export const layerWithOptions = (
       const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const threadViewers = yield* ThreadViewers.ThreadViewers;
       const agentScope = yield* AgentScope;
+      const fencingService = yield* Effect.serviceOption(FencingService.FencingService);
+      const agentMcpServers = yield* Effect.serviceOption(AgentMcpServers.AgentMcpServers);
       const portDiscovery = yield* Effect.serviceOption(PortScanner.PortDiscovery);
       const hasListeningAgentServerFor = (threadIds: ReadonlySet<ThreadId>) =>
         Option.isNone(portDiscovery) || threadIds.size === 0
@@ -617,6 +621,21 @@ export const layerWithOptions = (
                 ).flatMap(([name, config]) => (config.transport ? [name] : [])),
               ),
             };
+            const threadShell = yield* projectionStore
+              .getThreadShell(threadId)
+              .pipe(Effect.orElseSucceed(() => null));
+            const knownAgentMcpServerNames = Option.isSome(agentMcpServers)
+              ? yield* agentMcpServers.value.list.pipe(
+                  Effect.map((list) => list.servers.map((server) => server.name)),
+                  Effect.orElseSucceed(() => [] as ReadonlyArray<string>),
+                )
+              : undefined;
+            const toolsFencing = yield* FencingService.resolveAgentToolsFencingContext({
+              fencing: fencingService,
+              thread: threadShell ?? thread,
+              projectId: thread.projectId,
+              knownAgentMcpServerNames,
+            });
             const entries = Object.values(settings.projectSettingsOverrides);
             const browserOverridden = entries.some(
               (entry) => entry.enableAgentBrowserAccess !== undefined,
@@ -639,7 +658,12 @@ export const layerWithOptions = (
                   // Project tool settings are keyed by id, so they apply without the project.
                   tools: yield* withEnvironmentReferences(
                     threadId,
-                    resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
+                    resolveAgentTools(
+                      settings,
+                      thread.projectId,
+                      thread.toolOverrides,
+                      toolsFencing,
+                    ),
                   ),
                 };
             }
@@ -650,7 +674,7 @@ export const layerWithOptions = (
               device: settings.enableDeviceSupport && effective.enableAgentDeviceAccess,
               tools: yield* withEnvironmentReferences(
                 threadId,
-                resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
+                resolveAgentTools(settings, thread.projectId, thread.toolOverrides, toolsFencing),
               ),
             };
           }).pipe(
