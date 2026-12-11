@@ -105,4 +105,35 @@ describe("resolveAgentTools", () => {
       "figma",
     ]);
   });
+
+  it("withholds non-private MCP servers and disables non-private agent MCP servers on fenced threads", () => {
+    const fencedContext = {
+      fenced: true,
+      privateMcpServerNames: new Set(["docs", "local-vault"]),
+      knownAgentMcpServerNames: ["linear", "local-vault", "docs"],
+    };
+    const tools = resolveAgentTools(settings, projectId, undefined, fencedContext);
+    expect(tools.servers.map((server) => server.name)).toEqual(["docs"]);
+    expect(tools.disabledAgentMcpServers).toEqual(["linear"]);
+
+    const listed = listAgentTools({
+      settings,
+      projectId,
+      overrides: undefined,
+      providers: [],
+      fencing: fencedContext,
+    });
+    expect(listed.mcpServers.map((server) => [server.name, server.enabled])).toEqual([
+      ["docs", true],
+      ["github", false],
+      ["tracker", false],
+    ]);
+
+    const unfencedTools = resolveAgentTools(settings, projectId, undefined, {
+      ...fencedContext,
+      fenced: false,
+    });
+    expect(unfencedTools.servers.map((server) => server.name)).toEqual(["docs", "tracker"]);
+    expect(unfencedTools.disabledAgentMcpServers).toBeUndefined();
+  });
 });

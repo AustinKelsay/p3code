@@ -33,6 +33,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
+import * as FencingService from "../fencing/FencingService.ts";
 import * as McpClientOAuth from "../mcp/McpClientOAuth.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
 import * as McpServerIcons from "../mcp/McpServerIcons.ts";
@@ -111,6 +112,7 @@ const make = Effect.gen(function* () {
   const gateway = yield* Effect.serviceOption(McpGateway.McpGateway);
   const oauth = yield* Effect.serviceOption(McpClientOAuth.McpClientOAuth);
   const icons = yield* Effect.serviceOption(McpServerIcons.McpServerIcons);
+  const fencing = yield* Effect.serviceOption(FencingService.FencingService);
 
   const fail = (server: string, detail: string) => new ProviderMcpSignInError({ server, detail });
 
@@ -209,14 +211,22 @@ const make = Effect.gen(function* () {
     ]).pipe(Effect.option);
     if (Option.isNone(read)) return undefined;
     const [current, thread] = read.value;
+    const fencingContext = yield* FencingService.resolveAgentToolsFencingContext({
+      fencing,
+      thread,
+      projectId: thread?.projectId,
+    });
     // A route was recorded when the session was prepared; the server must still be configured the
     // same way now. One added since isn't routed yet: signed in, its session reopens with it.
     // Configured differently since, the route gives way to the server as it is now.
     const candidate =
-      routed !== undefined && gatewayStillAllows(current, thread, routed)
+      routed !== undefined && gatewayStillAllows(current, thread, routed, fencingContext)
         ? routed
-        : gatewayCandidate(current, thread, input.server);
-    if (candidate === undefined || !gatewayStillAllows(current, thread, candidate)) {
+        : gatewayCandidate(current, thread, input.server, fencingContext);
+    if (
+      candidate === undefined ||
+      !gatewayStillAllows(current, thread, candidate, fencingContext)
+    ) {
       return undefined;
     }
     const [server] = routed === candidate ? [candidate] : yield* expanded([candidate]);
@@ -388,7 +398,12 @@ const make = Effect.gen(function* () {
         settings.value.getSettings,
         projections.getThreadShell(input.threadId),
       ]);
-      return gatewayStillAllows(current, thread, routed);
+      const fencingContext = yield* FencingService.resolveAgentToolsFencingContext({
+        fencing,
+        thread,
+        projectId: thread?.projectId,
+      });
+      return gatewayStillAllows(current, thread, routed, fencingContext);
     },
     (effect) => effect.pipe(Effect.orElseSucceed(() => false)),
   );
@@ -826,7 +841,12 @@ const make = Effect.gen(function* () {
     ]).pipe(Effect.option);
     if (Option.isNone(read)) return;
     const [current, thread] = read.value;
-    const candidate = gatewayCandidate(current, thread, input.name);
+    const fencingContext = yield* FencingService.resolveAgentToolsFencingContext({
+      fencing,
+      thread,
+      projectId: thread?.projectId,
+    });
+    const candidate = gatewayCandidate(current, thread, input.name, fencingContext);
     if (candidate?.transport.type !== "http" || candidate.transport.url !== after.url) return;
     const [server] = yield* expanded([candidate]);
     if (

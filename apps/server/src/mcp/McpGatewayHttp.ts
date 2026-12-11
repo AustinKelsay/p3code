@@ -20,6 +20,7 @@ import {
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { requestUrl } from "../requestUrl.ts";
+import * as FencingService from "../fencing/FencingService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpClientOAuth from "./McpClientOAuth.ts";
 import * as McpGateway from "./McpGateway.ts";
@@ -93,6 +94,7 @@ const makeHandler = Effect.gen(function* () {
   const gateway = yield* McpGateway.McpGateway;
   const oauth = yield* McpClientOAuth.McpClientOAuth;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const fencing = yield* Effect.serviceOption(FencingService.FencingService);
   const client = yield* HttpClient.HttpClient;
 
   /**
@@ -101,11 +103,13 @@ const makeHandler = Effect.gen(function* () {
    */
   const stillAllowed = Effect.fn("McpGatewayHttp.stillAllowed")(
     function* (threadId: ThreadId, upstream: McpGateway.McpGatewayUpstream) {
-      return gatewayStillAllows(
-        yield* settings.getSettings,
-        yield* projections.getThreadShell(threadId),
-        upstream,
-      );
+      const thread = yield* projections.getThreadShell(threadId);
+      const fencingContext = yield* FencingService.resolveAgentToolsFencingContext({
+        fencing,
+        thread,
+        projectId: thread?.projectId,
+      });
+      return gatewayStillAllows(yield* settings.getSettings, thread, upstream, fencingContext);
     },
     (effect) => effect.pipe(Effect.orElseSucceed(() => false)),
   );
