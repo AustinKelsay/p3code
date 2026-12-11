@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import { DEFAULT_SERVER_SETTINGS, McpServerName } from "@t3tools/contracts";
 
-import { gatewayStillAllows } from "./mcpGatewayPolicy.ts";
+import { gatewayCandidate, gatewayStillAllows } from "./mcpGatewayPolicy.ts";
 
 const settingsWith = (url: string, authorization: string) => ({
   ...DEFAULT_SERVER_SETTINGS,
@@ -43,4 +43,17 @@ it("allows a route whose config is the configured one with its references expand
   assert.isFalse(
     gatewayStillAllows(settingsWith("${NOTES_URL}", "Token ${TOKEN}"), thread, routed),
   );
+});
+
+it("blocks non-private MCP servers on fenced threads and allows explicitly private ones", () => {
+  const thread = { projectId: null };
+  const settings = settingsWith("https://notes.example/mcp", "Bearer abc123");
+  const blockedFence = { fenced: true, privateMcpServerNames: new Set<string>() };
+  const allowedFence = { fenced: true, privateMcpServerNames: new Set(["notes"]) };
+
+  assert.isFalse(gatewayStillAllows(settings, thread, routed, blockedFence));
+  assert.isUndefined(gatewayCandidate(settings, thread, "notes", blockedFence));
+
+  assert.isTrue(gatewayStillAllows(settings, thread, routed, allowedFence));
+  assert.isDefined(gatewayCandidate(settings, thread, "notes", allowedFence));
 });

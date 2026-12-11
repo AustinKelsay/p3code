@@ -387,6 +387,67 @@ describe("FencingService", () => {
       ).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect(
+    "defaults MCP servers to cloud, persists private MCP opt-in, and fails closed when corrupt",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const tempBase = yield* fs.makeTempDirectoryScoped({ prefix: "t3-fencing-mcp-test-" });
+          const fencingLayer = FencingService.layer.pipe(
+            Layer.provide(ServerConfig.ServerConfig.layerTest(tempBase, tempBase)),
+            Layer.provide(NodeServices.layer),
+          );
+
+          yield* Effect.gen(function* () {
+            const fencing = yield* FencingService.FencingService;
+            assert.equal(yield* fencing.isMcpServerPrivate("linear"), false);
+            assert.equal(yield* fencing.isMcpServerPrivate("obsidian"), false);
+            yield* fencing.setMcpServerPrivate("obsidian", true);
+            yield* fencing.setMcpServerPrivate("linear", true);
+            yield* fencing.setMcpServerPrivate("linear", false);
+            assert.equal(yield* fencing.isMcpServerPrivate("obsidian"), true);
+            assert.equal(yield* fencing.isMcpServerPrivate("linear"), false);
+          }).pipe(Effect.provide(fencingLayer));
+
+          const reloaded = yield* Effect.gen(function* () {
+            const fencing = yield* FencingService.FencingService;
+            return {
+              obsidian: yield* fencing.isMcpServerPrivate("obsidian"),
+              linear: yield* fencing.isMcpServerPrivate("linear"),
+              names: [...(yield* fencing.getPrivateMcpServerNames)],
+            };
+          }).pipe(Effect.provide(fencingLayer));
+          assert.deepEqual(reloaded, {
+            obsidian: true,
+            linear: false,
+            names: ["obsidian"],
+          });
+
+          const corruptResult = yield* Effect.gen(function* () {
+            const fencing = yield* FencingService.FencingService;
+            const writeExit = yield* Effect.exit(fencing.setMcpServerPrivate("obsidian", true));
+            return {
+              writeTag: writeExit._tag,
+              isPrivate: yield* fencing.isMcpServerPrivate("obsidian"),
+              names: [...(yield* fencing.getPrivateMcpServerNames)],
+            };
+          }).pipe(
+            Effect.provide(
+              FencingService.FencingService.layerTest({ privateMcpServerNames: ["obsidian"] }, [], {
+                corrupt: true,
+              }),
+            ),
+          );
+          assert.deepEqual(corruptResult, {
+            writeTag: "Failure",
+            isPrivate: false,
+            names: [],
+          });
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("defaults all text generators to non-private until explicitly marked private", () =>
     Effect.gen(function* () {
       const fencing = yield* FencingService.FencingService;

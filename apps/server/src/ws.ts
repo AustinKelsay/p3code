@@ -240,6 +240,7 @@ import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as ManagedProviders from "./policy/managedProviders.ts";
+import * as FencingService from "./fencing/FencingService.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import { invalidateSettingsSecrets } from "./sourceControl/sourceControlHostSecrets.ts";
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
@@ -2044,6 +2045,7 @@ export const layerWsRpc = (
       const mcpAppRequests = yield* McpAppRequests.McpAppRequests;
       const mcpSignIn = yield* McpSignIn.McpSignIn;
       const agentMcpServers = yield* AgentMcpServers.AgentMcpServers;
+      const fencingService = yield* Effect.serviceOption(FencingService.FencingService);
       const analytics = yield* AnalyticsService.AnalyticsService;
       const originProps = clientAnalyticsProps;
       const recordClientCommandAnalytics = (command: OrchestrationV2Command) => {
@@ -3666,12 +3668,27 @@ export const layerWsRpc = (
               { concurrency: "unbounded", discard: true },
             );
           }
+          const threadShell =
+            input.threadId === undefined
+              ? null
+              : yield* threadManagement
+                  .getShellSnapshot({ location: "active", threadIds: [input.threadId] })
+                  .pipe(
+                    Effect.map((snapshot) => snapshot.threads[0] ?? null),
+                    Effect.orElseSucceed(() => null),
+                  );
+          const fencingContext = yield* FencingService.resolveAgentToolsFencingContext({
+            fencing: fencingService,
+            thread: threadShell ?? thread,
+            projectId,
+          });
           return listAgentTools({
             settings: yield* serverSettings.getSettings,
             projectId,
             overrides: thread?.toolOverrides,
             providers: yield* providerRegistry.getProviders,
             cwd,
+            fencing: fencingContext,
           });
         }),
         [WS_METHODS.threadHandoffOptions]: ({ threadId }) =>

@@ -17,6 +17,8 @@ export interface FencingState {
   readonly fencedProjectIds: ReadonlyArray<string>;
   readonly fencedThreadIds: ReadonlyArray<string>;
   readonly unfencedThreadIds: ReadonlyArray<string>;
+  /** Explicit opt-in list of MCP server names allowed in fenced threads/projects. */
+  readonly privateMcpServerNames?: ReadonlyArray<string>;
   /** Dedicated private text generation model override for fenced threads/projects. */
   readonly privateTextGenerationModelSelection?: ModelSelection | null;
 }
@@ -65,6 +67,14 @@ export function isProviderPrivateInSnapshot(
   if (!state) return false;
   if (state.cloudProviderInstanceIds.includes(providerInstanceId)) return false;
   return state.privateProviderInstanceIds.includes(providerInstanceId);
+}
+
+export function isMcpServerPrivateInSnapshot(
+  snapshot: FencingSnapshot | undefined,
+  serverName: string,
+): boolean {
+  if (snapshot?.corrupt === true) return false;
+  return snapshot?.state.privateMcpServerNames?.includes(serverName) === true;
 }
 
 export function isProjectFencedInSnapshot(
@@ -369,6 +379,11 @@ type FencingMutation =
   | { readonly action: "set_project_fenced"; readonly projectId: string; readonly fenced: boolean }
   | { readonly action: "set_thread_fenced"; readonly threadId: string; readonly fenced: boolean }
   | {
+      readonly action: "set_mcp_server_private";
+      readonly serverName: string;
+      readonly isPrivate: boolean;
+    }
+  | {
       readonly action: "set_private_text_generation_model";
       readonly modelSelection: ModelSelection | null;
     }
@@ -481,5 +496,17 @@ export function setPrivateTextGenerationModelSelection(
   return mutateFencing(environmentId, {
     action: "set_private_text_generation_model",
     modelSelection,
+  });
+}
+
+export function setMcpServerPrivateDetailed(
+  environmentId: EnvironmentId,
+  serverName: string,
+  isPrivate: boolean,
+) {
+  return mutateFencingDetailed(environmentId, {
+    action: "set_mcp_server_private",
+    serverName,
+    isPrivate,
   });
 }

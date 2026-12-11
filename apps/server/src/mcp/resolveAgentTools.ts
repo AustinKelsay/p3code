@@ -20,6 +20,18 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
 
 /**
+ * Privacy fencing context for MCP tool resolution.
+ * When `fenced` is true, only MCP servers explicitly listed in `privateMcpServerNames`
+ * are passed to the session, and any non-private agent-config MCP servers in
+ * `knownAgentMcpServerNames` are added to `disabledAgentMcpServers`.
+ */
+export interface AgentToolsFencingContext {
+  readonly fenced: boolean;
+  readonly privateMcpServerNames: ReadonlySet<string>;
+  readonly knownAgentMcpServerNames?: ReadonlyArray<string> | undefined;
+}
+
+/**
  * A thread's tools from secret-materialized settings: project overrides, then
  * the thread's own, disabled servers dropped. The fingerprint covers the full
  * config (a rotated secret counts) and is only compared, never sent.
@@ -28,17 +40,26 @@ export function resolveAgentTools(
   settings: ServerSettings,
   projectId: ProjectId | null,
   threadOverrides?: ThreadToolOverrides,
+  fencing?: AgentToolsFencingContext,
 ): McpProviderSessionTools {
   const effective = applyThreadToolOverrides(
     resolveProjectSettings(settings, projectId).settings,
     threadOverrides,
   );
   const servers: ResolvedMcpServer[] = Object.entries(effective.mcpServers)
-    .filter(([, server]) => server.enabled)
+    .filter(
+      ([name, server]) =>
+        server.enabled && (!fencing?.fenced || fencing.privateMcpServerNames.has(name)),
+    )
     .map(([name, server]) => ({ name, transport: server.transport }))
     .toSorted((left, right) => left.name.localeCompare(right.name));
   // A server T3 itself gives the agent has its own switch; the list only reaches the agent's own.
-  const agentServersOff = settings.disabledAgentMcpServers.filter(
+  const fencedAgentServersOff = fencing?.fenced
+    ? (fencing.knownAgentMcpServerNames ?? []).filter(
+        (name) => !fencing.privateMcpServerNames.has(name),
+      )
+    : [];
+  const agentServersOff = [...settings.disabledAgentMcpServers, ...fencedAgentServersOff].filter(
     (name) => !isT3McpServer(settings, name),
   );
   return agentTools(servers, effective.disabledSkills, agentServersOff);
@@ -78,6 +99,7 @@ export function listAgentTools(input: {
   readonly providers: ReadonlyArray<ServerProvider>;
   /** The folder the thread's agents work in; its scanned skills replace the machine's, as in the composer. */
   readonly cwd?: string | undefined;
+  readonly fencing?: AgentToolsFencingContext | undefined;
 }): AgentToolsList {
   const project = resolveProjectSettings(input.settings, input.projectId).settings;
   const effective = applyThreadToolOverrides(project, input.overrides);
@@ -88,12 +110,14 @@ export function listAgentTools(input: {
   const mcpServers = Object.entries(project.mcpServers)
     .map(([name, server]): AgentToolsMcpServer => {
       const own = projectEntries !== undefined && Object.hasOwn(projectEntries, name);
+      const allowedByFence =
+        !input.fencing?.fenced || input.fencing.privateMcpServerNames.has(name);
       return {
         name,
         summary: mcpServerTransportSummary(server.transport),
         definedBy: own && projectEntries[name]!.transport !== undefined ? "project" : "settings",
         settingsEnabled: server.enabled,
-        enabled: effective.mcpServers[name]!.enabled,
+        enabled: effective.mcpServers[name]!.enabled && allowedByFence,
       };
     })
     .toSorted(byName);
