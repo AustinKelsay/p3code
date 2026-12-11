@@ -143,7 +143,11 @@ export const make = Effect.gen(function* () {
           !requirePrivate || (yield* isProviderPrivateIfConfigured(selection.instanceId));
         const textGenerator = yield* textGenerators.runner(selection.instanceId);
         const rejectedId = selection.instanceId;
-        if (textGenerator !== undefined && operation !== "generateReviewGuide" && isSelectionPrivate) {
+        if (
+          textGenerator !== undefined &&
+          operation !== "generateReviewGuide" &&
+          isSelectionPrivate
+        ) {
           if (!requirePrivate) {
             return yield* invoke(
               TextGenerationOperations.fromRunner("TextGenerator", textGenerator),
@@ -159,10 +163,14 @@ export const make = Effect.gen(function* () {
           }
         }
         const instances = yield* registry.listInstances;
-        const snapshots = yield* Effect.forEach(instances, (instance) => instance.snapshot.getSnapshot);
+        const snapshots = yield* Effect.forEach(
+          instances,
+          (instance) => instance.snapshot.getSnapshot,
+        );
         const investigates = (instanceId: string) =>
           instances.some(
-            (instance) => instance.instanceId === instanceId && instance.investigatesCheckout === true,
+            (instance) =>
+              instance.instanceId === instanceId && instance.investigatesCheckout === true,
           );
         const now = DateTime.toEpochMillis(yield* DateTime.now);
         const selected = snapshots.find((provider) => provider.instanceId === selection.instanceId);
@@ -256,11 +264,7 @@ export const make = Effect.gen(function* () {
             detail: FENCED_TEXT_GENERATION_UNAVAILABLE_DETAIL,
           });
         }
-        if (
-          requirePrivate &&
-          textGenerator !== undefined &&
-          selection.instanceId === rejectedId
-        ) {
+        if (requirePrivate && textGenerator !== undefined && selection.instanceId === rejectedId) {
           return yield* new TextGenerationError({
             operation,
             detail: FENCED_TEXT_GENERATION_UNAVAILABLE_DETAIL,
