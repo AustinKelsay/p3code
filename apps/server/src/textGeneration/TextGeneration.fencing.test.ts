@@ -52,6 +52,7 @@ function makeSnapshot(input: {
 function makeTestLayer(options: {
   readonly called: Ref.Ref<Array<string>>;
   readonly snapshots: ReadonlyArray<ServerProvider>;
+  readonly investigatesByInstance?: Readonly<Record<string, boolean>>;
   readonly textGenerators?: Record<
     string,
     {
@@ -85,6 +86,7 @@ function makeTestLayer(options: {
 
   const instances = options.snapshots.map((snapshot) => ({
     instanceId: snapshot.instanceId,
+    investigatesCheckout: options.investigatesByInstance?.[snapshot.instanceId] ?? true,
     snapshot: { getSnapshot: Effect.succeed(snapshot) },
     textGeneration: {
       generateBranchName: () =>
@@ -353,6 +355,50 @@ describe("TextGeneration central fencing", () => {
         assert.deepEqual(yield* Ref.get(called), [
           `textgen:${CLOUD_GENERATOR_ID}:openai/gpt-4o-mini`,
         ]);
+      }),
+  );
+
+  it.effect(
+    "does not fall back to a cloud checkout-investigating agent when a fenced review guide targets a non-investigating private agent",
+    () =>
+      Effect.gen(function* () {
+        const called = yield* Ref.make<Array<string>>([]);
+        const layer = makeTestLayer({
+          called,
+          snapshots: [
+            makeSnapshot({
+              instanceId: CLOUD_PROVIDER_ID,
+              driver: "codex",
+              modelSlug: "gpt-5.3-codex",
+            }),
+            makeSnapshot({
+              instanceId: PRIVATE_PROVIDER_ID,
+              driver: "opencode",
+              modelSlug: "local-qwen",
+            }),
+          ],
+          investigatesByInstance: {
+            [CLOUD_PROVIDER_ID]: true,
+            [PRIVATE_PROVIDER_ID]: false,
+          },
+          fencingState: {
+            privateProviderInstanceIds: [PRIVATE_PROVIDER_ID],
+          },
+        });
+
+        const exit = yield* Effect.exit(
+          Effect.gen(function* () {
+            const tg = yield* TextGeneration.TextGeneration;
+            return yield* tg.generateReviewGuide({
+              cwd: "/tmp",
+              modelSelection: { instanceId: PRIVATE_PROVIDER_ID, model: "local-qwen" },
+              projectId: FENCED_PROJECT_ID,
+            } as never);
+          }).pipe(Effect.provide(layer)),
+        );
+
+        assert.equal(exit._tag, "Failure");
+        assert.deepEqual(yield* Ref.get(called), []);
       }),
   );
 });
