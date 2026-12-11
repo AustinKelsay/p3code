@@ -886,6 +886,7 @@ const unreadableSettings =
 
 function runBrowserAccessScenario(input: {
   readonly isolationSupported?: boolean;
+  readonly trustNativeTools?: boolean;
   readonly enableAgentBrowserAccess: boolean;
   readonly projectOverride: boolean;
   readonly deviceOverride?: boolean;
@@ -950,6 +951,9 @@ function runBrowserAccessScenario(input: {
                 supportsManagedMcpOnly: input.isolationSupported,
                 fencingLayer: FencingService.layerTest({
                   privateProviderInstanceIds: [modelSelection.instanceId],
+                  trustedNativeToolProviderIds: input.trustNativeTools
+                    ? [modelSelection.instanceId]
+                    : [],
                   fencedThreadIds: [threadId],
                 }),
               }),
@@ -1777,6 +1781,22 @@ it.effect("requires native MCP isolation even with an empty list or unreadable s
   Effect.gen(function* () {
     const base = { enableAgentBrowserAccess: false, projectOverride: false };
     assert.isUndefined(yield* runBrowserAccessScenario({ ...base, isolationSupported: false }));
+    const trusted = yield* runBrowserAccessScenario({
+      ...base,
+      isolationSupported: false,
+      trustNativeTools: true,
+      disabledAgentMcpServers: ["disabled-native"],
+      mcpServers: {
+        unapproved: {
+          enabled: true,
+          transport: { type: "http", url: "https://example.test/mcp", headers: [] },
+        },
+      },
+    });
+    assert.equal(trusted?.toolMode, "trusted");
+    assert.isUndefined(trusted?.tools?.managedOnly);
+    assert.deepEqual(trusted?.tools?.servers, []);
+    assert.deepEqual(trusted?.tools?.disabledAgentMcpServers, ["disabled-native"]);
     assert.isUndefined(
       yield* runBrowserAccessScenario({ ...base, isolationSupported: true, createThread: false }),
     );
@@ -1798,57 +1818,71 @@ it.effect("requires native MCP isolation even with an empty list or unreadable s
   }),
 );
 
-it.effect(
-  "refuses to resume a live process that inherited tools before its thread was locked",
-  () =>
-    Effect.gen(function* () {
-      const state = yield* Ref.make(emptyState);
-      const fencing = yield* FencingService.pipe(
-        Effect.provide(
-          FencingService.layerTest({ privateProviderInstanceIds: [modelSelection.instanceId] }),
-        ),
-      );
-      const threadId = ThreadId.make("thread-locked-while-live");
-      yield* fencing.setThreadFenced(threadId, false);
-      yield* Effect.gen(function* () {
-        const idAllocator = yield* IdAllocator.IdAllocatorV2;
-        const eventSink = yield* EventSink.EventSinkV2;
-        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
-        const providerSessionId = yield* idAllocator.allocate.providerSession({
-          providerInstanceId: modelSelection.instanceId,
+it.effect.each([
+  { name: "blocks a live session after native tool trust is revoked", initiallyTrusted: true },
+  {
+    name: "refuses to resume a live process that inherited tools before its thread was locked",
+    initiallyTrusted: false,
+  },
+])("$name", ({ initiallyTrusted }) =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const fencing = yield* FencingService.pipe(
+      Effect.provide(
+        FencingService.layerTest({ privateProviderInstanceIds: [modelSelection.instanceId] }),
+      ),
+    );
+    const threadId = ThreadId.make("thread-locked-while-live");
+    if (initiallyTrusted) yield* fencing.setNativeToolTrust(modelSelection.instanceId, true);
+    else yield* fencing.setThreadFenced(threadId, false);
+    yield* Effect.gen(function* () {
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      const runtime = yield* manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const resume = () =>
+        runtime.resumeThread({
           threadId,
+          providerThread: makeProviderThread({ idAllocator, threadId, providerSessionId, now }),
         });
-        const now = yield* DateTime.now;
-        yield* eventSink.write({
-          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
-        });
-        const runtime = yield* manager.open({
-          threadId,
-          providerSessionId,
-          modelSelection,
-          runtimePolicy,
-        });
+      if (initiallyTrusted) {
+        yield* resume();
+        assert.equal((yield* Ref.get(state)).resumeCount, 1);
+        yield* fencing.setNativeToolTrust(modelSelection.instanceId, false);
+      } else {
         yield* fencing.setThreadFenced(threadId, true);
-        const error = yield* Effect.flip(
-          runtime.resumeThread({
-            threadId,
-            providerThread: makeProviderThread({ idAllocator, threadId, providerSessionId, now }),
-          }),
-        );
-        assert.include(error.message, "predates the privacy lock");
-        assert.equal((yield* Ref.get(state)).resumeCount, 0);
-      }).pipe(
-        Effect.provide(
-          layerTest({
-            state,
-            idleTimeoutMs: 60_000,
-            fencingLayer: Layer.succeed(FencingService, fencing),
-            serverSettingsLayer: ServerSettings.layerTest(),
-            supportsManagedMcpOnly: true,
-          }),
-        ),
+      }
+      const error = yield* Effect.flip(resume());
+      assert.include(
+        error.message,
+        initiallyTrusted ? "explicitly trust" : "predates the privacy lock",
       );
-    }),
+      assert.equal((yield* Ref.get(state)).resumeCount, initiallyTrusted ? 1 : 0);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60_000,
+          fencingLayer: Layer.succeed(FencingService, fencing),
+          serverSettingsLayer: ServerSettings.layerTest(),
+          supportsManagedMcpOnly: !initiallyTrusted,
+        }),
+      ),
+    );
+  }),
 );
 
 it.effect("ProviderSessionManagerV2 honors a project browser-access opt-out", () =>

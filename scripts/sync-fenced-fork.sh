@@ -305,6 +305,7 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
 
   echo "==> Running fencing, telemetry, MCP, and update guardrail test suites..."
   vp test run \
+    apps/server/src/auth/EnvironmentAuth.test.ts \
     apps/server/src/fencing/FencingService.test.ts \
     apps/web/src/state/fencing.test.ts \
     apps/server/src/textGeneration/TextGeneration.fencing.test.ts \

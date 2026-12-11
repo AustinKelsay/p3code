@@ -56,6 +56,8 @@ export const EMPTY_MCP_PROVIDER_SESSION_TOOLS: McpProviderSessionTools = {
   fingerprint: "",
 };
 
+export type SessionToolMode = "open" | "managed" | "trusted";
+
 export interface McpProviderSessionConfig {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -69,6 +71,8 @@ export interface McpProviderSessionConfig {
   readonly agentDeviceEnvironment?: Readonly<Record<string, string>>;
   /** True while a delegated task this thread started will wake it with its result. */
   readonly hasPendingWake?: Effect.Effect<boolean>;
+  /** The policy used to prepare this credential, including for an empty tool list. */
+  readonly toolMode?: SessionToolMode;
   /** The user's servers and skill switches; absent means none. */
   readonly tools?: McpProviderSessionTools;
   /**

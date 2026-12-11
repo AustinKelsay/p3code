@@ -783,7 +783,7 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
   canRunCrossProviderChildTask: Schema.Boolean,
   /** Whether this provider is private (inside the fence). Cloud providers are false. */
   private: Schema.optional(Schema.Boolean),
-  /** This peer enforces private launches and the adapter can isolate MCP tools. */
+  /** This peer enforces private launches and its tool policy permits this instance. */
   privateLaunch: Schema.optionalKey(Schema.Boolean),
   constraints: Schema.Array(Schema.String),
 });

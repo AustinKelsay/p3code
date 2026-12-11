@@ -55,6 +55,9 @@ export const FencingStateSchema = Schema.Struct({
   privateProviderInstanceIds: Schema.Array(Schema.String).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),
   ),
+  trustedNativeToolProviderIds: Schema.Array(Schema.String).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([])),
+  ),
   cloudProviderInstanceIds: Schema.Array(Schema.String).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),
   ),
@@ -82,6 +85,7 @@ export type FencingState = typeof FencingStateSchema.Type;
 const EMPTY_FENCING_STATE: FencingState = {
   privateProviderInstanceIds: [],
   cloudProviderInstanceIds: [],
+  trustedNativeToolProviderIds: [],
   fencedProjectIds: [],
   fencedThreadIds: [],
   unfencedThreadIds: [],
@@ -195,6 +199,10 @@ function applySetProviderPrivate(
     privateProviderInstanceIds: isPrivate
       ? addUnique(state.privateProviderInstanceIds, providerInstanceId)
       : removeValue(state.privateProviderInstanceIds, providerInstanceId),
+    trustedNativeToolProviderIds:
+      isPrivate && isProviderPrivateInState(state, providerInstanceId)
+        ? state.trustedNativeToolProviderIds
+        : removeValue(state.trustedNativeToolProviderIds, providerInstanceId),
     cloudProviderInstanceIds: isPrivate
       ? removeValue(state.cloudProviderInstanceIds, providerInstanceId)
       : addUnique(state.cloudProviderInstanceIds, providerInstanceId),
@@ -278,6 +286,14 @@ export class FencingService extends Context.Service<
       providerInstanceId: string,
       isPrivate: boolean,
     ) => Effect.Effect<FencingSnapshot, FencingPersistenceError>;
+    readonly setNativeToolTrust: (
+      providerInstanceId: string,
+      trusted: boolean,
+    ) => Effect.Effect<FencingSnapshot, FencingPersistenceError>;
+    readonly fencedToolMode: (
+      providerInstanceId: string,
+      supportsIsolation: boolean,
+    ) => Effect.Effect<"managed" | "trusted" | null>;
     readonly setProjectFenced: (
       projectId: string,
       fenced: boolean,
@@ -490,6 +506,26 @@ function buildService(input: {
           }),
         ),
     ),
+    setNativeToolTrust: Effect.fn("FencingService.setNativeToolTrust")(
+      (id: string, trusted: boolean) =>
+        mutate((state) => ({
+          ...state,
+          trustedNativeToolProviderIds:
+            trusted && isProviderPrivateInState(state, id)
+              ? addUnique(state.trustedNativeToolProviderIds, id)
+              : removeValue(state.trustedNativeToolProviderIds, id),
+        })),
+    ),
+    fencedToolMode: Effect.fn("FencingService.fencedToolMode")(function* (
+      id: string,
+      supportsIsolation: boolean,
+    ) {
+      if (yield* Ref.get(input.corruptRef)) return null;
+      const state = yield* Ref.get(input.stateRef);
+      if (!isProviderPrivateInState(state, id)) return null;
+      if (supportsIsolation) return "managed" as const;
+      return state.trustedNativeToolProviderIds.includes(id) ? ("trusted" as const) : null;
+    }),
     setProjectFenced: Effect.fn("FencingService.setProjectFenced")(
       (projectId: string, fenced: boolean) =>
         mutate((state) => applySetProjectFenced(state, projectId, fenced)),

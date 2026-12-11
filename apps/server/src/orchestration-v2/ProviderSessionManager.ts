@@ -62,6 +62,7 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import {
   EMPTY_MCP_PROVIDER_SESSION_TOOLS,
   type McpProviderSessionTools,
+  type SessionToolMode,
 } from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as FencingService from "../fencing/FencingService.ts";
@@ -364,7 +365,7 @@ export class ProviderSessionManagerV2 extends Context.Service<
 >()("t3/orchestration-v2/ProviderSessionManager/ProviderSessionManagerV2") {}
 
 interface LiveSessionEntry {
-  readonly isolatedAtOpen: boolean;
+  readonly toolModeAtOpen: SessionToolMode;
   readonly attachedThreadIds: ReadonlySet<ThreadId>;
   readonly loadedProviderThreadKeyByThread: ReadonlyMap<ThreadId, string>;
   /** Scope revocation to recorded credential ids so superseded sessions cannot revoke replacements opened before detach. */
@@ -723,7 +724,7 @@ export const layerWithOptions = (
         );
       const maxIdlePinMs = Math.max(0, options.maxIdlePinMs ?? DEFAULT_MAX_IDLE_PIN_MS);
       interface PreparedMcpCredential {
-        readonly isolated: boolean;
+        readonly mode: SessionToolMode;
         readonly mcpCredentialId: string | undefined;
         readonly issued: boolean;
       }
@@ -763,8 +764,19 @@ export const layerWithOptions = (
             readonly endpoint: string;
             readonly authorizationHeader: string;
           },
-          tools: McpProviderSessionTools,
+          filtered: McpProviderSessionTools,
+          mode: SessionToolMode,
         ) {
+          // P3 has already filtered both kinds of fenced session. Only an
+          // isolating adapter can promise managed-only tools to its runtime.
+          const tools =
+            mode === "trusted"
+              ? agentTools(
+                  filtered.servers,
+                  filtered.disabledSkills,
+                  filtered.disabledAgentMcpServers,
+                )
+              : filtered;
           if (Option.isNone(mcpGateway)) return tools;
           return yield* mcpGateway.value.route({
             enabled: yield* mcpGatewayEnabled,
@@ -785,37 +797,48 @@ export const layerWithOptions = (
                 mcpGateway.value.signInRequired(threadId, server),
             };
       const mcpPrepareLock = yield* KeyedLock.make<ThreadId>();
-      // Check the actual adapter before starting a process. A provider's Private label
-      // says where inference runs, not which other MCP clients its CLI will launch.
-      const requiresIsolation = Effect.fn("ProviderSessionManagerV2.requiresIsolation")(function* (
+      // Pin the launch policy to the process. A later grant must never promote
+      // an open process that already received unfiltered P3 servers.
+      type SessionToolPolicy =
+        | { readonly supportsIsolation: boolean }
+        | { readonly openedWith: SessionToolMode };
+      const toolModeFor = Effect.fn("ProviderSessionManagerV2.toolModeFor")(function* (
         threadId: ThreadId,
         instanceId: ProviderInstanceId,
+        policy: SessionToolPolicy,
       ) {
-        if (Option.isNone(fencingService)) return false;
+        if (Option.isNone(fencingService)) return "open" as const;
         const fencing = fencingService.value;
         const shell = yield* projectionStore
           .getThreadShell(threadId)
           .pipe(Effect.orElseSucceed(() => null));
         if (!shell) return yield* Effect.fail("Could not verify this conversation's privacy");
-        if (!(yield* fencing.resolveThreadFence(shell)).fenced) return false;
-        if (!(yield* fencing.isProviderPrivate(instanceId)))
-          return yield* Effect.fail("Choose a private provider for this fenced conversation");
-        return true;
+        const fenced = (yield* fencing.resolveThreadFence(shell)).fenced;
+        if ("openedWith" in policy && fenced !== (policy.openedWith !== "open"))
+          return yield* Effect.fail(
+            "This session predates the privacy lock. Reopen it before continuing",
+          );
+        if (!fenced) return "open" as const;
+        const mode = yield* fencing.fencedToolMode(
+          instanceId,
+          "openedWith" in policy ? policy.openedWith === "managed" : policy.supportsIsolation,
+        );
+        if (mode !== null) return mode;
+        return yield* Effect.fail(
+          "Choose a private provider with isolated tools or explicitly trust this private provider’s own tools in Settings → Providers.",
+        );
       });
       /** Serialize prepares per thread so concurrent rotations cannot revoke each other's credentials. */
       const prepareMcpSession = (
         threadId: ThreadId,
         providerInstanceId: ProviderInstanceId,
-        supportsIsolation: boolean,
+        policy: SessionToolPolicy,
       ): Effect.Effect<PreparedMcpCredential, string> =>
         mcpPrepareLock.withLock(
           threadId,
           Effect.gen(function* () {
-            const strict = yield* requiresIsolation(threadId, providerInstanceId);
-            if (strict && !supportsIsolation)
-              return yield* Effect.fail(
-                "This provider session cannot isolate MCP tools. Choose a private provider that supports fenced sessions.",
-              );
+            const mode = yield* toolModeFor(threadId, providerInstanceId, policy);
+            const strict = mode !== "open";
             // Live providers build MCP clients once; reuse credentials across workspace handoffs.
             const {
               browser: browserToolsAvailable,
@@ -878,12 +901,14 @@ export const layerWithOptions = (
                 yield* Effect.gen(function* () {
                   yield* mcpSessions.set({
                     ...existing,
+                    toolMode: mode,
                     ...gatewaySignInRequiredFor(threadId),
                     tools: yield* routeThroughGateway(
                       threadId,
                       providerInstanceId,
                       existing,
                       tools,
+                      mode,
                     ),
                   });
                 }).pipe(
@@ -894,7 +919,7 @@ export const layerWithOptions = (
                   ),
                 );
                 return {
-                  isolated: strict,
+                  mode,
                   mcpCredentialId: existing.providerSessionId,
                   issued: false,
                 };
@@ -920,12 +945,14 @@ export const layerWithOptions = (
             });
             yield* mcpSessions.set({
               ...credential.config,
+              toolMode: mode,
               ...gatewaySignInRequiredFor(threadId),
               tools: yield* routeThroughGateway(
                 threadId,
                 providerInstanceId,
                 credential.config,
                 tools,
+                mode,
               ),
               hasPendingWake: projectionStore
                 .getThreadRecords(threadId, ["runs", "subagents"])
@@ -936,7 +963,7 @@ export const layerWithOptions = (
             });
             reserveMcpCredential(threadId, credential.config.providerSessionId);
             return {
-              isolated: strict,
+              mode,
               mcpCredentialId: credential.config.providerSessionId,
               issued: true,
             };
@@ -2229,11 +2256,9 @@ export const layerWithOptions = (
             if (attached !== undefined) {
               const prepared = yield* withActivityError(
                 input.providerSessionId,
-                prepareMcpSession(
-                  input.threadId,
-                  input.providerInstanceId,
-                  attached.isolatedAtOpen,
-                ),
+                prepareMcpSession(input.threadId, input.providerInstanceId, {
+                  openedWith: attached.toolModeAtOpen,
+                }),
               );
               preparedForCleanup = prepared;
               if (prepared.mcpCredentialId !== undefined) {
@@ -2799,7 +2824,7 @@ export const layerWithOptions = (
 
       const decorateRuntime = (
         runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
-        isolatedAtOpen: boolean,
+        toolModeAtOpen: SessionToolMode,
         eventSubscribers: Ref.Ref<
           ReadonlyMap<number, Queue.Queue<ProviderSessionEventSignal, Cause.Done>>
         >,
@@ -2820,15 +2845,18 @@ export const layerWithOptions = (
         // operation, even for a live process opened before a lock or trust change.
         const verifyLiveTools = Effect.fn("ProviderSessionManagerV2.verifyLiveTools")(
           function* (threadId: ThreadId, refresh = false) {
-            if (!(yield* requiresIsolation(threadId, runtime.instanceId))) return;
+            const mode = yield* toolModeFor(threadId, runtime.instanceId, {
+              openedWith: toolModeAtOpen,
+            });
+            if (mode === "open") return;
             yield* mcpPrepareLock.withLock(
               threadId,
               Effect.gen(function* () {
                 const current = yield* mcpSessions.read(threadId);
                 if (
-                  !isolatedAtOpen ||
                   current?.providerInstanceId !== runtime.instanceId ||
-                  !current.tools?.managedOnly
+                  current.toolMode !== mode ||
+                  !current.tools
                 ) {
                   return yield* Effect.fail(
                     "This session predates the privacy lock. Reopen it before continuing",
@@ -2842,6 +2870,7 @@ export const layerWithOptions = (
                   runtime.instanceId,
                   current,
                   tools,
+                  mode,
                 );
                 if (routed.fingerprint === current.tools.fingerprint) return;
                 if (!refresh)
@@ -3664,7 +3693,7 @@ export const layerWithOptions = (
               const prepared = yield* prepareMcpSession(
                 input.threadId,
                 input.modelSelection.instanceId,
-                adapter.supportsManagedMcpOnly === true,
+                { supportsIsolation: adapter.supportsManagedMcpOnly === true },
               ).pipe(
                 Effect.mapError(
                   (cause) =>
@@ -3751,9 +3780,9 @@ export const layerWithOptions = (
               const eventSubscribers = yield* Ref.make<
                 ReadonlyMap<number, Queue.Queue<ProviderSessionEventSignal, Cause.Done>>
               >(new Map());
-              const exposedRuntime = decorateRuntime(runtime, prepared.isolated, eventSubscribers);
+              const exposedRuntime = decorateRuntime(runtime, prepared.mode, eventSubscribers);
               const entry: LiveSessionEntry = {
-                isolatedAtOpen: prepared.isolated,
+                toolModeAtOpen: prepared.mode,
                 attachedThreadIds: new Set([input.threadId]),
                 loadedProviderThreadKeyByThread: new Map(),
                 mcpCredentialIdByThread:

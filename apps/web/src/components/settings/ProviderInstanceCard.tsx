@@ -92,6 +92,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
   isProviderPrivateInSnapshot,
   setProviderPrivateDetailed,
+  setNativeToolTrustDetailed,
   useFencingSnapshot,
 } from "../../state/fencing";
 
@@ -113,8 +114,11 @@ export function ProviderPrivacySettingsRow({
   const gt = useGT();
   const snapshot = useFencingSnapshot(environmentId);
   const isPrivate = isProviderPrivateInSnapshot(snapshot, instanceId, displayName, driver);
-  const togglePrivate = (nextPrivate: boolean) => {
-    void setProviderPrivateDetailed(environmentId, instanceId, nextPrivate).then((outcome) => {
+  const isolatesTools = driver === "claudeAgent" || driver === "pi";
+  const trustLabel = gt`Trust this provider’s own tools`;
+  const toggle = (setting: "private" | "tools", checked: boolean) => {
+    const save = setting === "private" ? setProviderPrivateDetailed : setNativeToolTrustDetailed;
+    void save(environmentId, instanceId, checked).then((outcome) => {
       if (!outcome.ok) {
         toastManager.add({
           type: "error",
@@ -122,31 +126,41 @@ export function ProviderPrivacySettingsRow({
           description: `${outcome.environmentLabel}: ${outcome.error}`,
           actionProps: {
             children: gt`Retry`,
-            onClick: () => togglePrivate(nextPrivate),
+            onClick: () => toggle(setting, checked),
           },
         });
       }
     });
   };
   return (
-    <SettingsRow
-      title={gt`Private provider (fenced)`}
-      description={
-        driver === "claudeAgent" || driver === "pi"
-          ? gt`Private providers automatically lock conversations. Turning this off keeps existing private conversations locked.`
-          : gt`Marking this provider private locks its conversations. This integration cannot isolate MCP tools, so you’ll need another private provider to continue them. Turning this off keeps existing conversations locked.`
-      }
-      control={
-        <Switch
-          checked={isPrivate}
-          disabled={disabled}
-          onCheckedChange={(checked) => {
-            togglePrivate(Boolean(checked));
-          }}
-          aria-label={gt`Private provider fencing for ${{ provider: displayName }}`}
+    <>
+      <SettingsRow
+        title={gt`Private provider (fenced)`}
+        description={gt`Private providers automatically lock conversations. Turning this off keeps existing private conversations locked.`}
+        control={
+          <Switch
+            checked={isPrivate}
+            disabled={disabled}
+            onCheckedChange={(checked) => toggle("private", Boolean(checked))}
+            aria-label={gt`Private provider fencing for ${{ provider: displayName }}`}
+          />
+        }
+      />
+      {isPrivate && !isolatesTools && (
+        <SettingsRow
+          title={trustLabel}
+          description={gt`Required for fenced conversations with this provider. Tools loaded by the provider, project or plugins can send data outside P3’s control. P3 still filters the tools it supplies.`}
+          control={
+            <Switch
+              checked={snapshot.state.trustedNativeToolProviderIds?.includes(instanceId) === true}
+              disabled={disabled}
+              onCheckedChange={(checked) => toggle("tools", Boolean(checked))}
+              aria-label={trustLabel}
+            />
+          }
         />
-      }
-    />
+      )}
+    </>
   );
 }
 

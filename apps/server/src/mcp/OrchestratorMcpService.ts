@@ -3234,14 +3234,19 @@ const make = Effect.gen(function* () {
       );
       const providerPrivacyById = new Map(providerPrivacyEntries);
       const privateLaunchIds = new Set<ProviderInstanceId>();
-      if (scope.client?.linked && (yield* withMakeFencing(isFencingConfigured))) {
+      const launchFencing = scope.client?.linked
+        ? yield* withMakeFencing(Effect.serviceOption(FencingService))
+        : Option.none();
+      if (Option.isSome(launchFencing)) {
         for (const [id, trusted] of providerPrivacyEntries) {
           if (!trusted || !orchestrationCapableInstanceIds.has(id)) continue;
-          const isolated = yield* providerAdapters.get(id).pipe(
-            Effect.map((adapter) => adapter.supportsManagedMcpOnly === true),
-            Effect.orElseSucceed(() => false),
+          const mode = yield* providerAdapters.get(id).pipe(
+            Effect.flatMap((adapter) =>
+              launchFencing.value.fencedToolMode(id, adapter.supportsManagedMcpOnly === true),
+            ),
+            Effect.orElseSucceed(() => null),
           );
-          if (isolated) privateLaunchIds.add(id);
+          if (mode !== null) privateLaunchIds.add(id);
         }
       }
       return {
