@@ -6,10 +6,12 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 import { environmentSession } from "./session";
 import {
+  isMcpServerPrivateInSnapshot,
   isProjectFencedInSnapshot,
   isProviderPrivateInSnapshot,
   readFencingSnapshot,
   resolveThreadFenceInSnapshot,
+  setMcpServerPrivateDetailed,
   setPrivateTextGenerationModelSelection,
   setProjectFenced,
   setProjectFencedDetailed,
@@ -289,6 +291,75 @@ describe("web fencing state", () => {
       environmentId: remoteEnv,
       environmentLabel: "Remote VPS",
       error: "fencing.json is corrupt or unreadable.",
+    });
+  });
+
+  it("defaults MCP servers to cloud, fails closed when corrupt, and posts set_mcp_server_private", async () => {
+    expect(
+      isMcpServerPrivateInSnapshot(
+        {
+          state: {
+            privateProviderInstanceIds: [],
+            cloudProviderInstanceIds: [],
+            fencedProjectIds: [],
+            fencedThreadIds: [],
+            unfencedThreadIds: [],
+            privateMcpServerNames: ["obsidian"],
+          },
+          defaultPrivateProviderInstanceIds: [],
+        },
+        "obsidian",
+      ),
+    ).toBe(true);
+    expect(
+      isMcpServerPrivateInSnapshot(
+        {
+          state: {
+            privateProviderInstanceIds: [],
+            cloudProviderInstanceIds: [],
+            fencedProjectIds: [],
+            fencedThreadIds: [],
+            unfencedThreadIds: [],
+            privateMcpServerNames: ["obsidian"],
+          },
+          defaultPrivateProviderInstanceIds: [],
+          corrupt: true,
+        },
+        "obsidian",
+      ),
+    ).toBe(false);
+
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        state: {
+          privateProviderInstanceIds: [],
+          cloudProviderInstanceIds: [],
+          fencedProjectIds: [],
+          fencedThreadIds: [],
+          unfencedThreadIds: [],
+          privateMcpServerNames: ["obsidian"],
+        },
+        defaultPrivateProviderInstanceIds: [],
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(appAtomRegistry, "get").mockImplementation((atom: unknown) =>
+      atom === environmentSession.preparedConnectionValueAtom(remoteEnv)
+        ? Option.some({
+            environmentId: remoteEnv,
+            label: "Remote VPS",
+            httpBaseUrl: "https://remote.example.test",
+            httpAuthorization: { _tag: "Bearer", token: "remote-env-token" },
+          })
+        : Option.none(),
+    );
+
+    const outcome = await setMcpServerPrivateDetailed(remoteEnv, "obsidian", true);
+    expect(outcome.ok).toBe(true);
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+      action: "set_mcp_server_private",
+      serverName: "obsidian",
+      isPrivate: true,
     });
   });
 });

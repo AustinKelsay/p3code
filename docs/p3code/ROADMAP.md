@@ -51,9 +51,9 @@ Because enforcement lives on the server, **Stage 1 already protects fenced data 
 
 Nothing below is required for Stage 1 to be safe; these are the main candidates if/when P3 Code moves into Stage 2:
 
-1. **External tool & integration egress controls on fenced threads**
-   - Audit and optionally gate non-local side channels inside fenced sessions: remote MCP servers, web search/fetch tools, external issue trackers (GitHub/Linear/Jira), and git-host PR/comment lookups.
-   - Allow marking individual MCP servers as Private vs. External (mirroring provider privacy opt-in).
+1. **External tool & integration egress controls on fenced threads _(MCP server privacy shipped)_**
+   - **Shipped:** Per-MCP-server **Private / Cloud** opt-in toggles in **Settings → Tools** (with MCP Gateway enabled by default), stripping non-private T3-managed and agent-config MCP servers on fenced threads and revoking live MCP gateway relays immediately on change.
+   - **Remaining (if needed):** Audit built-in provider web search/fetch tools and non-MCP external integrations.
 2. **Local notification & metadata hygiene**
    - Redact or suppress fenced thread titles and message previews in OS desktop notifications and any cross-device status surfaces.
    - Audit diagnostic/export bundles so fenced thread content is never swept into bug reports.

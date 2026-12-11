@@ -66,6 +66,10 @@ export const FencingStateSchema = Schema.Struct({
   unfencedThreadIds: Schema.Array(Schema.String).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),
   ),
+  // Explicit opt-in list of MCP server names allowed in fenced threads and projects.
+  privateMcpServerNames: Schema.Array(Schema.String).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([])),
+  ),
   // Dedicated private model override for background text generation on fenced threads/projects.
   privateTextGenerationModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(null)),
@@ -80,6 +84,7 @@ const EMPTY_FENCING_STATE: FencingState = {
   fencedProjectIds: [],
   fencedThreadIds: [],
   unfencedThreadIds: [],
+  privateMcpServerNames: [],
   privateTextGenerationModelSelection: null,
 };
 
@@ -242,6 +247,19 @@ function applySetPrivateTextGenerationModelSelection(
   };
 }
 
+function applySetMcpServerPrivate(
+  state: FencingState,
+  serverName: string,
+  isPrivate: boolean,
+): FencingState {
+  return {
+    ...state,
+    privateMcpServerNames: isPrivate
+      ? addUnique(state.privateMcpServerNames, serverName)
+      : removeValue(state.privateMcpServerNames, serverName),
+  };
+}
+
 export const FENCED_THREAD_ERROR_MESSAGE =
   "This thread is fenced and cannot be accessed by non-private providers.";
 
@@ -273,6 +291,12 @@ export class FencingService extends Context.Service<
     readonly setPrivateTextGenerationModelSelection: (
       selection: ModelSelection | null,
     ) => Effect.Effect<FencingSnapshot, FencingPersistenceError>;
+    readonly setMcpServerPrivate: (
+      serverName: string,
+      isPrivate: boolean,
+    ) => Effect.Effect<FencingSnapshot, FencingPersistenceError>;
+    readonly isMcpServerPrivate: (serverName: string) => Effect.Effect<boolean>;
+    readonly getPrivateMcpServerNames: Effect.Effect<ReadonlySet<string>>;
     readonly recoverCorruptState: Effect.Effect<FencingSnapshot, FencingPersistenceError>;
     readonly isCorrupt: Effect.Effect<boolean>;
     readonly getPrivateTextGenerationModelSelection: Effect.Effect<ModelSelection | null>;
@@ -452,6 +476,22 @@ function buildService(input: {
       "FencingService.setPrivateTextGenerationModelSelection",
     )((selection: ModelSelection | null) =>
       mutate((state) => applySetPrivateTextGenerationModelSelection(state, selection)),
+    ),
+    setMcpServerPrivate: Effect.fn("FencingService.setMcpServerPrivate")(
+      (serverName: string, isPrivate: boolean) =>
+        mutate((state) => applySetMcpServerPrivate(state, serverName, isPrivate)),
+    ),
+    isMcpServerPrivate: Effect.fn("FencingService.isMcpServerPrivate")(function* (
+      serverName: string,
+    ) {
+      if (yield* Ref.get(input.corruptRef)) return false;
+      const state = yield* Ref.get(input.stateRef);
+      return state.privateMcpServerNames.includes(serverName);
+    }),
+    getPrivateMcpServerNames: Effect.all([Ref.get(input.stateRef), Ref.get(input.corruptRef)]).pipe(
+      Effect.map(([state, corrupt]) =>
+        corrupt ? new Set<string>() : new Set(state.privateMcpServerNames),
+      ),
     ),
     recoverCorruptState,
     isCorrupt: Ref.get(input.corruptRef),
@@ -863,4 +903,44 @@ export const createIsolatedCloudDelegateWorkspace = Effect.fn(
         message: `Failed to create isolated workspace for cloud delegation: ${cause instanceof Error ? cause.message : String(cause)}`,
       }),
   });
+});
+
+/**
+ * Resolves the MCP tool fencing context for a thread or project.
+ * Returns undefined when FencingService is not configured, and fails closed
+ * (fenced with an empty private MCP allowlist) whenever fencing.json is corrupt.
+ */
+export const resolveAgentToolsFencingContext = Effect.fn(
+  "FencingService.resolveAgentToolsFencingContext",
+)(function* (input: {
+  readonly fencing: Option.Option<Context.Service.Shape<typeof FencingService>>;
+  readonly thread?: FencableThread | null | undefined;
+  readonly projectId?: ProjectId | string | null | undefined;
+  readonly knownAgentMcpServerNames?: ReadonlyArray<string> | undefined;
+}) {
+  if (Option.isNone(input.fencing)) return undefined;
+  const fencing = input.fencing.value;
+  if (yield* fencing.isCorrupt) {
+    return {
+      fenced: true,
+      privateMcpServerNames: new Set<string>(),
+      ...(input.knownAgentMcpServerNames === undefined
+        ? {}
+        : { knownAgentMcpServerNames: input.knownAgentMcpServerNames }),
+    };
+  }
+  const fenced =
+    input.thread !== undefined && input.thread !== null
+      ? (yield* fencing.resolveThreadFence(input.thread)).fenced
+      : input.projectId !== undefined && input.projectId !== null
+        ? yield* fencing.isProjectFenced(input.projectId)
+        : false;
+  const privateMcpServerNames = yield* fencing.getPrivateMcpServerNames;
+  return {
+    fenced,
+    privateMcpServerNames,
+    ...(input.knownAgentMcpServerNames === undefined
+      ? {}
+      : { knownAgentMcpServerNames: input.knownAgentMcpServerNames }),
+  };
 });

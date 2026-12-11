@@ -5,6 +5,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
   HttpRouter,
@@ -19,6 +20,7 @@ import {
   failEnvironmentInternal,
   failEnvironmentScopeRequired,
 } from "../auth/http.ts";
+import * as McpGateway from "../mcp/McpGateway.ts";
 import * as FencingService from "./FencingService.ts";
 
 const FENCING_HTTP_PATH = "/api/fencing";
@@ -46,6 +48,11 @@ const FencingMutationSchema = Schema.Union([
   Schema.Struct({
     action: Schema.Literal("set_private_text_generation_model"),
     modelSelection: Schema.NullOr(ModelSelection),
+  }),
+  Schema.Struct({
+    action: Schema.Literal("set_mcp_server_private"),
+    serverName: Schema.String,
+    isPrivate: Schema.Boolean,
   }),
   Schema.Struct({
     action: Schema.Literal("recover_corrupt_state"),
@@ -121,10 +128,16 @@ const postFencingRoute = HttpRouter.add(
           return fencing.resetThreadFence(mutation.threadId);
         case "set_private_text_generation_model":
           return fencing.setPrivateTextGenerationModelSelection(mutation.modelSelection);
+        case "set_mcp_server_private":
+          return fencing.setMcpServerPrivate(mutation.serverName, mutation.isPrivate);
         case "recover_corrupt_state":
           return fencing.recoverCorruptState;
       }
     })();
+    const mcpGateway = yield* Effect.serviceOption(McpGateway.McpGateway);
+    if (Option.isSome(mcpGateway)) {
+      yield* mcpGateway.value.policyChanged;
+    }
     return HttpServerResponse.jsonUnsafe(snapshot, {
       headers: { "cache-control": "private, no-store" },
     });

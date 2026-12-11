@@ -63,10 +63,10 @@ P3 Code follows one rule ([`FENCING_PHILOSOPHY.md`](./docs/p3code/FENCING_PHILOS
 
 ---
 
-### 3. Explicit Private Opt-In
+### 3. Explicit Private Opt-In (Providers, Text Generators & MCP Servers)
 
-- **Where:** **Settings → Providers**
-- **How it works:** Nothing is assumed private automatically. Enable **Private provider (fenced)** on trusted local or self-hosted providers, and toggle **Private** / **Cloud** directly on each text generator.
+- **Where:** **Settings → Providers** and **Settings → Tools** (MCP Gateway enabled by default in P3 Code)
+- **How it works:** Nothing is assumed private automatically. Enable **Private provider (fenced)** on trusted local or self-hosted providers, toggle **Private** / **Cloud** on each text generator, and toggle **Private** / **Cloud** on each MCP server in **Settings → Tools**. Fenced threads automatically withhold non-private MCP servers (and immediately revoke live gateway relays if toggled).
 
 <p align="center">
   <img src="./docs/p3code/settings-providers-privacy.png" width="100%" alt="Settings Providers page showing the Private provider (fenced) switch and Private vs Cloud toggle buttons on text generators" />

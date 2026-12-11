@@ -22,6 +22,17 @@ For the core rule behind hard blocks vs. user warnings, see [`FENCING_PHILOSOPHY
 
 ---
 
+## 2026-12-11 · based on upstream T3 Code `v0.1.15` (`622d5846111`)
+
+### Added & Hardened
+
+- **MCP Gateway on by default + Private / Cloud MCP server fencing:**
+  - Enabled T3 Code's **MCP Gateway** (`mcpGatewayEnabled`) by default in P3 Code so **Settings → Tools** is immediately available across environments (still toggleable in **Settings → Labs**).
+  - Added explicit **Private / Cloud** opt-in toggles per MCP server (for both T3-managed servers and **Found in your agents** servers) in **Settings → Tools**, persisted fail-closed in `fencing.json` (`privateMcpServerNames`, defaulting every server to Cloud).
+  - Enforced MCP server fencing across session startup (`ProviderSessionManager` / `resolveAgentTools`, including auto-disabling non-private agent-config MCP servers via `disabledAgentMcpServers`), live HTTP gateway requests (`McpGatewayHttp` / `mcpGatewayPolicy`), OAuth sign-ins (`McpSignIn`), and `tools.list` (`ws.ts`), immediately revoking live gateway relays via `McpGateway.policyChanged` whenever fencing or MCP privacy changes.
+
+---
+
 ## 2026-12-10 · based on upstream T3 Code `v0.1.15` (`622d5846111`)
 
 ### Added & Hardened

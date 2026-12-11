@@ -18,7 +18,7 @@ import { writeAgentMcpServerOff } from "@t3tools/client-runtime/state/server";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
-import { BuildingIcon, CheckIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { BuildingIcon, CheckIcon, LockIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { resolveThreadOpenRoute } from "../../lib/sideChatPane";
@@ -29,6 +29,12 @@ import { useManagedPolicy } from "../../state/managedPolicy";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
+import {
+  isMcpServerPrivateInSnapshot,
+  setMcpServerPrivateDetailed,
+  useFencingSnapshot,
+  type FencingSnapshot,
+} from "../../state/fencing";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { mcpFailuresByEnvironmentAtom } from "../../state/presentation";
 import { McpSessionSignIn } from "../chat/McpSignInAction";
@@ -171,6 +177,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
       ? gt`These servers apply to the whole environment. Select All projects to change them.`
       : undefined);
   const policy = useManagedPolicy(environmentId);
+  const fencingSnapshot = useFencingSnapshot(environmentId);
   // A locked server keeps its sign-in too: removing it would sign out, then fail to save.
   const managed = policy && gt`Managed by ${{ organization: policy.organization }}.`;
   const lockedReason = (name: string) =>
@@ -271,6 +278,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
             environmentId={environmentId}
             project={project}
             configs={own}
+            fencingSnapshot={fencingSnapshot}
             canManage={canManage}
             canEdit={canChange}
             editDisabledReason={writeDisabledReason}
@@ -294,6 +302,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
       <McpServerRows
         environmentId={environmentId}
         configs={configs}
+        fencingSnapshot={fencingSnapshot}
         canManage={canManage}
         canEdit={canEdit}
         editDisabledReason={editDisabledReason}
@@ -303,6 +312,12 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
         onSignInNextHandled={() => setSignInNext(null)}
         sectionId="mcp-servers"
         title={gt`MCP servers`}
+        description={
+          <T>
+            Fenced threads and projects only receive MCP servers marked Private. All other MCP
+            servers default to Cloud and are withheld automatically.
+          </T>
+        }
         headerAction={
           canManage ? (
             <EditControl lockedReason={addLockedReason} disabledReason={editDisabledReason}>
@@ -318,6 +333,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
         <AgentMcpServerRows
           environmentId={environmentId}
           settings={settings}
+          fencingSnapshot={fencingSnapshot}
           canSwitch={canWriteSettings && settings !== null && !projectScoped}
           canAdd={canEdit}
           addLockedReason={addLockedReason}
@@ -384,10 +400,74 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
   );
 }
 
+function McpServerPrivacyButton({
+  environmentId,
+  serverName,
+  isPrivate,
+  disabled,
+  disabledReason,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly serverName: string;
+  readonly isPrivate: boolean;
+  readonly disabled: boolean;
+  readonly disabledReason?: string | undefined;
+}) {
+  const gt = useGT();
+  const [busy, setBusy] = useState(false);
+
+  const toggle = async (nextPrivate: boolean) => {
+    setBusy(true);
+    const outcome = await setMcpServerPrivateDetailed(environmentId, serverName, nextPrivate);
+    setBusy(false);
+    if (!outcome.ok) {
+      toastManager.add({
+        type: "error",
+        title: nextPrivate
+          ? gt`Couldn't mark ${{ server: serverName }} private`
+          : gt`Couldn't mark ${{ server: serverName }} cloud`,
+        description: `${outcome.environmentLabel}: ${outcome.error}`,
+        actionProps: {
+          children: gt`Retry`,
+          onClick: () => {
+            void toggle(nextPrivate);
+          },
+        },
+      });
+    }
+  };
+
+  const tooltip = isPrivate
+    ? gt`Private: allowed in fenced threads and projects. Click to mark as cloud.`
+    : gt`Cloud: withheld automatically in fenced threads and projects. Click to mark as private.`;
+
+  return (
+    <SharedTooltipTrigger
+      render={
+        <span className="inline-flex shrink-0">
+          <Button
+            size="xs"
+            variant={isPrivate ? "secondary" : "outline"}
+            disabled={disabled || busy}
+            aria-pressed={isPrivate}
+            aria-label={gt`Toggle private fencing for ${{ server: serverName }}`}
+            onClick={() => void toggle(!isPrivate)}
+          >
+            {isPrivate ? <LockIcon aria-hidden className="size-3 text-warning" /> : null}
+            {isPrivate ? gt`Private` : gt`Cloud`}
+          </Button>
+        </span>
+      }
+      label={disabled && disabledReason ? disabledReason : tooltip}
+    />
+  );
+}
+
 function McpServerRows({
   environmentId,
   project,
   configs,
+  fencingSnapshot,
   canManage,
   canEdit,
   editDisabledReason,
@@ -404,6 +484,7 @@ function McpServerRows({
   /** Set for one project's own servers; the environment's otherwise. */
   readonly project?: { id: ProjectId; workspaceRoot: string };
   readonly configs: Readonly<Record<string, McpServerConfig>>;
+  readonly fencingSnapshot: FencingSnapshot;
   readonly canManage: boolean;
   readonly canEdit: boolean;
   readonly editDisabledReason: string | undefined;
@@ -548,6 +629,7 @@ function McpServerRows({
                 project={project}
                 server={server}
                 config={configOf(configs, server.name)}
+                isPrivate={isMcpServerPrivateInSnapshot(fencingSnapshot, server.name)}
                 canManage={canManage}
                 canEdit={canEdit}
                 isRefreshing={query.isPending}
@@ -663,6 +745,7 @@ function McpGatewayServerRow({
   project,
   server,
   config,
+  isPrivate,
   canManage,
   canEdit,
   isRefreshing,
@@ -680,6 +763,7 @@ function McpGatewayServerRow({
   readonly project: { id: ProjectId; workspaceRoot: string } | undefined;
   readonly server: McpGatewayServer;
   readonly config: McpServerConfig | undefined;
+  readonly isPrivate: boolean;
   readonly canManage: boolean;
   readonly canEdit: boolean;
   readonly isRefreshing: boolean;
@@ -785,6 +869,13 @@ function McpGatewayServerRow({
 
   const actions = !canManage ? null : (
     <div className="flex items-center justify-end gap-1.5">
+      <McpServerPrivacyButton
+        environmentId={environmentId}
+        serverName={server.name}
+        isPrivate={isPrivate}
+        disabled={!canEdit}
+        disabledReason={editDisabledReason}
+      />
       {signInControl}
       {config === undefined ? (
         <span aria-hidden className="inline-block size-8 shrink-0 sm:size-7" />
@@ -993,6 +1084,7 @@ const NO_AGENT_SERVER_SETTINGS = {
 function AgentMcpServerRows({
   environmentId,
   settings,
+  fencingSnapshot,
   canSwitch,
   canAdd,
   addLockedReason,
@@ -1002,6 +1094,7 @@ function AgentMcpServerRows({
 }: {
   readonly environmentId: EnvironmentId;
   readonly settings: ServerSettings | null;
+  readonly fencingSnapshot: FencingSnapshot;
   readonly canSwitch: boolean;
   readonly canAdd: boolean;
   readonly addLockedReason: string | undefined;
@@ -1219,7 +1312,16 @@ function AgentMcpServerRows({
                 </SharedTooltipTrigger>
               </div>
 
-              <div className="col-start-2 row-span-3 row-start-1 flex items-center justify-end @min-[42rem]/tools-table:col-start-4 @min-[42rem]/tools-table:row-span-1">
+              <div className="col-start-2 row-span-3 row-start-1 flex items-center justify-end gap-1.5 @min-[42rem]/tools-table:col-start-4 @min-[42rem]/tools-table:row-span-1">
+                {!off && !added && !unsupported ? (
+                  <McpServerPrivacyButton
+                    environmentId={environmentId}
+                    serverName={server.name}
+                    isPrivate={isMcpServerPrivateInSnapshot(fencingSnapshot, server.name)}
+                    disabled={!canSwitch}
+                    disabledReason={editDisabledReason}
+                  />
+                ) : null}
                 {off ? (
                   turnedOff(server.name)
                 ) : added ? (
