@@ -3477,7 +3477,8 @@ export const layerWsRpc = (
         [WS_METHODS.mcpAppsReadResource]: (input) => mcpAppRequests.readResource(input),
         [WS_METHODS.providerMcpSignInStart]: (input) => mcpSignIn.start(input),
         [WS_METHODS.providerMcpSignInComplete]: (input) => mcpSignIn.complete(input),
-        [WS_METHODS.mcpGatewayServers]: () => mcpSignIn.gatewayServers,
+        [WS_METHODS.mcpGatewayServers]: ({ loadIcons }) =>
+          loadIcons ? mcpSignIn.gatewayServersWithIcons : mcpSignIn.gatewayServers,
         [WS_METHODS.mcpServerIcons]: () => mcpSignIn.serverIcons,
         [WS_METHODS.mcpGatewaySignInStart]: (input) => mcpSignIn.gatewaySignInStart(input),
         [WS_METHODS.mcpGatewaySignInComplete]: (input) => mcpSignIn.gatewaySignInComplete(input),
@@ -3627,7 +3628,8 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(peerLinkRequests.answer(input)),
           ),
-        [WS_METHODS.toolsAgentMcpServers]: () => agentMcpServers.list,
+        [WS_METHODS.toolsAgentMcpServers]: ({ loadIcons }) =>
+          loadIcons ? agentMcpServers.listWithIcons : agentMcpServers.list,
         [WS_METHODS.toolsList]: Effect.fnUntraced(function* (input) {
           const thread =
             input.threadId === undefined

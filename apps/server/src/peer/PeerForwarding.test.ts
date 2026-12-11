@@ -1,3 +1,6 @@
+import { FencingService } from "../fencing/FencingService.ts";
+import { ProjectToolkit } from "../mcp/toolkits/project/tools.ts";
+import { PeerMcpClient } from "./PeerMcpClient.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -845,4 +848,104 @@ it.effect("refuses what a linked environment cannot take before anything leaves"
       expect(yield* Ref.get(b.bearers)).toEqual([]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "sends no private brief before the peer confirms isolation, and no parent metadata on a cloud exception",
+  () =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("sensitive-parent-title");
+      const instanceId = ProviderInstanceId.make("local");
+      const scope: McpInvocationContext.McpInvocationScope = {
+        environmentId: laptop.environmentId,
+        requestNamespace: "session",
+        thread: { threadId, providerSessionId: "here", providerInstanceId: instanceId },
+        capabilities: new Set(["orchestration"]),
+        client: undefined,
+        issuedAt: 0,
+      };
+      let supported = false;
+      let trusted = false;
+      const sent: Array<Parameters<PeerMcpClient["Service"]["call"]>[0]> = [];
+      const forwarding = yield* PeerForwarding.PeerForwarding.pipe(
+        Effect.provide(
+          PeerForwarding.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                NodeCrypto.layer,
+                Layer.mock(PeerMcpClient)({
+                  call: (input) =>
+                    Effect.sync(() => {
+                      sent.push(input);
+                      return (
+                        input.tool === "orchestrator_capabilities"
+                          ? {
+                              providers: [
+                                {
+                                  providerInstanceId: instanceId,
+                                  private: trusted,
+                                  privateLaunch: supported,
+                                },
+                              ],
+                            }
+                          : {}
+                      ) as never;
+                    }),
+                }),
+                Layer.mock(PeerLinks.PeerLinks)({ disabled: undefined }),
+                Layer.mock(ThreadManagement.ThreadManagementService)({
+                  getThreadShell: (id) => Effect.succeed(liveThreadShell(id)),
+                }),
+                FencingService.layerTest({
+                  privateProviderInstanceIds: [instanceId],
+                  fencedThreadIds: [threadId],
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+      const launch = (allowCloudFromFenced = false) =>
+        forwarding.call(scope, ProjectToolkit.tools.t3_thread_launch, box.environmentId, {
+          projectId: boxProject,
+          title: threadId,
+          modelSelection: { instanceId, model: "test" },
+          message: allowCloudFromFenced ? "scrubbed" : "secret brief",
+          allowCloudFromFenced,
+          delegatedFrom: { environmentId: laptop.environmentId, threadId, title: threadId },
+          clientRequestId: threadId,
+        });
+      for (const [support, trust] of [
+        [false, true],
+        [true, false],
+      ] as const) {
+        supported = support;
+        trusted = trust;
+        expect((yield* Effect.flip(launch())).code).toBe("capability_denied");
+        expect(sent.at(-1)?.arguments).toEqual({});
+        expect(sent.at(-1)?.sender).toBeUndefined();
+      }
+      expect(sent.map((s) => s.tool)).toEqual([
+        "orchestrator_capabilities",
+        "orchestrator_capabilities",
+      ]);
+      trusted = true;
+      yield* launch();
+      expect(sent.at(-1)).toMatchObject({
+        tool: "t3_thread_launch",
+        requirePrivateProvider: true,
+        arguments: { message: "secret brief" },
+      });
+      trusted = false;
+      yield* launch(true);
+      expect(sent.at(-1)?.requirePrivateProvider).toBeUndefined();
+      expect(sent.at(-1)?.arguments).toMatchObject({
+        title: "Delegated task",
+        message: "scrubbed",
+      });
+      for (const request of sent) {
+        expect(request.sender).toBeUndefined();
+        expect(JSON.stringify(request.arguments)).not.toContain(threadId);
+      }
+    }),
 );

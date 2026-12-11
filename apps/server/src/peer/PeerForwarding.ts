@@ -1,6 +1,8 @@
 import {
   type EnvironmentId,
   OrchestratorMcpFailure,
+  OrchestratorMcpCapabilitiesResult,
+  ModelSelection,
   type OrchestratorMcpEnvironmentLinksResult,
   OrchestratorMcpThreadInterruptInput,
   OrchestratorMcpThreadInterruptResult,
@@ -32,7 +34,7 @@ import {
   validateThreadWaitTimeoutMs,
 } from "../mcp/threadAccess.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
-import { isCallerPrivateIfConfigured } from "../fencing/FencingService.ts";
+import { FencingService } from "../fencing/FencingService.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 
@@ -90,6 +92,7 @@ export const linkedEnvironmentsOff = new OrchestratorMcpFailure({
 });
 
 const isRuntimeMode = Schema.is(RuntimeMode);
+const decodeSelection = Schema.decodeUnknownOption(ModelSelection);
 
 const linkStorageFailure = (error: PeerLinkError) =>
   new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message });
@@ -118,6 +121,7 @@ const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const crypto = yield* Digest.Digest;
   const threads = yield* ThreadManagement.ThreadManagementService;
+  const makeFencing = Option.getOrUndefined(yield* Effect.serviceOption(FencingService));
 
   /**
    * The caller's own limits and thread, which travel with every forwarded call: the peer sees only the
@@ -190,22 +194,71 @@ const make = Effect.gen(function* () {
     if (typeof args.clientRequestId === "string") {
       args.clientRequestId = yield* scopedRequestId(scope.requestNamespace, args.clientRequestId);
     }
-    // So a message sent there names the thread that sent it, even to a client that cannot reach here.
+    const fencing =
+      Option.getOrUndefined(yield* Effect.serviceOption(FencingService)) ?? makeFencing;
+    const callerPrivate = fencing === undefined || (yield* fencing.isCallerPrivate(scope));
+    const fenced =
+      caller !== undefined &&
+      fencing !== undefined &&
+      (yield* fencing.resolveThreadFence(caller)).fenced;
+    const launch = toolName === "t3_thread_launch";
+    const requirePrivateProvider = fenced && launch && args.allowCloudFromFenced !== true;
+    if (fenced && launch) {
+      if (fencing !== undefined && (yield* fencing.isCorrupt)) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Repair fencing before launching remote work.",
+        });
+      }
+      // The default task title and the attribution link both contain parent metadata.
+      delete args.delegatedFrom;
+      delete args.workflowRun;
+      if (args.title === caller.title || args.allowCloudFromFenced === true)
+        args.title = "Delegated task";
+    }
+    if (requirePrivateProvider) {
+      // Send neither the brief nor the sender to a peer until it proves support.
+      const target = decodeSelection(args.modelSelection);
+      const capabilities = yield* peers.call({
+        environmentId,
+        tool: "orchestrator_capabilities",
+        arguments: {},
+        limits,
+        ...(callerPrivate ? { callerPrivate: true } : {}),
+        success: OrchestratorMcpCapabilitiesResult,
+      });
+      if (
+        Option.isNone(target) ||
+        !capabilities.providers.some(
+          (provider) =>
+            provider.providerInstanceId === target.value.instanceId &&
+            provider.private === true &&
+            provider.privateLaunch === true,
+        )
+      ) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message:
+            "Choose a verified private provider on a linked P3 Code server that supports private launches.",
+        });
+      }
+    }
+    // A fenced sender's title and thread ID never travel as attribution headers.
     const sender =
-      caller === undefined
+      caller === undefined || fenced
         ? undefined
         : {
             environmentId: scope.environmentId,
             threadId: caller.id,
             title: caller.title,
           };
-    const callerPrivate = yield* isCallerPrivateIfConfigured(scope);
     return yield* peers.call({
       environmentId,
       tool: toolName,
       arguments: args,
       limits,
       ...(sender === undefined ? {} : { sender }),
+      ...(requirePrivateProvider ? { requirePrivateProvider: true } : {}),
       ...(callerPrivate ? { callerPrivate: true } : {}),
       success: success as Schema.Decoder<A>,
     });

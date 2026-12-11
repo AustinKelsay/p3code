@@ -1002,7 +1002,7 @@ const WsToolsListRpc = Rpc.make(WS_METHODS.toolsList, {
 
 /** Servers the environment's agents load from their own configs, ready to add to T3's list. */
 const WsToolsAgentMcpServersRpc = Rpc.make(WS_METHODS.toolsAgentMcpServers, {
-  payload: Schema.Struct({}),
+  payload: Schema.Struct({ loadIcons: Schema.optionalKey(Schema.Boolean) }),
   success: AgentMcpServers,
   error: EnvironmentAuthorizationError,
 });
@@ -1978,7 +1978,7 @@ const WsProviderMcpSignInCompleteRpc = Rpc.make(WS_METHODS.providerMcpSignInComp
 });
 
 const WsMcpGatewayServersRpc = Rpc.make(WS_METHODS.mcpGatewayServers, {
-  payload: Schema.Struct({}),
+  payload: Schema.Struct({ loadIcons: Schema.optionalKey(Schema.Boolean) }),
   success: McpGatewayServers,
   error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
 });

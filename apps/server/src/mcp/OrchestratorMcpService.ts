@@ -1,6 +1,7 @@
 import {
   CommandId,
   ProviderDriverKind,
+  type ProviderInstanceId,
   type RunId,
   idleCompactionOf,
   isProviderAvailable,
@@ -3227,11 +3228,22 @@ const make = Effect.gen(function* () {
       const searchTerms =
         input.search?.normalize("NFD").toLowerCase().split(/\s+/).filter(Boolean) ?? [];
       const providerPrivacyEntries = yield* Effect.forEach(providers, (provider) =>
-        isProviderPrivateIfConfigured(provider.instanceId).pipe(
+        withMakeFencing(isProviderPrivateIfConfigured(provider.instanceId)).pipe(
           Effect.map((isPrivate) => [provider.instanceId, isPrivate] as const),
         ),
       );
       const providerPrivacyById = new Map(providerPrivacyEntries);
+      const privateLaunchIds = new Set<ProviderInstanceId>();
+      if (scope.client?.linked && (yield* withMakeFencing(isFencingConfigured))) {
+        for (const [id, trusted] of providerPrivacyEntries) {
+          if (!trusted || !orchestrationCapableInstanceIds.has(id)) continue;
+          const isolated = yield* providerAdapters.get(id).pipe(
+            Effect.map((adapter) => adapter.supportsManagedMcpOnly === true),
+            Effect.orElseSucceed(() => false),
+          );
+          if (isolated) privateLaunchIds.add(id);
+        }
+      }
       return {
         parentThreadId: parent?.thread.id ?? null,
         inheritedProviderInstanceId: inherited?.instanceId ?? null,
@@ -3289,7 +3301,8 @@ const make = Effect.gen(function* () {
               : { runtimeModes: [...provider.supportedRuntimeModes] }),
             canRunChildTask: constraints.length === 0,
             canRunCrossProviderChildTask: constraints.length === 0,
-            private: providerPrivacyById.get(provider.instanceId) ?? true,
+            private: providerPrivacyById.get(provider.instanceId) ?? false,
+            ...(privateLaunchIds.has(provider.instanceId) ? { privateLaunch: true } : {}),
             constraints: [...constraints],
           };
         }),
@@ -3314,37 +3327,16 @@ const make = Effect.gen(function* () {
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
-        const remoteTargetProvider = input.target.providerInstanceId ?? input.target.driverKind;
-        if (yield* withMakeFencing(isFencingConfigured)) {
-          const callerShell = yield* threadManagement
-            .getThreadShell(scope.thread.threadId)
-            .pipe(Effect.orElseSucceed(() => null));
-          const sourceFenced =
-            callerShell === null
-              ? true
-              : (yield* withMakeFencing(resolveThreadFenceIfConfigured(callerShell))).fenced;
-          if (sourceFenced && input.allowCloudFromFenced !== true) {
-            if (remoteTargetProvider === undefined) {
-              return yield* failure(
-                "capability_denied",
-                "This thread is fenced. Delegating to a linked environment without a verified private provider requires following the 'unfenced' skill (~/.agents/skills/unfenced/SKILL.md) to scrub sensitive data and retrying with allowCloudFromFenced: true.",
-              );
-            }
-            yield* withMakeFencing(
-              assertCanCrossToCloudFromFencedIfConfigured({
-                sourceFenced,
-                targetProviderInstanceId: remoteTargetProvider,
-                allowCloudFromFenced: input.allowCloudFromFenced,
-              }),
-            );
-          }
-        }
+        // Resolve privacy against the actual remote instance in PeerForwarding.
+        // Never infer a remote provider's policy from a local driver or instance name.
         // The task's child runs as an ordinary thread there; this thread keeps the task.
-        const { taskId } = yield* remoteDelegation.delegate(scope, {
-          ...input,
-          ...(title === undefined ? {} : { title }),
-          target: { ...input.target, environmentId },
-        });
+        const { taskId } = yield* withMakeFencing(
+          remoteDelegation.delegate(scope, {
+            ...input,
+            ...(title === undefined ? {} : { title }),
+            target: { ...input.target, environmentId },
+          }),
+        );
         return yield* input.mode === "wait"
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
           : readTask(scope, taskId, false, true);

@@ -35,6 +35,8 @@ export function parseMcpToolExposureMode(
  * the skills where their provider can.
  */
 export interface McpProviderSessionTools {
+  /** No CLI, project, or plugin MCP servers may be inherited by this session. */
+  readonly managedOnly?: true;
   /** Enabled servers with secrets materialized, sorted by name. */
   readonly servers: ReadonlyArray<ResolvedMcpServer>;
   /** Skill names hidden from the agent, sorted. */

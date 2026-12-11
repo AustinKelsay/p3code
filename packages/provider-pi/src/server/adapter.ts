@@ -507,6 +507,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
 
   return ProviderAdapter.ProviderAdapterV2.of({
     instanceId: options.instanceId,
+    supportsManagedMcpOnly: true,
     driver: PI_PROVIDER,
     getCapabilities: Effect.fn("PiAdapter.getCapabilities")(function () {
       return Effect.succeed(PiProviderCapabilitiesV2);
@@ -3198,7 +3199,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         const forkLaunch = buildPiRpcLaunch({
           launchArgs: resolvedLaunchArgs.args,
           environment: options.environment,
-          mcpSession: undefined,
+          mcpSession,
           extensionPath: undefined,
           shortLived: true,
           disableExtensions: true,

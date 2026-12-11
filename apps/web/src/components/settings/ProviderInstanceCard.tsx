@@ -97,7 +97,7 @@ import {
 
 const ENVIRONMENT_VARIABLE_NAME_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
-function ProviderPrivacySettingsRow({
+export function ProviderPrivacySettingsRow({
   environmentId,
   instanceId,
   displayName,
@@ -131,7 +131,11 @@ function ProviderPrivacySettingsRow({
   return (
     <SettingsRow
       title={gt`Private provider (fenced)`}
-      description={gt`Threads that use this provider are fenced automatically and hidden from non-private cloud agents.`}
+      description={
+        driver === "claudeAgent" || driver === "pi"
+          ? gt`Private providers automatically lock conversations. Turning this off keeps existing private conversations locked.`
+          : gt`Marking this provider private locks its conversations. This integration cannot isolate MCP tools, so you’ll need another private provider to continue them. Turning this off keeps existing conversations locked.`
+      }
       control={
         <Switch
           checked={isPrivate}

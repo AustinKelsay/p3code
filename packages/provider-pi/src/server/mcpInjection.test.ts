@@ -33,6 +33,25 @@ const mcpSession = {
 };
 
 describe("pi T3 MCP injection", () => {
+  it("isolates fenced sessions from native MCP and extensions while retaining the P3 bridge", () => {
+    const launch = buildPiRpcLaunch({
+      launchArgs: ["-e", "local.ts", "--extension", "other.ts"],
+      environment: {},
+      mcpSession: {
+        ...mcpSession,
+        tools: { managedOnly: true, servers: [], disabledSkills: [], fingerprint: "strict" },
+      },
+      extensionPath: "/bridge.ts",
+    });
+    assert.deepEqual(launch.args, [
+      "--mode",
+      "rpc",
+      "--no-mcp",
+      "--no-extensions",
+      "--extension",
+      "/bridge.ts",
+    ]);
+  });
   it("always adds the permission bridge and configures MCP when available", () => {
     const resolvedArgs = resolvePiLaunchArgs(
       "--extension=/home/user/.pi/agent/extensions/demo.ts --session-dir=/tmp/pi-sessions --provider=anthropic --model=claude-sonnet --tools='' --name=-review --extension-flag=kept",

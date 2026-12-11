@@ -322,8 +322,18 @@ const withCallerPrivate = (
 ): McpInvocationContext.McpInvocationScope => {
   if (invocation.client?.linked !== true) return invocation;
   const header = request.headers[McpInvocationContext.CALLER_PRIVATE_HEADER];
-  if (header?.trim().toLowerCase() !== "true") return invocation;
-  return { ...invocation, client: { ...invocation.client, callerPrivate: true } };
+  const requirePrivateProvider =
+    request.headers[McpInvocationContext.REQUIRE_PRIVATE_HEADER] === "true";
+  const callerPrivate = header?.trim().toLowerCase() === "true";
+  if (!requirePrivateProvider && !callerPrivate) return invocation;
+  return {
+    ...invocation,
+    client: {
+      ...invocation.client,
+      ...(callerPrivate ? { callerPrivate: true } : {}),
+      ...(requirePrivateProvider ? { requirePrivateProvider: true } : {}),
+    },
+  };
 };
 
 // Unanswered by then, the request goes on with forge tools listed, as when the lookup fails.

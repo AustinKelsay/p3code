@@ -539,6 +539,18 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
       ClaudeAdapterV2.claudeMcpQueryOverrides({ mcpSession, readOnlySandbox: false }),
     );
 
+    const restricted = ClaudeAdapterV2.claudeMcpQueryOverrides({
+      mcpSession: {
+        ...mcpSession,
+        tools: { managedOnly: true, fingerprint: "strict", disabledSkills: [], servers: [] },
+      },
+      readOnlySandbox: false,
+    });
+    assert.isTrue(restricted.strictMcpConfig);
+    assert.notEqual(
+      ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(queryPolicy, restricted),
+      initialKey,
+    );
     const rotatedKey = ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(
       queryPolicy,
       ClaudeAdapterV2.claudeMcpQueryOverrides({
@@ -3557,6 +3569,11 @@ describe("ClaudeAdapterV2 MCP credential channel", () => {
             resume: false,
             cwd: null,
             environment: { PATH: "/usr/bin" },
+            strictMcpConfig: true,
+            settings: {
+              ...AUTO_COMPACT_CLAUDE_SETTINGS,
+              launchArgs: "--mcp-config /user/other.json",
+            },
             mcpServers: { "t3-code": t3McpServer },
           }),
           pathToClaudeCodeExecutable: "/opt/claude/cli.js",
@@ -3588,6 +3605,8 @@ describe("ClaudeAdapterV2 MCP credential channel", () => {
       );
       const spawned = JSON.stringify(cli.spawns);
       assert.notInclude(spawned, "--title");
+      assert.include(spawned, "--strict-mcp-config");
+      assert.notInclude(spawned, "/user/other.json");
       assert.notInclude(spawned, "--mcp-config");
       assert.notInclude(spawned, "dummy-mcp-credential");
     }),

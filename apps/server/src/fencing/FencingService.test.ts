@@ -7,7 +7,10 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import { describe } from "vite-plus/test";
 
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerConfig from "../config.ts";
+import * as Schema from "effect/Schema";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as FencingService from "./FencingService.ts";
 
@@ -401,42 +404,46 @@ describe("FencingService", () => {
 
           yield* Effect.gen(function* () {
             const fencing = yield* FencingService.FencingService;
-            assert.equal(yield* fencing.isMcpServerPrivate("linear"), false);
-            assert.equal(yield* fencing.isMcpServerPrivate("obsidian"), false);
-            yield* fencing.setMcpServerPrivate("obsidian", true);
-            yield* fencing.setMcpServerPrivate("linear", true);
-            yield* fencing.setMcpServerPrivate("linear", false);
-            assert.equal(yield* fencing.isMcpServerPrivate("obsidian"), true);
-            assert.equal(yield* fencing.isMcpServerPrivate("linear"), false);
+            assert.equal(yield* fencing.isMcpServerPrivate("b".repeat(64)), false);
+            assert.equal(yield* fencing.isMcpServerPrivate("a".repeat(64)), false);
+            yield* fencing.setMcpServerPrivate("a".repeat(64), true);
+            yield* fencing.setMcpServerPrivate("b".repeat(64), true);
+            yield* fencing.setMcpServerPrivate("b".repeat(64), false);
+            assert.equal(yield* fencing.isMcpServerPrivate("a".repeat(64)), true);
+            assert.equal(yield* fencing.isMcpServerPrivate("b".repeat(64)), false);
           }).pipe(Effect.provide(fencingLayer));
 
           const reloaded = yield* Effect.gen(function* () {
             const fencing = yield* FencingService.FencingService;
             return {
-              obsidian: yield* fencing.isMcpServerPrivate("obsidian"),
-              linear: yield* fencing.isMcpServerPrivate("linear"),
-              names: [...(yield* fencing.getPrivateMcpServerNames)],
+              obsidian: yield* fencing.isMcpServerPrivate("a".repeat(64)),
+              linear: yield* fencing.isMcpServerPrivate("b".repeat(64)),
+              names: [...(yield* fencing.getPrivateMcpServerIds)],
             };
           }).pipe(Effect.provide(fencingLayer));
           assert.deepEqual(reloaded, {
             obsidian: true,
             linear: false,
-            names: ["obsidian"],
+            names: ["a".repeat(64)],
           });
 
           const corruptResult = yield* Effect.gen(function* () {
             const fencing = yield* FencingService.FencingService;
-            const writeExit = yield* Effect.exit(fencing.setMcpServerPrivate("obsidian", true));
+            const writeExit = yield* Effect.exit(fencing.setMcpServerPrivate("a".repeat(64), true));
             return {
               writeTag: writeExit._tag,
-              isPrivate: yield* fencing.isMcpServerPrivate("obsidian"),
-              names: [...(yield* fencing.getPrivateMcpServerNames)],
+              isPrivate: yield* fencing.isMcpServerPrivate("a".repeat(64)),
+              names: [...(yield* fencing.getPrivateMcpServerIds)],
             };
           }).pipe(
             Effect.provide(
-              FencingService.FencingService.layerTest({ privateMcpServerNames: ["obsidian"] }, [], {
-                corrupt: true,
-              }),
+              FencingService.FencingService.layerTest(
+                { privateMcpServerIds: ["a".repeat(64)] },
+                [],
+                {
+                  corrupt: true,
+                },
+              ),
             ),
           );
           assert.deepEqual(corruptResult, {
@@ -446,6 +453,59 @@ describe("FencingService", () => {
           });
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  const decodeFencingState = Schema.decodeUnknownSync(FencingService.FencingStateSchema);
+  it("drops name-only grants on upgrade without unlocking existing conversations", () => {
+    const decoded = decodeFencingState({
+      privateMcpServerNames: ["notes"],
+      fencedThreadIds: ["locked"],
+    });
+    assert.deepEqual(decoded.fencedThreadIds, ["locked"]);
+    assert.deepEqual(decoded.privateMcpServerIds, []);
+  });
+
+  it.effect("preserves current and past private threads across provider changes and restarts", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const layer = FencingService.layer.pipe(
+        Layer.provide(ServerConfig.ServerConfig.layerTest(home, home)),
+      );
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, provider_instance_id TEXT, payload_json TEXT)`;
+      yield* sql`CREATE TABLE orchestration_v2_projection_provider_threads (thread_id TEXT, provider_instance_id TEXT, owner_node_id TEXT)`;
+      yield* sql`INSERT INTO orchestration_v2_projection_threads VALUES ('current','local','{}'), ('explicit','local','{}')`;
+      yield* sql`INSERT INTO orchestration_v2_projection_provider_threads VALUES ('past','local',NULL), ('child','local','node')`;
+      yield* Effect.gen(function* () {
+        const fences = yield* FencingService.FencingService;
+        yield* fences.setProviderPrivate("local", true);
+        yield* fences.setThreadFenced("explicit", false);
+        yield* fences.setProviderPrivate("local", false);
+      }).pipe(Effect.provide(layer));
+      yield* Effect.gen(function* () {
+        const fences = yield* FencingService.FencingService;
+        for (const id of ["current", "past", "explicit", "child", "new"]) {
+          const thread = { id, projectId: openProjectId, providerInstanceId: "local" };
+          assert.equal(
+            yield* fences.canAccessThread(oauthScope(), thread),
+            !["current", "past"].includes(id),
+          );
+        }
+        yield* sql`DROP TABLE orchestration_v2_projection_threads`;
+        yield* fences.setProviderPrivate("local", true);
+        assert.equal(
+          (yield* Effect.exit(fences.setProviderPrivate("local", false)))._tag,
+          "Failure",
+        );
+        assert.isTrue(yield* fences.isProviderPrivate("local"));
+      }).pipe(Effect.provide(layer));
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.merge(NodeSqliteClient.layer({ filename: ":memory:" }), NodeServices.layer),
+      ),
+    ),
   );
 
   it.effect("defaults all text generators to non-private until explicitly marked private", () =>

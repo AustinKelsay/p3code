@@ -52,6 +52,7 @@ export class PeerMcpClient extends Context.Service<
       readonly sender?: OrchestrationV2LinkedSender;
       /** Whether the calling thread runs on a private provider, sent as `T3-Caller-Private`. */
       readonly callerPrivate?: boolean;
+      readonly requirePrivateProvider?: boolean;
       readonly success: S;
     }) => Effect.Effect<S["Type"], OrchestratorMcpFailure>;
   }
@@ -296,6 +297,9 @@ const make = Effect.gen(function* () {
             ...senderHeader,
             ...labelHeader,
             ...callerPrivateHeader,
+            ...(input.requirePrivateProvider
+              ? { [McpInvocationContext.REQUIRE_PRIVATE_HEADER]: "true" }
+              : {}),
             "mcp-session-id": sessionId,
             "mcp-protocol-version": PROTOCOL_VERSION,
           },

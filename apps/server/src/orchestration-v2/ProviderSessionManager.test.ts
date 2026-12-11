@@ -1,3 +1,4 @@
+import { FencingService } from "../fencing/FencingService.ts";
 import * as NetAddress from "effect/net/NetAddress";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -405,6 +406,7 @@ function unimplemented(detail: string) {
 const makeProviderAdapter = Effect.fnUntraced(function* (
   state: Ref.Ref<TestProviderRuntimeState>,
   options: {
+    readonly supportsManagedMcpOnly?: boolean;
     readonly failEventStream?: boolean;
     readonly normalizeThreadLoadModelSelection?: (selection: ModelSelection) => ModelSelection;
     readonly capabilities?: OrchestrationV2ProviderCapabilities;
@@ -464,6 +466,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
   return ProviderAdapter.ProviderAdapterV2.of({
     instanceId: ProviderInstanceId.make("codex"),
     driver: CODEX_DRIVER,
+    supportsManagedMcpOnly: options.supportsManagedMcpOnly === true,
     getCapabilities: () => Effect.succeed(options.capabilities ?? CodexCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: (input) =>
@@ -606,6 +609,7 @@ function layerTest(input: {
   readonly state: Ref.Ref<TestProviderRuntimeState>;
   readonly idleTimeoutMs?: number;
   readonly maxIdlePinMs?: number;
+  readonly supportsManagedMcpOnly?: boolean;
   readonly failEventStream?: boolean;
   readonly normalizeThreadLoadModelSelection?: (selection: ModelSelection) => ModelSelection;
   readonly capabilities?: OrchestrationV2ProviderCapabilities;
@@ -648,6 +652,7 @@ function layerTest(input: {
     readonly paused: Deferred.Deferred<void>;
     readonly resume: Deferred.Deferred<void>;
   };
+  readonly fencingLayer?: Layer.Layer<FencingService>;
   readonly serverSettingsLayer?: ReturnType<typeof ServerSettings.layerTest>;
   readonly installationGateLayer?: Layer.Layer<ProviderInstallationGate.ProviderInstallationGate>;
   readonly portDiscoveryLayer?: Layer.Layer<PortScanner.PortDiscovery>;
@@ -671,6 +676,7 @@ function layerTest(input: {
                 : layerTestEventSink;
   const layerRegistry = Layer.unwrap(
     makeProviderAdapter(input.state, {
+      supportsManagedMcpOnly: input.supportsManagedMcpOnly === true,
       failEventStream: input.failEventStream ?? false,
       ...(input.normalizeThreadLoadModelSelection === undefined
         ? {}
@@ -776,6 +782,7 @@ function layerTest(input: {
           layerTestStores,
           input.installationGateLayer ?? ProviderInstallationGate.layer,
           ThreadCommandExecutor.layer,
+          ...(input.fencingLayer === undefined ? [] : [input.fencingLayer]),
           ...(input.serverSettingsLayer === undefined ? [] : [input.serverSettingsLayer]),
           layerTestProjectService,
           ...(input.portDiscoveryLayer === undefined ? [] : [input.portDiscoveryLayer]),
@@ -878,6 +885,7 @@ const unreadableSettings =
     ).pipe(Layer.provide(layer));
 
 function runBrowserAccessScenario(input: {
+  readonly isolationSupported?: boolean;
   readonly enableAgentBrowserAccess: boolean;
   readonly projectOverride: boolean;
   readonly deviceOverride?: boolean;
@@ -936,6 +944,15 @@ function runBrowserAccessScenario(input: {
           state,
           idleTimeoutMs: 1_000,
           mcpConfigs,
+          ...(input.isolationSupported === undefined
+            ? {}
+            : {
+                supportsManagedMcpOnly: input.isolationSupported,
+                fencingLayer: FencingService.layerTest({
+                  privateProviderInstanceIds: [modelSelection.instanceId],
+                  fencedThreadIds: [threadId],
+                }),
+              }),
           serverSettingsLayer: (input.settingsUnreadable === true ||
             input.settingsReadsBeforeFailure !== undefined
             ? unreadableSettings(input.settingsReadsBeforeFailure ?? 0)
@@ -1733,6 +1750,101 @@ it.effect(
             serverSettingsLayer: ServerSettings.layerTest({
               enableAgentBrowserAccess: false,
             }).pipe(Layer.orDie),
+          }),
+        ),
+      );
+    }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 keeps the agent's own servers off when the thread can't be read",
+  () =>
+    Effect.gen(function* () {
+      const captured = yield* runBrowserAccessScenario({
+        enableAgentBrowserAccess: true,
+        projectOverride: true,
+        createThread: false,
+        disabledAgentMcpServers: ["figma"],
+        // A settings reload can fail after the first read; the list it already had must stay.
+        settingsReadsBeforeFailure: 1,
+      });
+      assert.equal(captured?.browserToolsAvailable, false);
+      assert.deepEqual(captured?.tools?.disabledAgentMcpServers, ["figma"]);
+    }),
+);
+
+it.effect("requires native MCP isolation even with an empty list or unreadable settings", () =>
+  Effect.gen(function* () {
+    const base = { enableAgentBrowserAccess: false, projectOverride: false };
+    assert.isUndefined(yield* runBrowserAccessScenario({ ...base, isolationSupported: false }));
+    assert.isUndefined(
+      yield* runBrowserAccessScenario({ ...base, isolationSupported: true, createThread: false }),
+    );
+    for (const settingsUnreadable of [true, false]) {
+      const config = yield* runBrowserAccessScenario({
+        ...base,
+        isolationSupported: true,
+        settingsUnreadable,
+        mcpServers: {
+          docs: {
+            enabled: true,
+            transport: { type: "http", url: "https://example.test/mcp", headers: [] },
+          },
+        },
+      });
+      assert.isTrue(config?.tools?.managedOnly);
+      assert.deepEqual(config?.tools?.servers, []);
+    }
+  }),
+);
+
+it.effect(
+  "refuses to resume a live process that inherited tools before its thread was locked",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const fencing = yield* FencingService.pipe(
+        Effect.provide(
+          FencingService.layerTest({ privateProviderInstanceIds: [modelSelection.instanceId] }),
+        ),
+      );
+      const threadId = ThreadId.make("thread-locked-while-live");
+      yield* fencing.setThreadFenced(threadId, false);
+      yield* Effect.gen(function* () {
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        const now = yield* DateTime.now;
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+        const runtime = yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        yield* fencing.setThreadFenced(threadId, true);
+        const error = yield* Effect.flip(
+          runtime.resumeThread({
+            threadId,
+            providerThread: makeProviderThread({ idAllocator, threadId, providerSessionId, now }),
+          }),
+        );
+        assert.include(error.message, "predates the privacy lock");
+        assert.equal((yield* Ref.get(state)).resumeCount, 0);
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 60_000,
+            fencingLayer: Layer.succeed(FencingService, fencing),
+            serverSettingsLayer: ServerSettings.layerTest(),
+            supportsManagedMcpOnly: true,
           }),
         ),
       );

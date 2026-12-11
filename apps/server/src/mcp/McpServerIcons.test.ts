@@ -107,7 +107,10 @@ it.effect("asks a signed-in server for its advertised icon, and falls back to it
   Effect.gen(function* () {
     const { url } = yield* iconServer;
     const icons = yield* McpServerIcons.McpServerIcons;
+    assert.isUndefined(yield* icons.cached(url, true));
     assert.strictEqual(yield* icons.iconFor(url, { authorization: "Bearer t3-token" }), PIXEL);
+    assert.strictEqual(yield* icons.cached(url, true), PIXEL);
+    assert.isUndefined(yield* icons.cached(url, false));
     assert.strictEqual(
       yield* icons.iconFor(url),
       `data:image/x-icon;base64,${Buffer.from("ico").toString("base64")}`,
