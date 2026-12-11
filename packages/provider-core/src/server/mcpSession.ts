@@ -58,6 +58,8 @@ export const EMPTY_MCP_PROVIDER_SESSION_TOOLS: McpProviderSessionTools = {
   fingerprint: "",
 };
 
+export type SessionToolMode = "open" | "managed" | "trusted";
+
 export interface McpProviderSessionConfig {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -76,6 +78,8 @@ export interface McpProviderSessionConfig {
   readonly refreshGatewayTools?: (
     thread: OrchestrationV2AppThread,
   ) => Effect.Effect<McpProviderSessionConfig | undefined>;
+  /** The policy used to prepare this credential, including for an empty tool list. */
+  readonly toolMode?: SessionToolMode;
   /** The user's servers and skill switches; absent means none. */
   readonly tools?: McpProviderSessionTools;
   readonly mcpProject?:
