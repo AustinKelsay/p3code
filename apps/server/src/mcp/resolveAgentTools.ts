@@ -55,11 +55,10 @@ export function resolveAgentTools(
     )
     .map(([name, server]) => ({ name, transport: server.transport }))
     .toSorted((left, right) => left.name.localeCompare(right.name));
-  // Fenced adapters start with only the explicitly supplied servers. A discovery
-  // scan of the user's files can never enumerate every project, plugin, or profile.
-  const agentServersOff = fencing?.fenced
-    ? []
-    : settings.disabledAgentMcpServers.filter((name) => !isT3McpServer(settings, name));
+  // Preserve explicit opt-outs even for a provider trusted to load its own tools.
+  const agentServersOff = settings.disabledAgentMcpServers.filter(
+    (name) => !isT3McpServer(settings, name),
+  );
   return agentTools(servers, effective.disabledSkills, agentServersOff, fencing?.fenced);
 }
 
