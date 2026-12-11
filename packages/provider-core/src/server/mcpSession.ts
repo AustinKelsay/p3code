@@ -61,6 +61,8 @@ export interface McpCommandHost {
   readonly environment: NodeJS.ProcessEnv;
 }
 
+export type SessionToolMode = "open" | "managed" | "trusted";
+
 export interface McpProviderSessionConfig {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -84,6 +86,8 @@ export interface McpProviderSessionConfig {
     session: McpProviderSessionConfig,
     host: McpCommandHost,
   ) => Effect.Effect<McpProviderSessionConfig>;
+  /** The policy used to prepare this credential, including for an empty tool list. */
+  readonly toolMode?: SessionToolMode;
   /** The user's servers and skill switches; absent means none. */
   readonly tools?: McpProviderSessionTools;
   readonly mcpProject?:
