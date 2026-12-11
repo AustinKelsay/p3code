@@ -7,6 +7,21 @@ For the core rule behind hard blocks vs. user warnings, see [`FENCING_PHILOSOPHY
 
 ---
 
+## 2026-12-11 · based on upstream T3 Code `v0.1.15` (`67f96926f1`)
+
+### Added & Hardened
+
+- **Completion wakeup fencing (`t3_thread_launch` `notifyOnCompletion`):** Suppressed server-dispatched launch completion notifications to non-private cloud callers when the launched thread or its project becomes fenced before completing (failing closed if the launched thread shell cannot be read), preventing fenced thread titles, links, and statuses from leaking back into cloud threads.
+- **Review-guide fallback regression coverage:** Preserved private-provider fallback filtering across upstream's `investigatesCheckout` refactor in `TextGeneration.ts` and added a regression test ensuring non-investigating private agents (such as OpenCode) never fall back to cloud investigating agents on fenced projects.
+
+### Upstream Sync Notes
+
+- Rebased onto upstream `67f96926f1` (416 upstream commits).
+- Verified upstream's first-run `DesktopSignInStep` stays automatically gated by P3 Code's `hasCloudPublicConfig()` opt-in check, voice first-use inline setup remains local-only and enforces `isFenced` before cloud transcription, `promptSuggestionsEnabled` stays scoped to the thread's own provider, and scheduled-task zero-token gate scripts run locally without bypassing model fencing.
+- Updated `agentContextBudget.json` for upstream MCP/instruction byte counts and migrated P3 Code Effect lint suppressions and `P3CODE_MAC_SIGN_IDENTITY` config reading to upstream's new Oxlint Effect rules.
+
+---
+
 ## 2026-12-10 · based on upstream T3 Code `v0.1.15` (`622d5846111`)
 
 ### Added & Hardened
