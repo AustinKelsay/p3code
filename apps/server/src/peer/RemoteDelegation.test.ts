@@ -1,3 +1,4 @@
+import { FencingService } from "../fencing/FencingService.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -733,6 +734,7 @@ const boxToolkitLayer = (thread: BoxThread) => {
   const boxClaudeAdapter: ProviderAdapter.ProviderAdapter["Service"] = {
     instanceId: boxClaude.instanceId,
     driver: boxClaude.driver,
+    supportsManagedMcpOnly: true,
     getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
     openSession: () => Effect.die("No provider process needed"),
@@ -1186,6 +1188,59 @@ const setupDelegation = (options?: {
     yield* seedParent(a, options?.parentModelSelection);
     return { thread, b, offers, database, a };
   });
+
+it.effect(
+  "carries a private launch across the authenticated peer transport and pins the destination fence",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const thread = yield* makeBoxThread;
+        const destination = yield* FencingService.pipe(Effect.provide(FencingService.layerTest()));
+        const b = yield* servePeer(
+          box,
+          boxToolkitLayer(thread).pipe(Layer.provide(Layer.succeed(FencingService, destination))),
+        );
+        const offers = yield* SubscriptionRef.make<
+          ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
+        >([]);
+        const database = yield* SqlitePersistence.layerMemory.pipe(Layer.build);
+        const a = yield* makeLaptop(database, offers);
+        yield* linkTo(a.links, b, "full-access");
+        yield* seedParent(a);
+        const source = yield* FencingService.pipe(
+          Effect.provide(
+            FencingService.layerTest({
+              privateProviderInstanceIds: [instanceId],
+              fencedThreadIds: [parentThreadId],
+            }),
+          ),
+        );
+        const launch = () =>
+          a
+            .call("delegate_task", {
+              task: "Private test task",
+              mode: "async",
+              clientRequestId: "private-launch",
+              target: {
+                environmentId: box.environmentId,
+                projectId: boxProject,
+                providerInstanceId: boxClaude.instanceId,
+                model: "claude-sonnet-4-6",
+              },
+            })
+            .pipe(Effect.provideService(FencingService, source));
+        expect((yield* launch()).isError).toBe(true);
+        expect(yield* Ref.get(thread.launched)).toBeNull();
+        yield* destination.setProviderPrivate(boxClaude.instanceId, true);
+        const result = yield* launch();
+        expect(result.isError, JSON.stringify(result.content)).toBe(false);
+        const launched = yield* Ref.get(thread.launched);
+        expect(launched).not.toBeNull();
+        expect((yield* destination.getState).fencedThreadIds).toContain(launched);
+        expect(yield* Ref.get(thread.delegatedFrom)).toBeNull();
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
 
 it.effect("a task delegated to the box wakes the laptop's parent when it ends there", () =>
   Effect.scoped(

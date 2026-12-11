@@ -17,7 +17,7 @@ import { T3_TOOLS_TITLE, alwaysAllowedCount } from "@t3tools/client-runtime/stat
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { writeAgentMcpServerOff } from "@t3tools/client-runtime/state/server";
-import { isAgentMcpServerOff, isT3McpServer } from "@t3tools/shared/agentTools";
+import { isAgentMcpServerOff, isT3McpServer, mcpServerIdentity } from "@t3tools/shared/agentTools";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { BuildingIcon, CheckIcon, LockIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
@@ -329,8 +329,9 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
         title={gt`MCP servers`}
         description={
           <T>
-            Fenced threads and projects only receive MCP servers marked Private. All other MCP
-            servers default to Cloud and are withheld automatically.
+            Fenced threads only use private servers added here while the MCP Gateway is on. Changing
+            the address, command or arguments requires a new approval. Renaming a server keeps its
+            approval.
           </T>
         }
         headerAction={
@@ -348,7 +349,6 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
         <AgentMcpServerRows
           environmentId={environmentId}
           configs={configs}
-          fencingSnapshot={fencingSnapshot}
           serversOff={settings?.disabledAgentMcpServers ?? []}
           projectOverrides={settings?.projectSettingsOverrides ?? {}}
           canSwitch={canWriteSettings && settings !== null && !projectScoped}
@@ -416,25 +416,30 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
   );
 }
 
-function McpServerPrivacyButton({
+export function McpServerPrivacyButton({
   environmentId,
   serverName,
-  isPrivate,
+  config,
+  fencingSnapshot,
   disabled,
   disabledReason,
 }: {
   readonly environmentId: EnvironmentId;
   readonly serverName: string;
-  readonly isPrivate: boolean;
+  readonly config: McpServerConfig | undefined;
+  readonly fencingSnapshot: FencingSnapshot;
   readonly disabled: boolean;
   readonly disabledReason?: string | undefined;
 }) {
   const gt = useGT();
   const [busy, setBusy] = useState(false);
 
+  const serverId = config && mcpServerIdentity(config.transport);
+  const isPrivate = isMcpServerPrivateInSnapshot(fencingSnapshot, serverId);
   const toggle = async (nextPrivate: boolean) => {
+    if (!serverId) return;
     setBusy(true);
-    const outcome = await setMcpServerPrivateDetailed(environmentId, serverName, nextPrivate);
+    const outcome = await setMcpServerPrivateDetailed(environmentId, serverId, nextPrivate);
     setBusy(false);
     if (!outcome.ok) {
       toastManager.add({
@@ -464,7 +469,7 @@ function McpServerPrivacyButton({
           <Button
             size="xs"
             variant={isPrivate ? "secondary" : "outline"}
-            disabled={disabled || busy}
+            disabled={disabled || busy || !serverId}
             aria-pressed={isPrivate}
             aria-label={gt`Toggle private fencing for ${{ server: serverName }}`}
             onClick={() => void toggle(!isPrivate)}
@@ -474,7 +479,12 @@ function McpServerPrivacyButton({
           </Button>
         </span>
       }
-      label={disabled && disabledReason ? disabledReason : tooltip}
+      label={
+        disabledReason ??
+        (!serverId
+          ? gt`Use a fixed address, command and arguments. Only credentials can be hidden.`
+          : tooltip)
+      }
     />
   );
 }
@@ -519,7 +529,7 @@ function McpServerRows({
   const query = useEnvironmentQuery(
     serverEnvironment.mcpGatewayServers({
       environmentId,
-      input: projectId === undefined ? {} : { projectId },
+      input: projectId === undefined ? { loadIcons: true } : { projectId, loadIcons: true },
     }),
     useMessages(),
   );
@@ -642,7 +652,7 @@ function McpServerRows({
                 project={project}
                 server={server}
                 config={configOf(configs, server.name)}
-                isPrivate={isMcpServerPrivateInSnapshot(fencingSnapshot, server.name)}
+                fencingSnapshot={fencingSnapshot}
                 canManage={canManage}
                 canEdit={canEdit}
                 isRefreshing={query.isPending}
@@ -829,7 +839,7 @@ function McpGatewayServerRow({
   project,
   server,
   config,
-  isPrivate,
+  fencingSnapshot,
   canManage,
   canEdit,
   isRefreshing,
@@ -847,7 +857,7 @@ function McpGatewayServerRow({
   readonly project: { id: ProjectId; workspaceRoot: string } | undefined;
   readonly server: McpGatewayServer;
   readonly config: McpServerConfig | undefined;
-  readonly isPrivate: boolean;
+  readonly fencingSnapshot: FencingSnapshot;
   readonly canManage: boolean;
   readonly canEdit: boolean;
   readonly isRefreshing: boolean;
@@ -956,7 +966,8 @@ function McpGatewayServerRow({
       <McpServerPrivacyButton
         environmentId={environmentId}
         serverName={server.name}
-        isPrivate={isPrivate}
+        config={config}
+        fencingSnapshot={fencingSnapshot}
         disabled={!canEdit}
         disabledReason={editDisabledReason}
       />
@@ -1220,7 +1231,6 @@ function EditControl({
 function AgentMcpServerRows({
   environmentId,
   configs,
-  fencingSnapshot,
   serversOff,
   projectOverrides,
   canSwitch,
@@ -1231,7 +1241,6 @@ function AgentMcpServerRows({
 }: {
   readonly environmentId: EnvironmentId;
   readonly configs: Readonly<Record<string, McpServerConfig>>;
-  readonly fencingSnapshot: FencingSnapshot;
   /** The agents' own servers T3's agent sessions skip, by name. */
   readonly serversOff: ReadonlyArray<string>;
   readonly projectOverrides: ServerSettings["projectSettingsOverrides"];
@@ -1243,7 +1252,7 @@ function AgentMcpServerRows({
 }) {
   const gt = useGT();
   const query = useEnvironmentQuery(
-    serverEnvironment.agentMcpServers({ environmentId, input: {} }),
+    serverEnvironment.agentMcpServers({ environmentId, input: { loadIcons: true } }),
     useMessages(),
   );
   const [agentFilter, setAgentFilter] = useState<string>("all");
@@ -1296,8 +1305,8 @@ function AgentMcpServerRows({
       title={gt`Found in your agents`}
       description={
         <T>
-          Servers from your agents' own configs. Adding one copies it to T3 Code without changing
-          their files.
+          Fenced threads ignore your agents’ own MCP settings. Add a server here and mark it Private
+          above to use it in fenced threads. Your agents’ files stay unchanged.
         </T>
       }
       headerAction={filter}
@@ -1469,15 +1478,6 @@ function AgentMcpServerRows({
               </div>
 
               <div className="col-start-2 row-span-3 row-start-1 flex items-center justify-end gap-1.5 @min-[42rem]/tools-table:col-start-4 @min-[42rem]/tools-table:row-span-1">
-                {!off && !added && !unsupported ? (
-                  <McpServerPrivacyButton
-                    environmentId={environmentId}
-                    serverName={server.name}
-                    isPrivate={isMcpServerPrivateInSnapshot(fencingSnapshot, server.name)}
-                    disabled={!canSwitch}
-                    disabledReason={editDisabledReason}
-                  />
-                ) : null}
                 {off ? (
                   turnedOff(server.name)
                 ) : added ? (

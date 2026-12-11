@@ -14,21 +14,21 @@ import {
   applyThreadToolOverrides,
   isSkillDisabled,
   isT3McpServer,
+  mcpServerIdentity,
 } from "@t3tools/shared/agentTools";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
 
-/**
- * Privacy fencing context for MCP tool resolution.
- * When `fenced` is true, only MCP servers explicitly listed in `privateMcpServerNames`
- * are passed to the session, and any non-private agent-config MCP servers in
- * `knownAgentMcpServerNames` are added to `disabledAgentMcpServers`.
- */
 export interface AgentToolsFencingContext {
   readonly fenced: boolean;
-  readonly privateMcpServerNames: ReadonlySet<string>;
-  readonly knownAgentMcpServerNames?: ReadonlyArray<string> | undefined;
+  readonly privateMcpServerIds: ReadonlySet<string>;
+}
+
+function permitted(transport: ResolvedMcpServer["transport"], fencing?: AgentToolsFencingContext) {
+  if (!fencing?.fenced) return true;
+  const id = mcpServerIdentity(transport);
+  return id !== undefined && fencing.privateMcpServerIds.has(id);
 }
 
 /**
@@ -48,38 +48,41 @@ export function resolveAgentTools(
   );
   const servers: ResolvedMcpServer[] = Object.entries(effective.mcpServers)
     .filter(
-      ([name, server]) =>
-        server.enabled && (!fencing?.fenced || fencing.privateMcpServerNames.has(name)),
+      ([, server]) =>
+        server.enabled &&
+        (!fencing?.fenced || settings.mcpGatewayEnabled) &&
+        permitted(server.transport, fencing),
     )
     .map(([name, server]) => ({ name, transport: server.transport }))
     .toSorted((left, right) => left.name.localeCompare(right.name));
-  // A server T3 itself gives the agent has its own switch; the list only reaches the agent's own.
-  const fencedAgentServersOff = fencing?.fenced
-    ? (fencing.knownAgentMcpServerNames ?? []).filter(
-        (name) => !fencing.privateMcpServerNames.has(name),
-      )
-    : [];
-  const agentServersOff = [...settings.disabledAgentMcpServers, ...fencedAgentServersOff].filter(
-    (name) => !isT3McpServer(settings, name),
-  );
-  return agentTools(servers, effective.disabledSkills, agentServersOff);
+  // Fenced adapters start with only the explicitly supplied servers. A discovery
+  // scan of the user's files can never enumerate every project, plugin, or profile.
+  const agentServersOff = fencing?.fenced
+    ? []
+    : settings.disabledAgentMcpServers.filter((name) => !isT3McpServer(settings, name));
+  return agentTools(servers, effective.disabledSkills, agentServersOff, fencing?.fenced);
 }
 
 export function agentTools(
   servers: ReadonlyArray<ResolvedMcpServer>,
   skills: ReadonlyArray<string>,
   agentServersOff: ReadonlyArray<string> = [],
+  managedOnly = false,
 ): McpProviderSessionTools {
   const disabledSkills = [...new Set(skills)].toSorted();
   const disabledAgentMcpServers = [...new Set(agentServersOff)].toSorted();
   const fingerprint =
-    servers.length === 0 && disabledSkills.length === 0 && disabledAgentMcpServers.length === 0
+    !managedOnly &&
+    servers.length === 0 &&
+    disabledSkills.length === 0 &&
+    disabledAgentMcpServers.length === 0
       ? ""
-      : JSON.stringify({ servers, disabledSkills, disabledAgentMcpServers });
+      : JSON.stringify({ servers, disabledSkills, disabledAgentMcpServers, managedOnly });
   return {
     servers,
     disabledSkills,
     ...(disabledAgentMcpServers.length === 0 ? {} : { disabledAgentMcpServers }),
+    ...(managedOnly ? { managedOnly: true as const } : {}),
     fingerprint,
   };
 }
@@ -111,7 +114,8 @@ export function listAgentTools(input: {
     .map(([name, server]): AgentToolsMcpServer => {
       const own = projectEntries !== undefined && Object.hasOwn(projectEntries, name);
       const allowedByFence =
-        !input.fencing?.fenced || input.fencing.privateMcpServerNames.has(name);
+        (!input.fencing?.fenced || input.settings.mcpGatewayEnabled) &&
+        permitted(server.transport, input.fencing);
       return {
         name,
         summary: mcpServerTransportSummary(server.transport),
