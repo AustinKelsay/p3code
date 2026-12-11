@@ -1154,3 +1154,149 @@ it.effect(
       expect(deleteDenied.at(-1)?.result).toMatchObject({ code: "capability_denied" });
     }),
 );
+
+it.effect(
+  "suppresses notifyOnCompletion wakeup to a cloud caller when the launched thread is fenced before completing",
+  () =>
+    Effect.gen(function* () {
+      const callerId = ThreadId.make("thread:cloud-caller");
+      const projectId = ProjectId.make("project:client-target");
+      const dispatched: Array<unknown> = [];
+      let waited = false;
+      const callerThread = {
+        id: callerId,
+        projectId,
+        title: "Cloud caller",
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("claudeAgent"),
+          model: "claude-opus",
+        },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+        activeRunId: "run:cloud-caller",
+        deletedAt: null,
+        archivedAt: null,
+        group: null,
+      } as unknown as OrchestrationV2ThreadShell;
+
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const harness = clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+        callerThread,
+      });
+
+      const runCase = (fenceBeforeComplete: boolean) =>
+        Effect.gen(function* () {
+          dispatched.length = 0;
+          launched.length = 0;
+          waited = false;
+          const fencingLayer = FencingService.FencingService.layerTest({}, [
+            { instanceId: "claudeAgent", driver: "claudeAgent" },
+          ]);
+          const fencingService = yield* FencingService.FencingService.pipe(
+            Effect.provide(fencingLayer),
+          );
+          const dependencies = Layer.mergeAll(
+            harness.dependencies,
+            Layer.succeed(FencingService.FencingService, fencingService),
+            Layer.mock(ThreadLaunch.ThreadLaunchService)({
+              checkWorktreeBase: () => Effect.void,
+              launch: (launch) => {
+                launched.push(launch);
+                return Effect.succeed({
+                  threadId: launch.threadId,
+                  projection: {
+                    thread: {
+                      id: launch.threadId,
+                      projectId: launch.projectId,
+                      title: launch.title,
+                      modelSelection: launch.modelSelection,
+                    },
+                    runs: [
+                      {
+                        id: "run:launched-1",
+                        userMessageId: launch.initialMessage?.messageId,
+                        status: "running",
+                      },
+                    ],
+                  },
+                  resumed: false,
+                } as unknown as ThreadLaunch.ThreadLaunchResult);
+              },
+            }),
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              getThreadShell: (threadId) => {
+                if (threadId === callerId) return Effect.succeed(callerThread);
+                const launch = launched.find((candidate) => candidate.threadId === threadId);
+                return Effect.succeed(
+                  launch === undefined
+                    ? null
+                    : ({
+                        id: launch.threadId,
+                        projectId: launch.projectId,
+                        modelSelection: launch.modelSelection,
+                        deletedAt: null,
+                        archivedAt: null,
+                      } as unknown as OrchestrationV2ThreadShell),
+                );
+              },
+              waitForThread: (waitInput) =>
+                Effect.gen(function* () {
+                  waited = true;
+                  if (fenceBeforeComplete) {
+                    yield* fencingService
+                      .setThreadFenced(waitInput.threadId, true)
+                      .pipe(Effect.orDie);
+                  }
+                  return {
+                    timedOut: false,
+                    run: { id: waitInput.runId, status: "completed" },
+                  } as unknown as ThreadManagement.ThreadManagementWaitResult;
+                }),
+              dispatch: (command) => {
+                dispatched.push(command);
+                return Effect.succeed({ sequence: 1 } as never);
+              },
+            }),
+          );
+          const toolkit = yield* ProjectToolkit.pipe(
+            Effect.provide(
+              McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+                Layer.provide(dependencies),
+              ),
+            ),
+          );
+
+          const result = yield* toolkit
+            .handle("t3_thread_launch", {
+              projectId: harness.projectId,
+              title: "Secret task",
+              message: "Do the work",
+              notifyOnCompletion: true,
+            })
+            .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+          expect(result.at(-1)?.result).toMatchObject({
+            projectId: harness.projectId,
+            runId: "run:launched-1",
+          });
+          // Let the detached notifyWhenLaunchEnds fiber finish.
+          for (let i = 0; i < 10; i++) {
+            yield* Effect.yieldNow;
+          }
+          expect(waited).toBe(true);
+          return [...dispatched];
+        });
+
+      const fencedDispatches = yield* runCase(true);
+      expect(fencedDispatches).toEqual([]);
+
+      const unfencedDispatches = yield* runCase(false);
+      expect(unfencedDispatches).toHaveLength(1);
+      expect(unfencedDispatches[0]).toMatchObject({
+        type: "message.dispatch",
+        threadId: callerId,
+      });
+    }),
+);

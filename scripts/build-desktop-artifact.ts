@@ -2917,7 +2917,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     const path = yield* Path.Path;
     const repoRoot = yield* RepoRoot;
     const localMacSignIdentity = !signed
-      ? process.env.P3CODE_MAC_SIGN_IDENTITY?.trim() || undefined
+      ? Option.getOrUndefined(
+          yield* Config.String("P3CODE_MAC_SIGN_IDENTITY").pipe(Config.option),
+        )?.trim() || undefined
       : undefined;
     buildConfig.mac = {
       target: target === "dmg" ? [target, "zip"] : [target],
@@ -4258,7 +4260,9 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   if (!options.signed) {
     const localMacSignIdentity =
       options.platform === "mac"
-        ? process.env.P3CODE_MAC_SIGN_IDENTITY?.trim() || undefined
+        ? Option.getOrUndefined(
+            yield* Config.String("P3CODE_MAC_SIGN_IDENTITY").pipe(Config.option),
+          )?.trim() || undefined
         : undefined;
     if (localMacSignIdentity) {
       buildEnv.CSC_NAME = localMacSignIdentity;

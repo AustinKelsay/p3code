@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - synchronous realpath check for isolated temp delegate workspaces.
+// oxlint-disable effecttsgo/node-builtin-import -- synchronous realpath check for isolated temp delegate workspaces.
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

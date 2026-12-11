@@ -4582,7 +4582,7 @@ const make = Effect.gen(function* () {
       typeof value === "function"
         ? (...args: ReadonlyArray<unknown>) =>
             withMakeFencing(
-              // @effect-diagnostics-next-line anyUnknownInErrorContext:off - dynamic proxy over typed service methods.
+              // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- dynamic proxy over typed service methods.
               (value as (...a: ReadonlyArray<unknown>) => Effect.Effect<unknown, unknown, unknown>)(
                 ...args,
               ),

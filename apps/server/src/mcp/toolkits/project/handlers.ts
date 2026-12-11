@@ -312,6 +312,22 @@ const notifyWhenLaunchEnds = Effect.fn("mcp.notifyWhenLaunchEnds")(
     // An archived or deleted caller is not woken; loadCaller refuses a deleted one.
     const { caller } = yield* loadCaller();
     if (status === undefined || caller === undefined || caller.archivedAt !== null) return;
+    // Never wake a non-private cloud caller about a thread/project that became fenced before ending.
+    if (environmentId === undefined && (yield* isFencingConfigured)) {
+      const callerPrivate = yield* isProviderPrivateIfConfigured(caller.modelSelection.instanceId);
+      if (!callerPrivate) {
+        const launchedShell = yield* threads
+          .getThreadShell(launched.threadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        const launchedFenced =
+          launchedShell === null
+            ? true
+            : (yield* resolveThreadFenceIfConfigured(launchedShell)).fenced;
+        if (launchedFenced || (yield* isProjectFencedIfConfigured(launched.projectId))) {
+          return;
+        }
+      }
+    }
     const key = `${environmentId ?? "here"}:${launched.threadId}:${launched.runId}`;
     const where = environmentId === undefined ? "" : ` environmentId ${environmentId}`;
     yield* threads.dispatch({
