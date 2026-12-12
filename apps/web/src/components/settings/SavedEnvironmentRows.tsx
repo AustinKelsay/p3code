@@ -669,14 +669,40 @@ function T3ConnectTunnelUsage({ tunnelLimit }: { readonly tunnelLimit: number | 
   );
 }
 
-function ConfiguredCloudLinkRow({
-  environmentId,
-  canManageRelay,
-  connectDeviceApproval,
-}: {
+interface ConfiguredCloudLinkRowProps {
   readonly environmentId: EnvironmentId;
   readonly canManageRelay: boolean;
   readonly connectDeviceApproval: ConnectDeviceApprovalControl | null;
+}
+
+function ConfiguredCloudLinkRow(props: ConfiguredCloudLinkRowProps) {
+  const controller = useCloudLinkController(props.environmentId);
+  const { openAuthPrompt } = useT3ConnectAuthPrompt();
+  const turnOn = useT3ConnectTurnOn(props.environmentId);
+  return (
+    <CloudLinkControls
+      {...props}
+      controller={controller}
+      openAuthPrompt={openAuthPrompt}
+      turnOn={turnOn}
+      tunnelUsage={<T3ConnectTunnelUsage tunnelLimit={controller.tunnelLimit} />}
+    />
+  );
+}
+
+export function CloudLinkControls({
+  environmentId,
+  canManageRelay,
+  connectDeviceApproval,
+  controller,
+  openAuthPrompt,
+  turnOn,
+  tunnelUsage,
+}: ConfiguredCloudLinkRowProps & {
+  readonly controller: ReturnType<typeof useCloudLinkController>;
+  readonly openAuthPrompt: () => void;
+  readonly turnOn: ReturnType<typeof useT3ConnectTurnOn>;
+  readonly tunnelUsage: React.ReactNode;
 }) {
   const setting = useSearchableSetting();
   const gt = useGT();
@@ -690,11 +716,9 @@ function ConfiguredCloudLinkRow({
     publishAgentActivity,
     holdWebhooksWhileOffline,
     operationError,
-    tunnelLimit,
     needsRelayConfiguration,
     reconcileCloudState,
-  } = useCloudLinkController(environmentId);
-  const { openAuthPrompt } = useT3ConnectAuthPrompt();
+  } = controller;
   // The server unlinks and refuses relay changes under such a policy; unlinking stays possible.
   const messages = useMessages();
   const connectDenial = managedCapabilityDenial(
@@ -702,7 +726,6 @@ function ConfiguredCloudLinkRow({
     "connect",
     messages,
   );
-  const turnOn = useT3ConnectTurnOn(environmentId);
   // Turning on needs relay configuration permission; turning off works from anywhere.
   const showSwitch = turnOn.kind !== "on-host" || managedTunnelActive;
   const [isUpdating, setIsUpdating] = useState(false);
@@ -864,9 +887,7 @@ function ConfiguredCloudLinkRow({
             )
           }
         >
-          {signedOut || connectDenial !== undefined ? null : (
-            <T3ConnectTunnelUsage tunnelLimit={tunnelLimit} />
-          )}
+          {signedOut || connectDenial !== undefined ? null : tunnelUsage}
         </SettingsRow>
       ) : linkRevoked ? (
         <SettingsRow

@@ -4576,6 +4576,156 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
   );
 });
 
+it.layer(layerProjectDeletionTest)("ThreadWorkspaceService fencing", (it) => {
+  const setup = Effect.fn(function* (name: string, source: "fenced" | "open") {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const projects = yield* ProjectService.ProjectService;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "p3-workspace-" });
+    const project = Effect.fn(function* (title: string) {
+      const projectId = ProjectId.make(`${name}-${title}`);
+      const workspaceRoot = path.join(root, title);
+      yield* fs.makeDirectory(workspaceRoot);
+      yield* projects.create({
+        commandId: CommandId.make(`create-${projectId}`),
+        projectId,
+        title,
+        workspaceRoot,
+      });
+      return { projectId, workspaceRoot };
+    });
+    const fenced = yield* project("Vault");
+    const open = yield* project("Open");
+    const scratch = yield* project("Scratch");
+    const scratchDir = path.join(scratch.workspaceRoot, name);
+    yield* fs.makeDirectory(scratchDir);
+    const threadId = ThreadId.make(name);
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      createdBy: "user",
+      creationSource: "web",
+      commandId: CommandId.make(`create-thread-${name}`),
+      threadId,
+      projectId: source === "fenced" ? fenced.projectId : open.projectId,
+      title: name,
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+    });
+    const layer = ThreadWorkspaceService.layer.pipe(
+      Layer.provide(
+        Layer.succeed(ManagedProjectFolders.ManagedProjectFolders, {
+          scratchRoot: Effect.succeedSome(scratch.workspaceRoot),
+          settledScratchRoot: Effect.succeedSome(scratch.workspaceRoot),
+          ensureScratchProject: Effect.succeed({ projectId: scratch.projectId }),
+          isScratchProject: (id) => Effect.succeed(id === scratch.projectId),
+          folderForThread: () => Effect.succeedSome(scratchDir),
+          namedProjectsRoot: root,
+          createNamedProject: () => Effect.die("unused createNamedProject"),
+        }),
+      ),
+    );
+    const workspace = yield* ThreadWorkspaceService.ThreadWorkspaceService.pipe(
+      Effect.provide(layer),
+    );
+    return {
+      threadId,
+      workspace,
+      fenced,
+      open,
+      scratch,
+      shell: orchestrator.getThreadShell(threadId),
+    };
+  });
+
+  it.effect.each(["project", "scratch"] as const)(
+    "keeps project fencing after moving to %s",
+    (type) =>
+      Effect.gen(function* () {
+        const { threadId, workspace, fenced, open, scratch, shell } = yield* setup(
+          `leave-${type}`,
+          "fenced",
+        );
+        const fencing = yield* FencingService;
+        yield* fencing.setProjectFenced(fenced.projectId, true);
+        const destination = type === "project" ? open : scratch;
+        yield* workspace.moveWorkspace({
+          threadId,
+          target: type === "project" ? { type, projectId: open.projectId } : { type },
+        });
+        const moved = yield* shell;
+        assert.isNotNull(moved);
+        assert.equal(moved.projectId, destination.projectId);
+        assert.include((yield* fencing.getState).fencedThreadIds, threadId);
+        assert.deepEqual(yield* fencing.resolveThreadFence(moved), {
+          fenced: true,
+          reason: "thread",
+        });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("clears an unfenced override on entering a fenced project", () =>
+    Effect.gen(function* () {
+      const { threadId, workspace, fenced, shell } = yield* setup("enter-vault", "open");
+      const fencing = yield* FencingService;
+      yield* fencing.setProjectFenced(fenced.projectId, true);
+      yield* fencing.setThreadFenced(threadId, false);
+      assert.include((yield* fencing.getState).unfencedThreadIds, threadId);
+      yield* workspace.moveWorkspace({
+        threadId,
+        target: { type: "project", projectId: fenced.projectId },
+      });
+      const moved = yield* shell;
+      assert.isNotNull(moved);
+      assert.equal(moved.projectId, fenced.projectId);
+      assert.notInclude((yield* fencing.getState).unfencedThreadIds, threadId);
+      assert.deepEqual(yield* fencing.resolveThreadFence(moved), {
+        fenced: true,
+        reason: "project",
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("rejects thread and project paths inside a fenced project without moving either", () =>
+    Effect.gen(function* () {
+      const { threadId, workspace, fenced, open, shell } = yield* setup("blocked-path", "open");
+      const fencing = yield* FencingService;
+      yield* fencing.setProjectFenced(fenced.projectId, true);
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const nested = path.join(fenced.workspaceRoot, "nested");
+      yield* fs.makeDirectory(nested);
+      const before = yield* shell;
+      for (const target of [
+        { type: "directory", path: nested },
+        { type: "project-directory", path: fenced.workspaceRoot },
+      ] as const) {
+        const error = yield* Effect.flip(workspace.moveWorkspace({ threadId, target }));
+        assert.include(error.message, 'fenced project "Vault"');
+      }
+      assert.deepEqual(yield* shell, before);
+      const projects = yield* ProjectService.ProjectService;
+      const current = yield* projects.getById(open.projectId);
+      assert.equal(Option.getOrUndefined(current)?.workspaceRoot, open.workspaceRoot);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("fails closed on corrupt fencing state", () =>
+    Effect.gen(function* () {
+      const { threadId, workspace, shell } = yield* setup("corrupt-fence", "open");
+      const before = yield* shell;
+      const error = yield* workspace
+        .moveWorkspace({ threadId, target: { type: "scratch" } })
+        .pipe(Effect.provide(FencingService.layerTest({}, [], { corrupt: true })), Effect.flip);
+      assert.include(error.message, "Fencing state is unreadable");
+      assert.deepEqual(yield* shell, before);
+    }).pipe(Effect.scoped),
+  );
+});
+
 const SCRATCH_ROOT = "/tmp/runtime-layer-promotion-scratch";
 const SCRATCH_PROJECT_ID = ProjectId.make("runtime-layer-promotion-scratch");
 const layerScratchPromotionTest = ThreadWorkspaceService.layer.pipe(
