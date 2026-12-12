@@ -37,6 +37,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
 import { DEFAULT_MODEL } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { FencedReferenceApproval } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { wasBootstrapThreadDeleted, wasLaunchThreadIdTaken } from "@t3tools/client-runtime/errors";
 import {
@@ -1518,7 +1519,7 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
     }
-    let allowFencedReferences = false;
+    let fencedReferenceApproval: FencedReferenceApproval | undefined;
     if (
       multipleModelSelections === null &&
       !isProviderPrivateInSnapshot(
@@ -1534,11 +1535,9 @@ export function useComposerSend(input: ComposerSendInput) {
         getSnapshot: readFencingSnapshot,
       });
       if (fencedRefs.length > 0) {
-        const titles = fencedRefs.map((ref) => ref.title).join(", ");
+        const titles = fencedRefs.map((ref) => ref.title.replace(/[\r\n]+/g, " ")).join(", ");
         const promptText = m(
-          msg(
-            `This message includes context from fenced thread(s) (${titles}). Share this fenced context with non-private cloud provider "${ctxSelectedModelSelection.instanceId}"?`,
-          ),
+          msg`Share context from these fenced or remote threads with cloud provider "${{ provider: ctxSelectedModelSelection.instanceId }}" for this message only? ${{ titles }}`,
         );
         const api = readLocalApi();
         const confirmed = await (api
@@ -1551,7 +1550,13 @@ export function useComposerSend(input: ComposerSendInput) {
           );
           return;
         }
-        allowFencedReferences = true;
+        fencedReferenceApproval = {
+          providerInstanceId: ctxSelectedModelSelection.instanceId,
+          references: fencedRefs.map(({ environmentId, threadId }) => ({
+            environmentId,
+            threadId,
+          })),
+        };
       }
     }
     if (isLocalDraftThread && multipleModelSelections === null && draftThread?.fenced === true) {
@@ -1831,7 +1836,7 @@ export function useComposerSend(input: ComposerSendInput) {
           interactionMode: DEFAULT_INTERACTION_MODE,
           dispatchMode: turnDispatchMode,
           ...(freshArm === undefined ? {} : { freshContext: true }),
-          ...(allowFencedReferences ? { allowFencedReferences: true } : {}),
+          ...(fencedReferenceApproval ? { fencedReferenceApproval } : {}),
           ...(bootstrap ? { bootstrap } : {}),
           createdAt: messageCreatedAt,
           waitForSession: true,

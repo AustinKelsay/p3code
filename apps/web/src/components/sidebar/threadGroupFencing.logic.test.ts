@@ -126,7 +126,7 @@ describe("resolveThreadGroupFenceStatus", () => {
     const snapshots = new Map([[ENV_A, makeSnapshot({}, true)]]);
     expect(resolveThreadGroupFenceStatus([makeThread("t-1")], (env) => snapshots.get(env))).toEqual(
       {
-        status: "all",
+        status: "unknown",
         fencedCount: 1,
         unfencedCount: 0,
         totalCount: 1,
