@@ -16,6 +16,7 @@ import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { GitCommandError } from "@t3tools/contracts/git";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
+  FencedReferenceApproval,
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
   OrchestrationV2DelegatedFrom,
@@ -69,7 +70,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import {
-  FencingService,
+  captureFencing,
   formatFencedProviderDisplayName,
   isFencingConfigured,
   isIsolatedCloudDelegateWorkspace,
@@ -126,7 +127,7 @@ export interface ThreadLaunchInitialMessage {
   /** Ask the first run for a result as data matching this JSON Schema. */
   readonly outputSchema?: Readonly<Record<string, Schema.Json>> | undefined;
   /** Set only after explicit human confirmation in the UI when sharing fenced context to a cloud provider. */
-  readonly allowFencedReferences?: boolean | undefined;
+  readonly fencedReferenceApproval?: FencedReferenceApproval | undefined;
 }
 
 export interface ThreadLaunchInput {
@@ -388,15 +389,7 @@ const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const makeFencing = Option.getOrUndefined(yield* Effect.serviceOption(FencingService));
-  const withMakeFencing = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.serviceOption(FencingService).pipe(
-      Effect.flatMap((callTimeFencing) =>
-        Option.isSome(callTimeFencing) || makeFencing === undefined
-          ? effect
-          : effect.pipe(Effect.provideService(FencingService, makeFencing)),
-      ),
-    );
+  const withFencing = yield* captureFencing;
   // A project-folder launch that names no branch records the folder's checkout, as the composer does.
   const launchBranch = (strategy: ThreadLaunchWorkspaceStrategy, workspaceRoot: string) =>
     strategy.type === "root" && strategy.branch === undefined
@@ -801,7 +794,7 @@ const make = Effect.gen(function* () {
                   yield* providerRegistry.getProviders,
                   input.projectId,
                 );
-          const requirePrivate = yield* withMakeFencing(
+          const requirePrivate = yield* withFencing(
             Effect.gen(function* () {
               if (!(yield* isFencingConfigured)) return false;
               if (yield* isProjectFencedIfConfigured(input.projectId)) return true;
@@ -1691,7 +1684,7 @@ const make = Effect.gen(function* () {
           isIsolatedCloudDelegateWorkspace(input.workspaceStrategy.worktreePath)
         )
       ) {
-        yield* withMakeFencing(
+        yield* withFencing(
           Effect.gen(function* () {
             if (
               (yield* isFencingConfigured) &&
@@ -1794,8 +1787,8 @@ const make = Effect.gen(function* () {
               ...(input.initialMessage.outputSchema === undefined
                 ? {}
                 : { outputSchema: input.initialMessage.outputSchema }),
-              ...(input.initialMessage.allowFencedReferences === true
-                ? { allowFencedReferences: true }
+              ...(input.initialMessage.fencedReferenceApproval
+                ? { fencedReferenceApproval: input.initialMessage.fencedReferenceApproval }
                 : {}),
               ...(input.generateTitle === true ? { titleSeed: input.title } : {}),
             };

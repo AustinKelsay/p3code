@@ -9,6 +9,11 @@ For the core rule behind hard blocks vs. user warnings, see [`FENCING_PHILOSOPHY
 
 ## Unreleased · Fenced conversations and tools
 
+- The server and web app now use the same privacy rules. Provider sessions, turn starts and background generation require the policy service. A session cannot start without a readable thread. Missing policy blocks external MCP tools.
+- Project locks describe the default across all checkouts. Partial coverage, unavailable status and explicit thread exceptions have distinct indicators. The existing privacy file and individual provider grants remain in place.
+- Confirming a cloud send covers the listed thread references and chosen provider for that message. It cannot clear a protected folder check. Remote thread references require confirmation because the receiving server cannot verify the other machine’s lock. Upgrade clients and server together. Older clients’ blanket approvals are ignored.
+- Nightly sync checks [privacy coverage](./FENCING_PHILOSOPHY.md#nightly-review) before building or reusing builds. The normal release path runs the guardrails and finishes requested platform builds before pushing.
+
 - Existing name-only MCP approvals expire on upgrade. In **Settings → Tools**, import agent-owned servers you trust, review their destinations and mark them **Private**. Renames and credential rotation keep approval. Disabling the gateway stops P3 from supplying external MCP servers to fenced sessions.
 - Claude supports approved managed servers. Pi supports the P3 bridge only. For OpenCode, Hermes and other integrations that load their own tools, enable **Private provider (fenced)** and **Trust this provider’s own tools** separately in **Settings → Providers** for each instance you trust. P3 cannot filter tools the provider loads itself. Unfenced sessions keep their normal configuration. No CLI settings files are changed.
 - Changing a provider to Cloud preserves existing conversation locks. Explicitly unfenced conversations remain open.

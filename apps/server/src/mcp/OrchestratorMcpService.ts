@@ -166,6 +166,7 @@ import {
   canAccessThreadIfConfigured,
   createIsolatedCloudDelegateWorkspace,
   FENCED_THREAD_ERROR_MESSAGE,
+  captureFencing,
   FencingService,
   isCallerPrivateIfConfigured,
   isFencingConfigured,
@@ -1823,15 +1824,7 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
   const sql = yield* SqlClient.SqlClient;
-  const makeFencing = Option.getOrUndefined(yield* Effect.serviceOption(FencingService));
-  const withMakeFencing = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.serviceOption(FencingService).pipe(
-      Effect.flatMap((callTimeFencing) =>
-        Option.isSome(callTimeFencing) || makeFencing === undefined
-          ? effect
-          : effect.pipe(Effect.provideService(FencingService, makeFencing)),
-      ),
-    );
+  const withFencing = yield* captureFencing;
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -2424,8 +2417,7 @@ const make = Effect.gen(function* () {
         .getThreadShell(owner)
         .pipe(Effect.orElseSucceed(() => null));
       const ownerVisible =
-        ownerShell !== null &&
-        (yield* withMakeFencing(canAccessThreadIfConfigured(scope, ownerShell)));
+        ownerShell !== null && (yield* withFencing(canAccessThreadIfConfigured(scope, ownerShell)));
       if (ownerVisible) {
         return yield* failure(
           "task_not_found",
@@ -3062,9 +3054,9 @@ const make = Effect.gen(function* () {
       const parentFenced =
         parent === undefined
           ? false
-          : (yield* withMakeFencing(resolveThreadFenceIfConfigured(parent.thread))).fenced;
-      const projectFenced = yield* withMakeFencing(isProjectFencedIfConfigured(projectId));
-      yield* withMakeFencing(
+          : (yield* withFencing(resolveThreadFenceIfConfigured(parent.thread))).fenced;
+      const projectFenced = yield* withFencing(isProjectFencedIfConfigured(projectId));
+      yield* withFencing(
         assertCanCrossToCloudFromFencedIfConfigured({
           sourceFenced: parentFenced || projectFenced,
           targetProviderInstanceId: modelSelection.instanceId,
@@ -3231,11 +3223,9 @@ const make = Effect.gen(function* () {
         const parentFenced =
           parent === undefined
             ? false
-            : (yield* withMakeFencing(resolveThreadFenceIfConfigured(parent.thread))).fenced;
-        const projectFenced = yield* withMakeFencing(
-          isProjectFencedIfConfigured(existing.projectId),
-        );
-        yield* withMakeFencing(
+            : (yield* withFencing(resolveThreadFenceIfConfigured(parent.thread))).fenced;
+        const projectFenced = yield* withFencing(isProjectFencedIfConfigured(existing.projectId));
+        yield* withFencing(
           assertCanCrossToCloudFromFencedIfConfigured({
             sourceFenced: parentFenced || projectFenced,
             targetProviderInstanceId: existing.modelSelection.instanceId,
@@ -3607,14 +3597,14 @@ const make = Effect.gen(function* () {
         .split(/\s+/)
         .filter(Boolean);
       const providerPrivacyEntries = yield* Effect.forEach(providers, (provider) =>
-        withMakeFencing(isProviderPrivateIfConfigured(provider.instanceId)).pipe(
+        withFencing(isProviderPrivateIfConfigured(provider.instanceId)).pipe(
           Effect.map((isPrivate) => [provider.instanceId, isPrivate] as const),
         ),
       );
       const providerPrivacyById = new Map(providerPrivacyEntries);
       const privateLaunchIds = new Set<ProviderInstanceId>();
       const launchFencing = scope.client?.linked
-        ? yield* withMakeFencing(Effect.serviceOption(FencingService))
+        ? yield* withFencing(Effect.serviceOption(FencingService))
         : Option.none();
       if (Option.isSome(launchFencing)) {
         for (const [id, trusted] of providerPrivacyEntries) {
@@ -3714,7 +3704,7 @@ const make = Effect.gen(function* () {
         // Resolve privacy against the actual remote instance in PeerForwarding.
         // Never infer a remote provider's policy from a local driver or instance name.
         // The task's child runs as an ordinary thread there; this thread keeps the task.
-        const { taskId } = yield* withMakeFencing(
+        const { taskId } = yield* withFencing(
           remoteDelegation.delegate(scope, {
             ...input,
             ...(title === undefined ? {} : { title }),
@@ -5200,7 +5190,7 @@ const make = Effect.gen(function* () {
       key,
       typeof value === "function"
         ? (...args: ReadonlyArray<unknown>) =>
-            withMakeFencing(
+            withFencing(
               // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- dynamic proxy over typed service methods.
               (value as (...a: ReadonlyArray<unknown>) => Effect.Effect<unknown, unknown, unknown>)(
                 ...args,

@@ -34,11 +34,12 @@ export function findFencedContextReferences(input: {
     const key = `${shell.environmentId}:${shell.id}`;
     if (found.has(key)) return;
     const fence = resolveThreadFenceInSnapshot(input.getSnapshot(shell.environmentId), shell);
-    if (fence.fenced) {
+    // The destination server cannot verify another environment’s lock.
+    if (fence.fenced || shell.environmentId !== input.currentEnvironmentId) {
       found.set(key, {
         environmentId: shell.environmentId,
         threadId: shell.id,
-        title: fallbackTitle?.trim() || shell.title || shell.id,
+        title: shell.title || fallbackTitle?.trim() || shell.id,
       });
     }
   };

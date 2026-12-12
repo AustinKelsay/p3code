@@ -1,17 +1,11 @@
+import { ProjectFenceBadge } from "../FenceBadge";
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { part, plural, T, useGT } from "gt-react";
-import {
-  CheckIcon,
-  FolderIcon,
-  FolderPlusIcon,
-  ListFilterIcon,
-  LockIcon,
-  SettingsIcon,
-} from "lucide-react";
+import { CheckIcon, FolderIcon, FolderPlusIcon, ListFilterIcon, SettingsIcon } from "lucide-react";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -143,7 +137,7 @@ export function SidebarProjectScopeMenu({
   const hasPopupContent = menuState.open || popupMounted;
   const baseFilter = ComboboxPrimitive.useFilter();
   const { canPinProjectGroup, toggleProjectGroupPin } = useProjectPin();
-  const { isProjectGroupFenced } = useProjectFence();
+  const { getProjectFenceStatus } = useProjectFence();
   const combobox = useVirtualizedCombobox();
   // Safari may click after Ctrl+click opens settings; suppress that selection until the picker reopens.
   const suppressNextScopeChangeRef = useRef(false);
@@ -232,7 +226,7 @@ export function SidebarProjectScopeMenu({
     environmentMachineById,
     pinShortcutLabel,
     scopeGroups,
-    isProjectGroupFenced,
+    getProjectFenceStatus,
   };
 
   return (
@@ -448,12 +442,7 @@ export function SidebarProjectScopeMenu({
                 >
                   {label}
                 </span>
-                {project && isProjectGroupFenced(project) ? (
-                  <LockIcon
-                    aria-label={gt`Fenced project`}
-                    className="size-3 shrink-0 text-warning"
-                  />
-                ) : null}
+                {project ? <ProjectFenceBadge status={getProjectFenceStatus(project)} /> : null}
                 {project && showProjectEnvironments ? (
                   <ProjectEnvironmentBadge
                     group={project}

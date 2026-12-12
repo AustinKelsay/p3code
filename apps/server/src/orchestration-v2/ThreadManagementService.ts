@@ -38,6 +38,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadTranscript,
   type OrchestrationV2TurnItem,
+  type FencedReferenceApproval,
   isCompactionCommandMessage,
   isDelegatedAppThread,
   isListedThreadLineage,
@@ -114,6 +115,7 @@ import { contextBoundaryOrdinal } from "./contextBoundary.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
+  captureFencing,
   FencingService,
   formatFencedProviderDisplayName,
   isFencingConfigured,
@@ -843,7 +845,7 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
   const worktreeRestore = yield* ThreadWorktreeRestore;
-  const makeFencing = Option.getOrUndefined(yield* Effect.serviceOption(FencingService));
+  const withFencing = yield* captureFencing;
   const makeProjectStore = Option.getOrUndefined(
     yield* Effect.serviceOption(ProjectStore.ProjectStoreV2),
   );
@@ -855,14 +857,6 @@ const make = Effect.gen(function* () {
   const makeHomeDirectory = Option.getOrUndefined(
     yield* Effect.serviceOption(HostProcess.HomeDirectory),
   );
-  const withMakeFencing = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.serviceOption(FencingService).pipe(
-      Effect.flatMap((callTimeFencing) =>
-        Option.isSome(callTimeFencing) || makeFencing === undefined
-          ? effect
-          : effect.pipe(Effect.provideService(FencingService, makeFencing)),
-      ),
-    );
 
   const assertProviderAllowedForFencedProject = (input: {
     readonly projectId: ProjectId;
@@ -875,7 +869,7 @@ const make = Effect.gen(function* () {
       Effect.flatMap((receipt) =>
         Option.isSome(receipt) || isIsolatedCloudDelegateWorkspace(input.worktreePath)
           ? Effect.void
-          : withMakeFencing(
+          : withFencing(
               Effect.gen(function* () {
                 if (!(yield* isFencingConfigured)) return;
                 if (yield* isProviderPrivateIfConfigured(input.instanceId)) return;
@@ -910,7 +904,7 @@ const make = Effect.gen(function* () {
       Effect.flatMap((receipt) =>
         Option.isSome(receipt) || isIsolatedCloudDelegateWorkspace(input.worktreePath)
           ? Effect.void
-          : withMakeFencing(
+          : withFencing(
               Effect.gen(function* () {
                 if (!(yield* isFencingConfigured)) return;
                 if (yield* isProviderPrivateIfConfigured(input.instanceId)) return;
@@ -950,20 +944,33 @@ const make = Effect.gen(function* () {
     readonly worktreePath?: string | null | undefined;
     readonly text: string;
     readonly records?: ReadonlyArray<ComposerContextRecord> | undefined;
-    readonly allowFencedReferences?: boolean | undefined;
+    readonly fencedReferenceApproval?: FencedReferenceApproval | undefined;
   }): Effect.Effect<void, ThreadManagementProviderInstanceDisabledError> =>
     receipts.getByCommandId(input.commandId).pipe(
       Effect.orElseSucceed(() => Option.none()),
       Effect.flatMap((receipt) =>
         Option.isSome(receipt)
           ? Effect.void
-          : withMakeFencing(
+          : withFencing(
               Effect.gen(function* () {
                 const fencing = Option.getOrUndefined(yield* Effect.serviceOption(FencingService));
                 if (fencing === undefined) return;
                 if (yield* fencing.isProviderPrivate(input.instanceId)) return;
-                // Explicit user confirmation in the UI allows intentional cross-boundary sharing (never honored for agents).
-                if (input.allowFencedReferences === true && !(yield* fencing.isCorrupt)) return;
+                const approval = input.fencedReferenceApproval;
+                const approved = (environmentId: string | undefined, id: ThreadId) =>
+                  environmentId !== undefined &&
+                  approval?.providerInstanceId === input.instanceId &&
+                  approval.references.some(
+                    (ref) => ref.environmentId === environmentId && ref.threadId === id,
+                  );
+                const unverified = () =>
+                  new ThreadManagementProviderInstanceDisabledError({
+                    projectId: input.projectId,
+                    instanceId: input.instanceId,
+                    detail:
+                      "Could not verify privacy for this reference. Remove it or choose a private provider.",
+                  });
+                if (yield* fencing.isCorrupt) return yield* unverified();
 
                 const formatProviderLabel = Effect.gen(function* () {
                   const currentSettings = yield* serverSettings.getSettings.pipe(
@@ -984,13 +991,14 @@ const make = Effect.gen(function* () {
                   if (
                     record.kind === "thread" &&
                     "threadId" in record &&
-                    "environmentId" in record &&
-                    record.threadId !== input.threadId
+                    "environmentId" in record
                   ) {
-                    if (
-                      localEnvironmentId === undefined ||
-                      record.environmentId === localEnvironmentId
-                    ) {
+                    if (localEnvironmentId === undefined) return yield* unverified();
+                    if (record.environmentId !== localEnvironmentId) {
+                      // No local shell can attest to a reference from a different environment.
+                      if (!approved(record.environmentId, record.threadId))
+                        return yield* unverified();
+                    } else if (record.threadId !== input.threadId) {
                       referencedThreadIds.add(record.threadId);
                     }
                   } else if (record.kind === "response" && "citation" in record) {
@@ -1013,10 +1021,12 @@ const make = Effect.gen(function* () {
                   }
                 }
                 for (const refThreadId of referencedThreadIds) {
+                  if (approved(localEnvironmentId, refThreadId)) continue;
                   const refShell = yield* orchestrator
                     .getThreadShell(refThreadId)
                     .pipe(Effect.orElseSucceed(() => null));
-                  if (refShell !== null && (yield* fencing.resolveThreadFence(refShell)).fenced) {
+                  if (refShell === null) return yield* unverified();
+                  if ((yield* fencing.resolveThreadFence(refShell)).fenced) {
                     const providerLabel = yield* formatProviderLabel;
                     return yield* new ThreadManagementProviderInstanceDisabledError({
                       projectId: input.projectId,
@@ -1035,15 +1045,15 @@ const make = Effect.gen(function* () {
                   makeProjectStore;
                 const pathService =
                   Option.getOrUndefined(yield* Effect.serviceOption(Path.Path)) ?? makePath;
-                if (projectStore === undefined || pathService === undefined) return;
-
                 const state = yield* fencing.getState;
-                const fencedProjectIds = state.fencedProjectIds ?? [];
+                const fencedProjectIds = state.fencedProjectIds;
                 if (fencedProjectIds.length === 0) return;
+                if (projectStore === undefined || pathService === undefined)
+                  return yield* unverified();
 
                 const fencedProjects = yield* projectStore
                   .list({ projectIds: fencedProjectIds.map((id) => ProjectId.make(id)) })
-                  .pipe(Effect.orElseSucceed(() => []));
+                  .pipe(Effect.mapError(unverified));
                 if (fencedProjects.length === 0) return;
 
                 const fsService =
@@ -1129,7 +1139,7 @@ const make = Effect.gen(function* () {
       Effect.flatMap((receipt) =>
         Option.isSome(receipt)
           ? Effect.void
-          : withMakeFencing(
+          : withFencing(
               Effect.gen(function* () {
                 const fencing = Option.getOrUndefined(yield* Effect.serviceOption(FencingService));
                 if (fencing === undefined) return;
@@ -1339,9 +1349,10 @@ const make = Effect.gen(function* () {
                   worktreePath: command.worktreePath,
                   text: command.initialMessage.text,
                   records: command.initialMessage.context?.records,
-                  allowFencedReferences:
-                    command.createdBy === "user" &&
-                    command.initialMessage.allowFencedReferences === true,
+                  fencedReferenceApproval:
+                    command.createdBy === "user"
+                      ? command.initialMessage.fencedReferenceApproval
+                      : undefined,
                 }),
           ),
         );
@@ -1450,8 +1461,8 @@ const make = Effect.gen(function* () {
                   worktreePath: projection.thread.worktreePath,
                   text: command.text,
                   records: command.context?.records,
-                  allowFencedReferences:
-                    command.createdBy === "user" && command.allowFencedReferences === true,
+                  fencedReferenceApproval:
+                    command.createdBy === "user" ? command.fencedReferenceApproval : undefined,
                 }),
               ),
               Effect.andThen(

@@ -267,7 +267,13 @@ fi
 REMOTE
 }
 
+check_privacy_coverage() {
+  node --test scripts/check-fencing-coverage.test.mjs
+  node scripts/check-fencing-coverage.mjs
+}
+
 if [[ "$ULTRA_DESKTOP_ONLY" -eq 1 ]]; then
+  check_privacy_coverage
   deploy_ultra_desktop
   exit 0
 fi
@@ -297,6 +303,7 @@ if [[ "$DO_SYNC" -eq 1 ]]; then
 fi
 
 ensure_sea_node
+check_privacy_coverage
 VERSION="$(node -p "require('./apps/server/package.json').version")"
 DMG_PATH="$REPO_ROOT/release/P3-Code-${VERSION}-arm64.dmg"
 
@@ -304,7 +311,14 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
   echo "==> Building P3 Code v${VERSION} at $(git rev-parse --short HEAD)..."
 
   echo "==> Running fencing, telemetry, MCP, and update guardrail test suites..."
+  if [[ -x "$HOME/.local/bin/ardia-automation" ]]; then
+    export CHROME_BIN="$HOME/.local/bin/ardia-automation"
+  fi
   vp test run \
+    packages/shared/src/fencingPolicy.test.ts \
+    apps/server/src/textGeneration/CodexTextGeneration.test.ts \
+    apps/server/src/orchestration-v2/ThreadLaunchService.test.ts \
+    apps/server/src/orchestration-v2/ProjectSettingsUpgrade.integration.test.ts \
     apps/server/src/auth/EnvironmentAuth.test.ts \
     apps/server/src/fencing/FencingService.test.ts \
     apps/web/src/state/fencing.test.ts \
@@ -338,9 +352,11 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
     apps/server/src/mcpApps/McpSignIn.test.ts \
     apps/server/src/peer/PeerForwarding.test.ts \
     apps/server/src/peer/RemoteDelegation.test.ts \
+    apps/server/src/orchestration-v2/IdleCompaction.test.ts \
     apps/server/src/orchestration-v2/ProviderSessionManager.test.ts \
     apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts \
     packages/provider-pi/src/server/mcpInjection.test.ts \
+    apps/server/src/mcp/McpGateway.test.ts \
     apps/server/src/mcp/McpHttpServer.test.ts \
     apps/server/src/mcp/OrchestratorMcpService.test.ts \
     apps/server/src/mcp/resolveAgentTools.test.ts \
@@ -371,27 +387,19 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
   fi
 fi
 
-if [[ "$PUSH_ORIGIN" -eq 1 ]]; then
-  echo "==> Pushing $BRANCH to origin..."
-  git push --force-with-lease -u origin "$BRANCH"
-fi
-
-if [[ "$DO_DEPLOY" -eq 0 ]]; then
-  echo "==> Done at $(git rev-parse --short HEAD)."
-  exit 0
-fi
-
 SHORT_SHA="$(git rev-parse --short HEAD)"
 
 # Determine required target platform builds
 NEED_MAC_CLI=0
 NEED_LINUX=0
-for h in $HOSTS; do
-  case "$h" in
-    mac-mini|minibot) NEED_MAC_CLI=1 ;;
-    *) NEED_LINUX=1 ;;
-  esac
-done
+if [[ "$DO_DEPLOY" -eq 1 ]]; then
+  for h in $HOSTS; do
+    case "$h" in
+      mac-mini|minibot) NEED_MAC_CLI=1 ;;
+      *) NEED_LINUX=1 ;;
+    esac
+  done
+fi
 
 # Build macOS arm64 standalone CLI archive (for mac-mini and minibot)
 MAC_ARCHIVE="$REPO_ROOT/release/t3-${VERSION}-p3code-darwin-arm64.tar.gz"
@@ -426,6 +434,17 @@ if [[ "$NEED_LINUX" -eq 1 ]]; then
   fi
   echo "==> Packing web client bundle..."
   COPYFILE_DISABLE=1 tar -czf "$CLIENT_TAR" -C "$REPO_ROOT/apps/server/dist" client
+fi
+
+# Do not publish a new head before all requested platform builds have passed.
+if [[ "$PUSH_ORIGIN" -eq 1 ]]; then
+  echo "==> Pushing $BRANCH to origin..."
+  git push --force-with-lease -u origin "$BRANCH"
+fi
+
+if [[ "$DO_DEPLOY" -eq 0 ]]; then
+  echo "==> Done at $SHORT_SHA."
+  exit 0
 fi
 
 deploy_mac_mini() {

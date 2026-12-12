@@ -1,3 +1,4 @@
+import { FencingService } from "../fencing/FencingService.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   CheckpointId,
@@ -306,6 +307,8 @@ function scheduledFreshRunAfterConversation(
 
 function makeIdleCompactionRuntime(input: {
   readonly settings: Partial<Parameters<typeof ServerSettings.layerTest>[0]>;
+  readonly fencing?: Parameters<typeof FencingService.layerTest>[0];
+  readonly missingThreadShell?: boolean;
   readonly tasks?: ReadonlyMap<ScheduledTaskId, ScheduledTask>;
   readonly onHistoryRead?: () => void;
   readonly onDispatch?: (commandId: CommandId) => void;
@@ -337,7 +340,7 @@ function makeIdleCompactionRuntime(input: {
           }),
         ).pipe(Layer.provide(baseRuntime));
   const layerOrchestrator =
-    input.onDispatch === undefined
+    input.onDispatch === undefined && !input.missingThreadShell
       ? Layer.empty
       : Layer.effect(
           Orchestrator.OrchestratorV2,
@@ -345,16 +348,24 @@ function makeIdleCompactionRuntime(input: {
             const orchestrator = yield* Orchestrator.OrchestratorV2;
             return Orchestrator.OrchestratorV2.of({
               ...orchestrator,
-              dispatch: (command) =>
-                Effect.sync(() => {
-                  input.onDispatch?.(command.commandId);
-                  return { sequence: 1, storedEvents: [] };
-                }),
+              ...(input.missingThreadShell
+                ? { getThreadShell: () => Effect.succeed(null) }
+                : {}),
+              ...(input.onDispatch === undefined
+                ? {}
+                : {
+                    dispatch: (command) =>
+                      Effect.sync(() => {
+                        input.onDispatch?.(command.commandId);
+                        return { sequence: 1, storedEvents: [] };
+                      }),
+                  }),
             });
           }),
         ).pipe(Layer.provide(baseRuntime));
   return Layer.mergeAll(
     baseRuntime,
+    FencingService.layerTest(input.fencing),
     ServerSettings.layerTest(input.settings),
     scheduledTaskLookupLayer(input.tasks ?? new Map()),
     layerProjectionStore,
@@ -421,8 +432,10 @@ describe("IdleCompactionService", () => {
     { mode: "beforeCacheExpires", projectDisabled: true, reads: 0 },
     { mode: "beforeCacheExpires", driver: "codex", instance: "codex", reads: 0 },
     { mode: "beforeCacheExpires", unconfigured: true, reads: 1 },
+    { mode: "beforeCacheExpires", privacy: "locked", reads: 1 },
+    { mode: "beforeCacheExpires", privacy: "missing", reads: 1 },
   ] as const)(
-    "loads history only for eligible idle compaction: $mode/$override/$projectDisabled/$instance/$unconfigured",
+    "loads history only for eligible idle compaction: $mode/$override/$projectDisabled/$instance/$unconfigured/$privacy",
     (scenario) => {
       const test = {
         override: "default",
@@ -471,6 +484,10 @@ describe("IdleCompactionService", () => {
           },
         });
         const runtimeLayer = makeIdleCompactionRuntime({
+          fencing: {
+            fencedThreadIds: "privacy" in test && test.privacy === "locked" ? [threadId] : [],
+          },
+          missingThreadShell: "privacy" in test && test.privacy === "missing",
           settings: {
             idleCompaction: test.mode,
             providerInstances:
@@ -519,7 +536,7 @@ describe("IdleCompactionService", () => {
           yield* Deferred.await(done);
         }).pipe(Effect.provide(runtimeLayer), Effect.withTracer(tracer));
         expect(historyReads).toBe(test.reads);
-        expect(dispatches).toBe(test.reads);
+        expect(dispatches).toBe("privacy" in test ? 0 : test.reads);
       });
     },
   );

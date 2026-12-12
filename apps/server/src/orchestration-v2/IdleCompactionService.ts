@@ -9,7 +9,6 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FiberMap from "effect/FiberMap";
-import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import { FencingService } from "../fencing/FencingService.ts";
@@ -45,7 +44,7 @@ export const make = Effect.gen(function* () {
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   const backgroundCompactions = yield* BackgroundCompactions;
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
-  const makeFencing = Option.getOrUndefined(yield* Effect.serviceOption(FencingService));
+  const fencing = yield* FencingService;
 
   /** When the task behind this message next continues the thread, or null to not compact for it. */
   const scheduledContinuation = Effect.fn("IdleCompactionService.scheduledContinuation")(function* (
@@ -64,28 +63,6 @@ export const make = Effect.gen(function* () {
     // Only a one-time task is finished without a next run; a webhook can fire again at any time.
     return nextRunMs === null && task.schedule.type !== "once" ? null : { nextRunMs };
   });
-
-  const isCompactionBlockedByFence = Effect.fn("IdleCompactionService.isCompactionBlockedByFence")(
-    function* (
-      threadId: ThreadId,
-      fallbackThread: {
-        readonly id: ThreadId;
-        readonly projectId: string;
-        readonly providerInstanceId: string;
-      },
-    ) {
-      const fencing =
-        Option.getOrUndefined(yield* Effect.serviceOption(FencingService)) ?? makeFencing;
-      if (fencing === undefined) return false;
-      if (yield* fencing.isCorrupt) return true;
-      const shell = yield* orchestrator
-        .getThreadShell(threadId)
-        .pipe(Effect.orElseSucceed(() => null));
-      const fence = yield* fencing.resolveThreadFence(shell ?? fallbackThread);
-      if (!fence.fenced) return false;
-      return !(yield* fencing.isProviderPrivate(fallbackThread.providerInstanceId));
-    },
-  );
 
   const compactWhenDue = Effect.fn("IdleCompactionService.compactWhenDue")(
     function* (
@@ -223,9 +200,14 @@ export const make = Effect.gen(function* () {
           )
             return;
         }
-        if (yield* isCompactionBlockedByFence(threadId, records.thread)) {
+        // The timer may have been scheduled before this thread was fenced.
+        const shell = yield* orchestrator.getThreadShell(threadId);
+        if (!shell || (yield* fencing.isCorrupt)) return;
+        if (
+          (yield* fencing.resolveThreadFence(shell)).fenced &&
+          !(yield* fencing.isProviderPrivate(records.thread.providerInstanceId))
+        )
           return;
-        }
         yield* orchestrator.dispatch({
           type: "message.dispatch",
           // One compaction per completed run, even across duplicate events.

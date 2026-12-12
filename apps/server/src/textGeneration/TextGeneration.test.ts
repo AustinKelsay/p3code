@@ -1,3 +1,4 @@
+import { FencingService } from "../fencing/FencingService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
@@ -199,6 +200,7 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
     const service = yield* TextGeneration.make.pipe(
       Effect.provide(
         Layer.mergeAll(
+          FencingService.layerTest(),
           layerProviderInstanceRegistry(instances),
           TextGenerators.layer.pipe(
             Layer.provide(
@@ -301,6 +303,7 @@ it.effect.each(["openrouter", "opencode"] as const)(
         TextGeneration.make.pipe(
           Effect.provide(
             Layer.mergeAll(
+              FencingService.layerTest(),
               layerProviderInstanceRegistry(instances),
               TextGenerators.layer.pipe(
                 Layer.provide(

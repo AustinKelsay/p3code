@@ -26,6 +26,7 @@ import {
   type OrchestrationV2CreationSource,
   type OrchestrationV2GetThreadProjectionInput,
   type ThreadGroup,
+  type FencedReferenceApproval,
 } from "@t3tools/contracts/orchestrationV2";
 import type {
   ProjectIconOverride,
@@ -236,8 +237,8 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
   readonly dispatchMode?: "auto" | "queue" | "steer" | "restart" | "start";
   /** Start a new provider session; needs the server's `freshContext` capability. */
   readonly freshContext?: boolean;
-  /** Set only after explicit human confirmation when sending fenced thread/file references to a cloud provider. */
-  readonly allowFencedReferences?: boolean;
+  /** Set only after explicit human confirmation when sending fenced thread references to a cloud provider. */
+  readonly fencedReferenceApproval?: FencedReferenceApproval;
   /** Defaults to true. Callers with their own retry queue opt out so a dead socket fails fast. */
   readonly resendAfterSocketLoss?: boolean;
   /**
@@ -968,7 +969,9 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
         messageId: input.message.messageId,
         text: input.message.text,
         ...(context ? { context } : {}),
-        ...(input.allowFencedReferences ? { allowFencedReferences: true } : {}),
+        ...(input.fencedReferenceApproval
+          ? { fencedReferenceApproval: input.fencedReferenceApproval }
+          : {}),
         attachments,
       },
     });
@@ -1005,7 +1008,9 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
           ? {}
           : { sourcePlanRef: input.sourceProposedPlan }),
         ...(input.freshContext ? { freshContext: true } : {}),
-        ...(input.allowFencedReferences ? { allowFencedReferences: true } : {}),
+        ...(input.fencedReferenceApproval
+          ? { fencedReferenceApproval: input.fencedReferenceApproval }
+          : {}),
         dispatchMode: { type: "start_immediately" },
       },
       resend,
@@ -1036,7 +1041,9 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
         ? {}
         : { sourcePlanRef: input.sourceProposedPlan }),
       ...(input.freshContext ? { freshContext: true } : {}),
-      ...(input.allowFencedReferences ? { allowFencedReferences: true } : {}),
+      ...(input.fencedReferenceApproval
+        ? { fencedReferenceApproval: input.fencedReferenceApproval }
+        : {}),
       ...(requestedMode !== "queue" ? { deliveryIntent: requestedMode } : {}),
       dispatchMode,
     },
