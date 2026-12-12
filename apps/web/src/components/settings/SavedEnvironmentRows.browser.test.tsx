@@ -1,141 +1,143 @@
+import { useAtomValue } from "@effect/atom-react";
 import { EnvironmentId, type EnvironmentCloudLinkStateResult } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
-import { useCloudLinkState } from "~/cloud/cloudLinkState";
-import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
+import { isManagedTunnelActive } from "~/cloud/t3ConnectState";
+import { appAtomRegistry, AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { render } from "../../../test/render";
-import { CloudLinkRow } from "./SavedEnvironmentRows";
+import { CloudLinkControls, CloudLinkRow } from "./SavedEnvironmentRows";
 
-const server = vi.hoisted(() => ({
-  managedTunnelActive: false,
-  started: 0,
-  interrupted: 0,
-  answer: Promise.resolve(),
-}));
+const environmentId = EnvironmentId.make("connect-settings");
 
-function setup() {
-  server.managedTunnelActive = false;
-  server.started = 0;
-  server.interrupted = 0;
-  server.answer = Promise.resolve();
-}
-
-vi.mock(import("~/connection/runtime"), async (original) => {
-  const { Atom } = await import("effect/reactivity");
-  const Layer = await import("effect/Layer");
-  return { ...(await original()), connectionAtomRuntime: Atom.runtime(Layer.empty) as never };
-});
-vi.mock(import("~/cloud/linkEnvironment"), async (original) => {
-  const Effect = await import("effect/Effect");
-  return {
-    ...(await original()),
-    readCloudLinkState: () =>
-      Effect.gen(function* () {
-        server.started += 1;
-        yield* Effect.promise(() => server.answer);
-        return {
-          linked: true,
-          cloudUserId: "account-1",
-          relayUrl: "https://relay.example.com",
-          relayIssuer: "https://relay.example.com",
-          managedTunnelActive: server.managedTunnelActive,
-          publishAgentActivity: false,
-        } satisfies EnvironmentCloudLinkStateResult;
-      }).pipe(
-        Effect.onInterrupt(() =>
-          Effect.sync(() => {
-            server.interrupted += 1;
-          }),
-        ),
+function makeLinkState(answer = Promise.resolve()) {
+  const server = { managedTunnelActive: false, started: 0, interrupted: 0 };
+  const atom = Atom.make(
+    Effect.gen(function* () {
+      server.started += 1;
+      yield* Effect.promise(() => answer);
+      return {
+        linked: true,
+        cloudUserId: "account-1",
+        relayUrl: "https://relay.example.com",
+        relayIssuer: "https://relay.example.com",
+        managedTunnelActive: server.managedTunnelActive,
+        publishAgentActivity: false,
+      } satisfies EnvironmentCloudLinkStateResult;
+    }).pipe(
+      Effect.onInterrupt(() =>
+        Effect.sync(() => {
+          server.interrupted += 1;
+        }),
       ),
-  };
-});
-let cloudPublicConfigEnabled = true;
-vi.mock(import("~/cloud/publicConfig"), async (original) => ({
-  ...(await original()),
-  hasCloudPublicConfig: () => cloudPublicConfigEnabled,
-}));
-vi.mock(import("~/state/session"), async (original) => ({
-  ...(await original()),
-  readEnvironmentScope: () => true,
-  useEnvironmentScope: () => true,
-  useEnvironmentCanConfigureRelay: () => true,
-}));
-vi.mock(import("@clerk/react"), async (original) => ({
-  ...(await original()),
-  useAuth: (() => ({ getToken: async () => null, isSignedIn: true })) as never,
-  useClerk: (() => ({})) as never,
-}));
-vi.mock(import("../clerk/useT3ConnectAuthPrompt"), async (original) => ({
-  ...(await original()),
-  useT3ConnectAuthPrompt: (() => ({ openAuthPrompt: () => {} })) as never,
-}));
-
-/** Stands in for the onboarding dialog, which reads the same link state from app start. */
-function OnboardingReader({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  return useCloudLinkState(environmentId).data === null ? null : <p>Startup read done</p>;
+    ),
+  );
+  return { server, atom };
 }
 
-function AccessRow({ environmentId }: { readonly environmentId: EnvironmentId }) {
+type LinkState = ReturnType<typeof makeLinkState>["atom"];
+
+function OnboardingReader({ atom }: { readonly atom: LinkState }) {
+  return AsyncResult.isSuccess(useAtomValue(atom)) ? <p>Startup read done</p> : null;
+}
+
+function AccessRow({ atom }: { readonly atom: LinkState }) {
+  const result = useAtomValue(atom);
+  const data = AsyncResult.getOrElse(result, () => null);
   return (
-    <AppAtomRegistryProvider>
-      <CloudLinkRow
-        environmentId={environmentId}
-        canReadRelay
-        canManageRelay
-        connectDeviceApproval={null}
-      />
-    </AppAtomRegistryProvider>
+    <CloudLinkControls
+      environmentId={environmentId}
+      canManageRelay
+      connectDeviceApproval={null}
+      turnOn={{ kind: "here" }}
+      tunnelUsage={null}
+      openAuthPrompt={() => {
+        throw new Error("Unexpected sign-in");
+      }}
+      controller={{
+        isSignedIn: true,
+        linkState: {
+          data,
+          error: null,
+          isPending: result.waiting,
+          refresh: () => appAtomRegistry.refresh(atom),
+          target: { environmentId },
+        },
+        linked: data?.linked ?? false,
+        linkRevoked: false,
+        managedTunnelActive: data !== null && isManagedTunnelActive(data, undefined),
+        managedTunnelOutOfSync: false,
+        publishAgentActivity: false,
+        holdWebhooksWhileOffline: false,
+        operationError: null,
+        tunnelLimit: null,
+        needsRelayConfiguration: () => false,
+        reconcileCloudState: async () => {
+          throw new Error("Unexpected relay change");
+        },
+      }}
+    />
   );
 }
 
 describe("CloudLinkRow", () => {
   it("shows a tunnel that started after the app's first read", async () => {
-    setup();
-    const environmentId = EnvironmentId.make("tunnel-after-startup");
+    const { server, atom } = makeLinkState();
     await using onboarding = await render(
       <AppAtomRegistryProvider>
-        <OnboardingReader environmentId={environmentId} />
+        <OnboardingReader atom={atom} />
       </AppAtomRegistryProvider>,
     );
     await expect.element(onboarding.getByText("Startup read done")).toBeVisible();
 
     server.managedTunnelActive = true;
-    await using screen = await render(<AccessRow environmentId={environmentId} />);
-
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <AccessRow atom={atom} />
+      </AppAtomRegistryProvider>,
+    );
     await expect.element(screen.getByRole("switch", { name: "Enable T3 Connect" })).toBeChecked();
     expect(server.started).toBe(2);
   });
 
   it("leaves a first read that is still running to answer", async () => {
-    setup();
-    let answer = () => {};
-    server.answer = new Promise((resolve) => {
-      answer = resolve;
-    });
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const { server, atom } = makeLinkState(promise);
     server.managedTunnelActive = true;
     await using screen = await render(
-      <AccessRow environmentId={EnvironmentId.make("still-reading")} />,
+      <AppAtomRegistryProvider>
+        <AccessRow atom={atom} />
+      </AppAtomRegistryProvider>,
     );
     const toggle = screen.getByRole("switch", { name: "Enable T3 Connect" });
     await expect.element(toggle).toBeDisabled();
-
-    answer();
+    resolve();
     await expect.element(toggle).toBeChecked();
     expect(server).toMatchObject({ started: 1, interrupted: 0 });
   });
 
   it("shows the P3 Code disabled notice when T3 Connect is off by default", async () => {
-    cloudPublicConfigEnabled = false;
+    vi.stubEnv("VITE_P3CODE_ENABLE_T3_CONNECT", "");
     try {
       await using screen = await render(
-        <AccessRow environmentId={EnvironmentId.make("connect-disabled")} />,
+        <AppAtomRegistryProvider>
+          <CloudLinkRow
+            environmentId={environmentId}
+            canReadRelay
+            canManageRelay
+            connectDeviceApproval={null}
+          />
+        </AppAtomRegistryProvider>,
       );
       await expect.element(screen.getByText("T3 Connect (third-party cloud relay)")).toBeVisible();
       await expect.element(screen.getByText("Disabled in P3 Code")).toBeVisible();
+      await expect
+        .element(screen.getByRole("switch", { name: "Enable T3 Connect" }))
+        .not.toBeInTheDocument();
     } finally {
-      cloudPublicConfigEnabled = true;
+      vi.unstubAllEnvs();
     }
   });
 });
