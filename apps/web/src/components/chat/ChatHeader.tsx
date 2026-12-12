@@ -1,3 +1,4 @@
+import { FenceBadge, useFenceLabel } from "../FenceBadge";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
@@ -16,7 +17,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
-import { ChevronDownIcon, LockIcon } from "lucide-react";
+import { ChevronDownIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -232,20 +233,14 @@ export const ChatHeader = memo(function ChatHeader({
   const fencingSnapshot = useFencingSnapshot(activeThreadEnvironmentId);
   const threadFence = activeThreadShell
     ? resolveThreadFenceInSnapshot(fencingSnapshot, activeThreadShell)
-    : activeProject
-      ? {
-          fenced: isProjectFencedInSnapshot(fencingSnapshot, activeProject.id),
-          reason: "project" as const,
-        }
-      : { fenced: false, reason: "open" as const };
-  const threadFenceTooltip =
-    threadFence.reason === "project"
-      ? gt`Fenced project: private models only by default`
-      : threadFence.reason === "provider"
-        ? gt`Fenced by private provider history`
-        : threadFence.reason === "corrupt"
-          ? gt`Fencing state unreadable: failing closed`
-          : gt`Fenced thread`;
+    : fencingSnapshot.corrupt
+      ? { fenced: true, reason: "corrupt" as const }
+      : fencingSnapshot.unavailable || isServerThread
+        ? { fenced: true, reason: "unknown" as const }
+        : activeProject && isProjectFencedInSnapshot(fencingSnapshot, activeProject.id)
+          ? { fenced: true, reason: "project" as const }
+          : { fenced: false, reason: "open" as const };
+  const threadFenceTooltip = useFenceLabel(threadFence.reason);
   const { openMenu, closeMenu } = useThreadActionMenu({
     threadRef: isServerThread ? activeThreadRef : null,
     projectCwd: activeProjectCwd,
@@ -435,12 +430,7 @@ export const ChatHeader = memo(function ChatHeader({
               }
               label={<div dir={textDirection(activeThreadTitle)}>{activeThreadTitle}</div>}
             >
-              {threadFence.fenced ? (
-                <LockIcon
-                  aria-label={threadFenceTooltip}
-                  className="size-3.5 shrink-0 text-warning"
-                />
-              ) : null}
+              <FenceBadge reason={threadFence.reason} className="size-3.5 shrink-0" />
               <h2 className="min-w-0" dir={textDirection(activeThreadTitle)}>
                 <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
               </h2>
@@ -461,18 +451,13 @@ export const ChatHeader = memo(function ChatHeader({
               }
               label={
                 <div dir={textDirection(activeThreadTitle)}>
-                  {threadFence.fenced
+                  {threadFenceTooltip
                     ? `${activeThreadTitle} (${threadFenceTooltip})`
                     : activeThreadTitle}
                 </div>
               }
             >
-              {threadFence.fenced ? (
-                <LockIcon
-                  aria-label={threadFenceTooltip}
-                  className="size-3.5 shrink-0 text-warning"
-                />
-              ) : null}
+              <FenceBadge reason={threadFence.reason} className="size-3.5 shrink-0" />
               <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
             </SharedTooltipTrigger>
           )}

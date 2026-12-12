@@ -55,7 +55,7 @@ import {
 import { EnvironmentSigningKey } from "../cloud/environmentKeys.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import {
-  FencingService,
+  captureFencing,
   isFencingConfigured,
   resolveThreadFenceIfConfigured,
 } from "../fencing/FencingService.ts";
@@ -467,15 +467,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
   const random = yield* SecureRandom.SecureRandom;
   const signingKey = yield* EnvironmentSigningKey;
   const scope = yield* Effect.scope;
-  const makeFencing = Option.getOrUndefined(yield* Effect.serviceOption(FencingService));
-  const withMakeFencing = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.serviceOption(FencingService).pipe(
-      Effect.flatMap((callTimeFencing) =>
-        Option.isSome(callTimeFencing) || makeFencing === undefined
-          ? effect
-          : effect.pipe(Effect.provideService(FencingService, makeFencing)),
-      ),
-    );
+  const withFencing = yield* captureFencing;
   const startedAt = (yield* DateTime.now).epochMilliseconds;
   const catchUpRequests = yield* Queue.dropping<void>(1);
   const catchUpIdle = yield* Latch.make(true);
@@ -705,7 +697,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
 
     // Read only this thread; full shell reads would make each activity event scale with all threads.
     const threadShell = yield* readAwarenessThread(threadId);
-    const threadFenced = yield* withMakeFencing(
+    const threadFenced = yield* withFencing(
       Effect.gen(function* () {
         if (threadShell === null || !(yield* isFencingConfigured)) return false;
         const fullShell = yield* threads

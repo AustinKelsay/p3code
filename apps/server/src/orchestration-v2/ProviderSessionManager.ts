@@ -510,6 +510,7 @@ export const layerWithOptions = (
   | CommandOutputHub.CommandOutputHub
   | EventSink.EventSinkV2
   | FileSystem.FileSystem
+  | FencingService.FencingService
   | IdAllocator.IdAllocatorV2
   | McpProviderSessions.McpProviderSessions
   | McpSessionRegistry.McpSessionRegistry
@@ -574,7 +575,7 @@ export const layerWithOptions = (
       const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const threadViewers = yield* ThreadViewers.ThreadViewers;
       const agentScope = yield* AgentScope;
-      const fencingService = yield* Effect.serviceOption(FencingService.FencingService);
+      const fencing = yield* FencingService.FencingService;
       const portDiscovery = yield* Effect.serviceOption(PortScanner.PortDiscovery);
       const hasListeningAgentServerFor = (threadIds: ReadonlySet<ThreadId>) =>
         Option.isNone(portDiscovery) || threadIds.size === 0
@@ -629,7 +630,7 @@ export const layerWithOptions = (
               ),
             };
             const toolsFencing = yield* FencingService.resolveAgentToolsFencingContext({
-              fencing: fencingService,
+              fencing: Option.some(fencing),
               thread,
               projectId: thread.projectId,
             });
@@ -883,8 +884,6 @@ export const layerWithOptions = (
         instanceId: ProviderInstanceId,
         policy: SessionToolPolicy,
       ) {
-        if (Option.isNone(fencingService)) return "open" as const;
-        const fencing = fencingService.value;
         const shell = yield* projectionStore
           .getThreadShell(threadId)
           .pipe(Effect.orElseSucceed(() => null));

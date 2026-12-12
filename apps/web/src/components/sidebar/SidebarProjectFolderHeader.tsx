@@ -1,8 +1,9 @@
+import { ProjectFenceBadge } from "../FenceBadge";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import type { ContextMenuSource } from "@t3tools/contracts";
-import { ChevronDownIcon, LockIcon, PinIcon, PlusIcon } from "lucide-react";
+import { ChevronDownIcon, PinIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo, useState } from "react";
 
@@ -10,7 +11,7 @@ import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { contextMenuSourceOf } from "../../contextMenuSource";
-import { isProjectRefsFencedInSnapshots, useFencingSnapshots } from "../../state/fencing";
+import { projectFenceStatus, useFencingSnapshots } from "../../state/fencing";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
@@ -78,7 +79,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
     ...new Set(group.memberProjectRefs.map((ref) => ref.environmentId)),
   ];
   const fencingSnapshots = useFencingSnapshots(fencingEnvironmentIds);
-  const isFencedProject = isProjectRefsFencedInSnapshots(fencingSnapshots, group.memberProjectRefs);
+  const fenceStatus = projectFenceStatus(group.memberProjectRefs, (id) => fencingSnapshots[id]);
   const rowId = sidebarFolderRowId(group.projectKey);
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
   const hasHiddenThreads = hiddenThreads.length > 0;
@@ -176,9 +177,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             className="size-3 shrink-0 text-sidebar-muted-foreground"
           />
         ) : null}
-        {isFencedProject ? (
-          <LockIcon aria-label={gt`Fenced project`} className="size-3 shrink-0 text-warning" />
-        ) : null}
+        <ProjectFenceBadge status={fenceStatus} />
         {dot ? (
           <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>
             <span className="sr-only">{m(FOLDER_DOT_LABEL[dot])}</span>
