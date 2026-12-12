@@ -250,6 +250,12 @@ describe("backgroundCompactionMatches", () => {
     expect(
       backgroundCompactionMatches(source, {
         ...current,
+        providerThread: { ...providerThread, appThreadId: ThreadId.make("another-thread") },
+      }),
+    ).toBe(false);
+    expect(
+      backgroundCompactionMatches(source, {
+        ...current,
         run: run(3, { modelSelection: { ...modelSelection, model: "claude-sonnet-4-6" } }),
       }),
     ).toBe(false);

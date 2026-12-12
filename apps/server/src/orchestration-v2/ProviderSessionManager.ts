@@ -3153,6 +3153,28 @@ export const layerWithOptions = (
               }),
           ),
         );
+        // A background copy can start long after the turn was authorized, and be
+        // applied after another policy change. Neither operation may refresh stale tools.
+        const verifyCompaction = (input: {
+          readonly providerThread: OrchestrationV2ProviderThread;
+          readonly modelSelection: ModelSelection;
+        }) => {
+          const thread = input.providerThread;
+          if (
+            thread.appThreadId === null ||
+            thread.providerSessionId !== providerSessionId ||
+            thread.providerInstanceId !== runtime.instanceId ||
+            input.modelSelection.instanceId !== runtime.instanceId
+          ) {
+            return Effect.fail(
+              new ProviderAdapter.ProviderAdapterProtocolError({
+                driver: runtime.driver,
+                detail: "Could not verify the thread and provider for background compaction",
+              }),
+            );
+          }
+          return verifyLiveTools(thread.appThreadId);
+        };
         // A start, continuation or compaction keeps the session busy until its turn.terminal.
         const busyTurn = <E>(
           input: Pick<
@@ -3386,27 +3408,32 @@ export const layerWithOptions = (
             ? {}
             : {
                 prepareCompaction: (input) =>
-                  Effect.acquireUseRelease(
-                    Ref.update(preparingCompactions, (count) => count + 1),
-                    () =>
-                      prepareCompaction(input).pipe(
-                        // Only an applied or discarded copy says it is done. Pi's extension takes its copy unseen.
-                        Effect.tap((prepared) =>
-                          prepared === null || applyPreparedCompaction === undefined
-                            ? Effect.void
-                            : Ref.update(readyCompactions, (ready) =>
-                                new Set(ready).add(prepared.nativeThreadId),
-                              ),
-                        ),
+                  verifyCompaction(input).pipe(
+                    Effect.andThen(() =>
+                      Effect.acquireUseRelease(
+                        Ref.update(preparingCompactions, (count) => count + 1),
+                        () =>
+                          prepareCompaction(input).pipe(
+                            // Only an applied or discarded copy says it is done. Pi's extension takes its copy unseen.
+                            Effect.tap((prepared) =>
+                              prepared === null || applyPreparedCompaction === undefined
+                                ? Effect.void
+                                : Ref.update(readyCompactions, (ready) =>
+                                    new Set(ready).add(prepared.nativeThreadId),
+                                  ),
+                            ),
+                          ),
+                        () => Ref.update(preparingCompactions, (count) => count - 1),
                       ),
-                    () => Ref.update(preparingCompactions, (count) => count - 1),
+                    ),
                   ),
               }),
           ...(applyPreparedCompaction === undefined
             ? {}
             : {
                 applyPreparedCompaction: (input) =>
-                  applyPreparedCompaction(input).pipe(
+                  verifyCompaction(input).pipe(
+                    Effect.andThen(() => applyPreparedCompaction(input)),
                     Effect.ensuring(releaseReadyCompaction(input.prepared)),
                   ),
               }),
