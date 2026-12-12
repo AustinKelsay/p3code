@@ -264,6 +264,10 @@ vi.mock("../state/entities", () => {
     useThread: () => null,
   };
 });
+vi.mock("../state/fencing", () => ({
+  readFencingSnapshot: () => ({ state: { fencedProjectIds: [] } }),
+  isProjectFencedInSnapshot: () => false,
+}));
 vi.mock("../state/projects", () => ({ defaultProjectFallbackReadyAtom: () => true }));
 vi.mock("../state/olderSettledShelf", () => ({ readUnloadedThreadCount: () => 0 }));
 vi.mock("../state/presentation", () => ({

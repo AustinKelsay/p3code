@@ -603,6 +603,7 @@ const encodedDescriptor = Schema.encodeSync(ExecutionEnvironmentDescriptor)(
 export function installFakeEnvironment(
   fixtures: ReadonlyArray<FakeThread>,
   options?: {
+    readonly fencing?: import("../src/state/fencing").FencingSnapshot;
     readonly acceptCommands?: boolean;
     readonly keybindings?: ResolvedKeybindingsConfig;
     readonly extraProjects?: ReadonlyArray<Pick<OrchestrationProjectShell, "id" | "title">>;
@@ -639,6 +640,8 @@ export function installFakeEnvironment(
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.href);
     if (url.origin !== window.location.origin) return realFetch(input, init);
     if (url.pathname === "/.well-known/t3/environment") return json(encodedDescriptor);
+    if (url.pathname === "/api/fencing" && options?.fencing && init?.method === "GET")
+      return json(options.fencing);
     if (url.pathname === "/api/auth/session") {
       return json({
         authenticated: true,

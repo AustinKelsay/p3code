@@ -81,6 +81,16 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
   const thread = coldClaudeThread();
   using _environment = installFakeEnvironment([thread], {
     acceptCommands: true,
+    fencing: {
+      state: {
+        privateProviderInstanceIds: [],
+        cloudProviderInstanceIds: [],
+        fencedProjectIds: [],
+        fencedThreadIds: [],
+        unfencedThreadIds: [],
+      },
+      defaultPrivateProviderInstanceIds: [],
+    },
     providers: [CLAUDE_PROVIDER, CODEX_PROVIDER],
   });
   __setClientSettingsForTests({

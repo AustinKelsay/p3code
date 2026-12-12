@@ -34,6 +34,11 @@ vi.mock("../cloud/CliState.ts", async (importOriginal) => ({
       link.mode = mode;
     }),
 }));
+// This simulated opt-in and rollback must be independent of the host's managed policy.
+vi.mock(import("../policy/ManagedPolicy.ts"), async (original) => {
+  const policy = await original();
+  return { ...policy, layer: policy.layerTest() };
+});
 vi.mock("../cloud/publicConfig.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../cloud/publicConfig.ts")>()),
   hasCloudPublicConfig: true,

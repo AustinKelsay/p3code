@@ -327,6 +327,7 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
     apps/web/src/components/chat/useComposerMenuItems.fencing.test.ts \
     apps/server/src/speech/postProcessing.test.ts \
     apps/server/src/speech/http.test.ts \
+    apps/web/src/speech/useEnvironmentSpeechInput.browser.test.tsx \
     packages/client-runtime/src/readAloud.fencing.test.ts \
     packages/provider-core/src/server/instanceEnvironment.test.ts \
     apps/server/src/policy/managedUpdates.test.ts \
@@ -348,6 +349,7 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
     apps/web/src/components/chat/useDraftEnvironmentRouting.browser.test.tsx \
     apps/web/src/lib/moveDraftToProject.test.ts \
     apps/web/src/components/settings/ProjectSettingsPanel.browser.test.tsx \
+    apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx \
     apps/web/src/components/settings/PrivacySettings.browser.test.tsx \
     apps/server/src/mcp/AgentMcpServers.test.ts \
     apps/server/src/mcp/McpServerIcons.test.ts \

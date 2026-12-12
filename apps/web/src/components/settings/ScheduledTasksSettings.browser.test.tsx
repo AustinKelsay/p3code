@@ -244,6 +244,23 @@ function setupEffortTask() {
   return selection;
 }
 
+function taskEditor(editing: boolean) {
+  return (
+    <>
+      <ScheduledTasksSettings {...(editing ? { taskId: task.id } : {})} />
+      <ConfirmDialogHost />
+    </>
+  );
+}
+
+async function confirmCloudSchedule(previousSaves: number) {
+  await expect
+    .element(page.getByText(/Background runs on a fenced target require a private provider/))
+    .toBeVisible();
+  expect(state.upsert).toHaveBeenCalledTimes(previousSaves);
+  await page.getByRole("button", { name: "Confirm", exact: true }).click();
+}
+
 async function fillTitleAndPrompt() {
   await userEvent.fill(page.getByRole("textbox", { name: "Name" }), "Effort task");
   await userEvent.fill(page.getByRole("textbox", { name: "Prompt", exact: true }), "Review issues");
@@ -282,9 +299,7 @@ describe("ScheduledTasksSettings", () => {
     "keeps model options when the same model is reselected (existing task: %s)",
     async (editing) => {
       const selection = setupEffortTask();
-      await using screen = await render(
-        <ScheduledTasksSettings {...(editing ? { taskId: task.id } : {})} />,
-      );
+      await using screen = await render(taskEditor(editing));
       if (!editing) {
         await screen.getByRole("button", { name: "New task" }).click();
         await page.getByRole("combobox", { name: "Workspace" }).click();
@@ -295,6 +310,7 @@ describe("ScheduledTasksSettings", () => {
       await page.getByRole("option", { name: /GPT-5.4/ }).click();
       await expect.element(page.getByRole("button", { name: "High", exact: true })).toBeVisible();
       await page.getByRole("button", { name: editing ? "Save task" : "Create task" }).click();
+      await confirmCloudSchedule(0);
       await vi.waitFor(() =>
         expect(state.upsert).toHaveBeenLastCalledWith(expect.anything(), {
           environmentId,
@@ -306,12 +322,13 @@ describe("ScheduledTasksSettings", () => {
 
   it("saves a changed effort and drops options when switching models", async () => {
     const selection = setupEffortTask();
-    await using screen = await render(<ScheduledTasksSettings taskId={task.id} />);
+    await using screen = await render(taskEditor(true));
     await fillTitleAndPrompt();
     await page.getByRole("button", { name: "High", exact: true }).click();
     await page.getByRole("menuitemradio", { name: /^Low/ }).click();
     await expect.element(page.getByRole("button", { name: "Low", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Save task" }).click();
+    await confirmCloudSchedule(0);
     await vi.waitFor(() =>
       expect(state.upsert).toHaveBeenLastCalledWith(expect.anything(), {
         environmentId,
@@ -324,12 +341,13 @@ describe("ScheduledTasksSettings", () => {
       }),
     );
 
-    await screen.rerender(<ScheduledTasksSettings />);
-    await screen.rerender(<ScheduledTasksSettings taskId={task.id} />);
+    await screen.rerender(taskEditor(false));
+    await screen.rerender(taskEditor(true));
     await page.getByRole("button", { name: "GPT-5.4", exact: true }).click();
     await page.getByRole("option", { name: /Plain model/ }).click();
     expect(page.getByRole("button", { name: "High", exact: true }).query()).toBeNull();
     await page.getByRole("button", { name: "Save task" }).click();
+    await confirmCloudSchedule(1);
     await vi.waitFor(() =>
       expect(state.upsert).toHaveBeenLastCalledWith(expect.anything(), {
         environmentId,

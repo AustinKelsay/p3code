@@ -731,6 +731,10 @@ it.live("a thread whose subagents were stopped moves with their task and their w
         parentThreadId: threadId,
         taskId: stopped!.id,
       });
+      // A completion wake may already have started before disposal. Let the
+      // capturing provider finish it before asking to move the idle parent.
+      yield* Queue.offer(releases, undefined);
+      yield* idle(a.orchestrator, threadId);
       // The newest result alone exceeds one report chunk. Older reports exhaust both budgets.
       const newest = "結果".repeat(3900) + " NEWEST_RESULT";
       yield* a.sink.write({

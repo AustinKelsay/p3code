@@ -16,6 +16,7 @@ import {
 } from "@t3tools/contracts";
 
 import { act, render, stubGlobal } from "../../test/render";
+import { toastManager } from "../components/ui/toast";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
 import { VoiceInputSetup } from "../components/chat/VoiceInputSetup";
 import type { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
@@ -79,6 +80,7 @@ vi.mock("../state/session", () => ({
 }));
 vi.mock("../state/clientHostEnvironment", () => ({ useIsClientHostEnvironment: () => false }));
 vi.mock("../state/environments", () => ({
+  useEnvironmentHttpBaseUrl: () => null,
   usePrimaryEnvironmentId: () => mocks.primaryEnvironmentId,
   useEnvironment: (environmentId: string | null) =>
     environmentId && mocks.connected.has(environmentId)
@@ -641,6 +643,23 @@ it("sends audio to OpenRouter only under a device grant naming the exact model",
     key,
     JSON.stringify({ id: "model", destination: { ...destination, model } }),
   );
+  // A valid device grant cannot override an unreadable project fence.
+  {
+    await using _locked = await render(<Probe projectId="unverified" />);
+    vi.mocked(toastManager.add).mockClear();
+    await act(() => mocks.voice.start());
+    expect(toastManager.add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "error",
+        title: "Cloud voice transcription is blocked on fenced threads",
+      }),
+    );
+    // The grant creates a platform on render. The fence must block recording before mic access.
+    expect(mocks.microphoneRequests).toEqual([]);
+    expect(mocks.recordingOptions).toEqual([]);
+    expect(mocks.transcribeCalls).toEqual([]);
+    expect(mocks.statusRequests).toEqual([]);
+  }
   await using _screen = await render(<Probe />);
   await act(() => mocks.voice.start());
   await act(() => mocks.voice.stop());
