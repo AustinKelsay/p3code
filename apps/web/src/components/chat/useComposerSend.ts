@@ -111,7 +111,6 @@ import { readLocalApi } from "../../localApi";
 import { readThreadShells } from "../../state/entities";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import {
-  isProjectFencedInSnapshot,
   isProviderPrivateInSnapshot,
   readFencingSnapshot,
   setThreadFencedDetailed,
@@ -1509,7 +1508,7 @@ export function useComposerSend(input: ComposerSendInput) {
       isLocalDraftThread &&
       multipleModelSelections === null &&
       draftThread?.fenced === false &&
-      isProjectFencedInSnapshot(readFencingSnapshot(environmentId), activeProject.id)
+      readFencingSnapshot(environmentId).state.fencedProjectIds.includes(activeProject.id)
     ) {
       // User explicitly confirmed switching this fenced-project draft to a cloud provider.
       const unfenceOutcome = await setThreadFencedDetailed(environmentId, threadIdForSend, false);

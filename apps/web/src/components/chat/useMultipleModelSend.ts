@@ -1,3 +1,5 @@
+import { readLocalApi } from "../../localApi";
+import { fanoutPrivacy } from "../sidebar/threadGroupFencing.logic";
 import { msg, plural, part } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
@@ -23,12 +25,7 @@ import type { ComposerHandleRef } from "../../composerHandleContext";
 import { releaseDraftAttachments } from "../../lib/attachmentUploadQueue";
 import type { buildMessageContext } from "../../lib/composerContextRecords";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import {
-  isProjectFencedInSnapshot,
-  isProviderPrivateInSnapshot,
-  readFencingSnapshot,
-  setThreadFencedDetailed,
-} from "../../state/fencing";
+import { refreshFencingSnapshot, setThreadFencedDetailed } from "../../state/fencing";
 import { threadEnvironment } from "../../state/threads";
 import { draftSendGroup } from "../../lib/draftThreadGroup";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
@@ -138,6 +135,27 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     // fails every selection; the draft restore below still runs.
     const sendResult = await settlePromise(async () => {
       const attachments = await attachmentsPromise;
+      const snapshot = await refreshFencingSnapshot(environmentId);
+      const draftSession = draftId
+        ? useComposerDraftStore.getState().getDraftSession(draftId)
+        : null;
+      const group = draftSendGroup(draftSession?.group, environmentId);
+      const privacy = fanoutPrivacy(
+        snapshot,
+        project.id,
+        draftSession?.fenced === true,
+        targets.map((target) => target.selection.instanceId),
+      );
+      if (!privacy) throw new Error(m(msg("Privacy status unavailable")));
+      if (privacy.cloud.size) {
+        const prompt = m(
+          msg`This workspace is fenced. Include non-private cloud provider (${{ providers: [...privacy.cloud].join(", ") }}) in this multi-model send?`,
+        );
+        const api = readLocalApi();
+        const confirmed = api ? await api.dialogs.confirm(prompt) : window.confirm(prompt);
+        if (!confirmed) return;
+      }
+      if (!isCurrentSend() || currentRouteThreadKeyRef.current !== routeThreadKey) return;
       if (draftChangedDuringPreparation())
         throw new Error(
           m(msg("Draft changed while preparing this message. Review it and send again.")),
@@ -165,14 +183,6 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
           clearedDraftSnapshot &&
         appAtomRegistry.get(fanoutSelectionsAtom) === submittedSelections;
       setThreadError(threadId, null);
-      // Every thread a group draft starts joins the draft's group.
-      const draftSession = draftId
-        ? useComposerDraftStore.getState().getDraftSession(draftId)
-        : null;
-      const group = draftSendGroup(draftSession?.group, environmentId);
-      const draftFenced = draftSession?.fenced === true;
-      const fencingSnapshot = readFencingSnapshot(environmentId);
-      const projectFenced = isProjectFencedInSnapshot(fencingSnapshot, project.id);
       const starts = Promise.all(
         targets.map(async (target) => {
           const started = await startFanoutThread({
@@ -187,29 +197,13 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
             model: target.selection.model,
             uncertainSubmissions: uncertainSubmissionsRef.current,
             start: async (targetThreadId) => {
-              const targetIsPrivate = isProviderPrivateInSnapshot(
-                fencingSnapshot,
-                target.selection.instanceId,
-              );
-              if (draftFenced && targetIsPrivate) {
-                const fenceOutcome = await setThreadFencedDetailed(
+              if (privacy.protectedSend) {
+                const outcome = await setThreadFencedDetailed(
                   environmentId,
                   targetThreadId,
-                  true,
+                  !privacy.cloud.has(target.selection.instanceId),
                 );
-                if (!fenceOutcome.ok) {
-                  throw new Error(`${fenceOutcome.environmentLabel}: ${fenceOutcome.error}`);
-                }
-              } else if ((draftFenced || projectFenced) && !targetIsPrivate) {
-                // User explicitly confirmed adding a cloud model to this fanout run; unfence this comparison thread so it can run.
-                const unfenceOutcome = await setThreadFencedDetailed(
-                  environmentId,
-                  targetThreadId,
-                  false,
-                );
-                if (!unfenceOutcome.ok) {
-                  throw new Error(`${unfenceOutcome.environmentLabel}: ${unfenceOutcome.error}`);
-                }
+                if (!outcome.ok) throw new Error(`${outcome.environmentLabel}: ${outcome.error}`);
               }
               return startThreadTurn({
                 environmentId,

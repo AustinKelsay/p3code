@@ -87,9 +87,12 @@ export function carryFanoutSelections(
     draftFanoutSelectionsAtom(scopedThreadKey(scopeThreadRef(id, draft.threadId)));
   const sourceSelections = appAtomRegistry.get(selectionsOn(draft.environmentId));
   const snapshot = readFencingSnapshot(environmentId);
+  // Moving a draft is local. Keep its choices until the destination can be
+  // checked. The send path re-reads policy before starting any comparison.
   const destinationFenced =
-    draft.fenced === true ||
-    (targetProjectId !== undefined && isProjectFencedInSnapshot(snapshot, targetProjectId));
+    !snapshot.unavailable &&
+    (draft.fenced === true ||
+      (targetProjectId !== undefined && isProjectFencedInSnapshot(snapshot, targetProjectId)));
   if (draft.environmentId === environmentId && !destinationFenced) return;
   const nextSelections = destinationFenced
     ? filterPrivateFanoutSelections(sourceSelections, snapshot)
