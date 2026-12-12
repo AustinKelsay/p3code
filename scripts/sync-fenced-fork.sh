@@ -314,6 +314,7 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
   if [[ -x "$HOME/.local/bin/ardia-automation" ]]; then
     export CHROME_BIN="$HOME/.local/bin/ardia-automation"
   fi
+  vp test run apps/server/src/orchestration-v2/runtimeLayer.test.ts -t 'ThreadWorkspaceService fencing'
   vp test run \
     packages/shared/src/fencingPolicy.test.ts \
     apps/server/src/textGeneration/CodexTextGeneration.test.ts \
@@ -323,7 +324,6 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
     apps/server/src/fencing/FencingService.test.ts \
     apps/web/src/state/fencing.test.ts \
     apps/server/src/textGeneration/TextGeneration.fencing.test.ts \
-    apps/server/src/project/ThreadWorkspaceService.fencing.test.ts \
     apps/web/src/components/chat/useComposerMenuItems.fencing.test.ts \
     apps/server/src/speech/postProcessing.test.ts \
     apps/server/src/speech/http.test.ts \
