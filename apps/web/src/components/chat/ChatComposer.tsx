@@ -4783,7 +4783,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 >
                   <ShieldAlertIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
                   <span>
-                    {gt`Includes fenced context (${{ titles: fencedContextReferences.map((ref) => ref.title).join(", ") }}). Sending will share it with a non-private cloud provider.`}
+                    {gt`Includes fenced or remote context (${{ titles: fencedContextReferences.map((ref) => ref.title).join(", ") }}). Sending will share it with a non-private cloud provider.`}
                   </span>
                 </div>
               ) : null}

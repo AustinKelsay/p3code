@@ -57,6 +57,7 @@ import { usePrimaryEnvironmentId } from "../state/environments";
 import {
   readFencingSnapshot,
   resolveThreadFenceInSnapshot,
+  threadFenceMenuState,
   setThreadFencedDetailed,
 } from "../state/fencing";
 import { readLocalApi } from "../localApi";
@@ -160,10 +161,11 @@ export function useThreadActionMenu(input: {
     const groups = joinableGroups([thread]);
     // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
     const wasPoppedOut = isThreadPoppedOut(threadRef);
-    const isFenced = resolveThreadFenceInSnapshot(
+    const fence = resolveThreadFenceInSnapshot(
       readFencingSnapshot(threadRef.environmentId),
       thread,
-    ).fenced;
+    );
+    const isFenced = fence.fenced;
     const items = buildThreadActionMenuItems({
       canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
       canTriage: threadTriagePermitted(threadRef.environmentId),
@@ -175,7 +177,7 @@ export function useThreadActionMenu(input: {
       ...(groups ? { grouped: !!thread.group, groups } : {}),
       branch: thread.branch ?? null,
       isPinned: thread.pinnedAt != null,
-      isFenced,
+      ...threadFenceMenuState(fence),
       isSettled: supports.settlement && thread.settledOverride === "settled",
       autoSettleEnabled: thread.autoSettleDisabledAt == null,
       isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),

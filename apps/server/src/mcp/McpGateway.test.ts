@@ -1,3 +1,4 @@
+import { FencingService } from "../fencing/FencingService.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- the upstream MCP server is a plain node:http server the gateway reaches over a real socket
 import * as NodeHttp from "node:http";
 
@@ -240,7 +241,7 @@ const projections = Layer.mock(ProjectionStore.ProjectionStoreV2)({
   getThreadShell: (threadId) =>
     Effect.succeed(
       threadId === threadA || threadId === threadB
-        ? ({ projectId: null, toolOverrides: undefined } as never)
+        ? ({ id: threadId, projectId: null, toolOverrides: undefined } as never)
         : null,
     ),
   getThreadRecords: () =>
@@ -284,12 +285,19 @@ const shared = McpGateway.layer.pipe(
 /** The relay as settings currently configure it: these servers, and the Labs switch. */
 const handlerFor = (
   services: Context.Context<McpGateway.McpGateway | McpClientOAuth.McpClientOAuth>,
-  options: { readonly enabled: boolean; readonly servers: ReadonlyArray<ResolvedMcpServer> },
+  options: {
+    readonly enabled: boolean;
+    readonly servers: ReadonlyArray<ResolvedMcpServer>;
+    readonly fenced?: boolean;
+  },
 ) =>
   Effect.acquireRelease(
     Effect.sync(() =>
       HttpRouter.toWebHandler(
         McpGatewayHttp.layer.pipe(
+          Layer.provide(
+            FencingService.layerTest({ fencedThreadIds: options.fenced ? [threadA] : [] }),
+          ),
           Layer.provide(Layer.succeedContext(services)),
           Layer.provide(registry),
           Layer.provide(projections),
@@ -568,6 +576,13 @@ it.live("refuses every request it can't tie to the routed session and current se
       }),
       404,
     );
+    // A route issued before a lock was added no longer authorizes the server.
+    const { handler: locked } = yield* handlerFor(services, {
+      enabled: true,
+      servers,
+      fenced: true,
+    });
+    assert.strictEqual(yield* status(locked, "/mcp/up/logs", { bearer: "session-a" }), 404);
     // Labs off, the server removed, or moved since the route was made: nothing gets through.
     const { handler: off } = yield* handlerFor(services, { enabled: false, servers });
     assert.strictEqual(yield* status(off, "/mcp/up/logs", { bearer: "session-a" }), 404);

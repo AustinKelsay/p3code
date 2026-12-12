@@ -33,3 +33,20 @@ When the user is directly and intentionally acting in the UI, P3 Code should mak
 - **Mixing fenced and unfenced threads in a Thread Group:** Show lock / mixed-privacy icons and confirm before mixing (because group names are shared across members).
 - **Scheduled tasks, project default models, PR Review Guide, and publishing repos:** Show lock badges, default to private models for fenced projects/threads, and warn before saving a cloud model or publishing a fenced project as Public.
 - **Model picker & headers:** Badge private providers with a lock icon, sort private providers first in fenced contexts, and display lock indicators in the sidebar, chat header, side chat header, and draft hero so fencing state is never hidden.
+
+## How to read the lock
+
+A closed lock on a thread means P3 requires a private provider. The tooltip explains whether the lock came from a thread setting, a project default, or provider history. An open lock marks a thread explicitly exempted from automatic fencing. A project lock means all its checkouts default to fenced. A minus indicates mixed defaults. Turning on a mixed project protects the remaining checkouts and preserves individual thread exceptions.
+
+A question mark means privacy status could not be verified. Check connectivity or repair unreadable settings. The UI retries failed reads and refreshes on focus. The server decides at execution time.
+
+A user-confirmed reference is limited to the named provider and the listed environment and thread pairs on that send. It cannot authorize a protected path or an agent-generated message. When the destination cannot verify another machine’s state, a cloud send requires confirmation even if the remote thread appears open.
+
+## Nightly review
+
+1. Reuse the rules in `packages/shared/src/fencingPolicy.ts`. Keep the server authoritative. Route new provider work through the existing session, turn and text generation services. Never infer privacy from a provider name or endpoint.
+2. After rebasing, run `node scripts/check-fencing-coverage.mjs`. The release script runs it automatically, including with `--no-sync` and `--skip-build`. The check compares the last reviewed upstream commit to the upstream commit actually included in the fork. It also checks key enforcement calls and the release test list.
+3. If the check flags changes, review the listed diff for new ways data can leave the machine. Follow each path from its caller to the outgoing request. Fix uncovered cases and register regression tests in `scripts/sync-fenced-fork.sh`. Once reviewed, update the `reviewed` commit in the checker to the reported upstream base, and include the review outcome in the changelog. Do not advance the pin on an unresolved review.
+4. Run `./scripts/sync-fenced-fork.sh --no-sync` for local verification before rollout. Use `--skip-build` only for artifacts already built and tested from the same revision.
+
+The preflight uses file paths and source patterns to flag likely changes. It cannot prove that every new feature is safe. Continue reviewing new integrations and direct network calls during each sync.

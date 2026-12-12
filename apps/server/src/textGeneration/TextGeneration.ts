@@ -1,7 +1,6 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import type { ModelSelection, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
 import {
   isProviderAvailable,
@@ -21,13 +20,7 @@ import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as ThreadTitleLinks from "./ThreadTitleLinks.ts";
 import * as TextGenerators from "./TextGenerators.ts";
-import {
-  FencingService,
-  getPrivateTextGenerationModelSelectionIfConfigured,
-  isProjectFencedIfConfigured,
-  isProviderPrivateIfConfigured,
-  RequirePrivateTextGeneration,
-} from "../fencing/FencingService.ts";
+import { FencingService, RequirePrivateTextGeneration } from "../fencing/FencingService.ts";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 
 export const FENCED_TEXT_GENERATION_UNAVAILABLE_DETAIL =
@@ -85,15 +78,7 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
   const textGenerators = yield* TextGenerators.TextGenerators;
-  const makeFencing = Option.getOrUndefined(yield* Effect.serviceOption(FencingService));
-  const withMakeFencing = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.serviceOption(FencingService).pipe(
-      Effect.flatMap((callTimeFencing) =>
-        Option.isSome(callTimeFencing) || makeFencing === undefined
-          ? effect
-          : effect.pipe(Effect.provideService(FencingService, makeFencing)),
-      ),
-    );
+  const fencing = yield* FencingService;
   const generate = Effect.fn("TextGeneration.generate")(function* <A>(
     operation: TextGenerationOp,
     initialSelection: ModelSelection,
@@ -103,194 +88,181 @@ export const make = Effect.gen(function* () {
       modelSelection: ModelSelection,
     ) => Effect.Effect<A, TextGenerationError>,
   ) {
-    return yield* withMakeFencing(
-      Effect.gen(function* () {
-        const requirePrivateByContext = yield* RequirePrivateTextGeneration;
-        const requirePrivateByProject =
-          projectId !== null && projectId !== undefined
-            ? yield* isProjectFencedIfConfigured(projectId)
-            : false;
-        const requirePrivate = requirePrivateByContext || requirePrivateByProject;
+    const requirePrivateByContext = yield* RequirePrivateTextGeneration;
+    const requirePrivateByProject =
+      projectId !== null && projectId !== undefined
+        ? yield* fencing.isProjectFenced(projectId)
+        : false;
+    const requirePrivate =
+      requirePrivateByContext || requirePrivateByProject || (yield* fencing.isCorrupt);
 
-        let selection = initialSelection;
-        if (requirePrivate) {
-          const privateOverride = yield* getPrivateTextGenerationModelSelectionIfConfigured;
-          if (
-            privateOverride !== null &&
-            (yield* isProviderPrivateIfConfigured(privateOverride.instanceId))
-          ) {
-            const overrideRunner = yield* textGenerators.runner(privateOverride.instanceId);
-            const overrideCannotRun =
-              overrideRunner !== undefined && operation === "generateReviewGuide";
-            if (!overrideCannotRun) {
-              selection = privateOverride;
-            }
-          }
+    let selection = initialSelection;
+    if (requirePrivate) {
+      const privateOverride = yield* fencing.getPrivateTextGenerationModelSelection;
+      if (
+        privateOverride !== null &&
+        (yield* fencing.isProviderPrivate(privateOverride.instanceId))
+      ) {
+        const overrideRunner = yield* textGenerators.runner(privateOverride.instanceId);
+        const overrideCannotRun =
+          overrideRunner !== undefined && operation === "generateReviewGuide";
+        if (!overrideCannotRun) {
+          selection = privateOverride;
         }
+      }
+    }
 
-        const readSettings = serverSettings.getSettings.pipe(
-          Effect.mapError(
-            (cause) =>
-              new TextGenerationError({
-                operation,
-                detail: "Could not read fallback model settings.",
-                cause,
-              }),
-          ),
+    const readSettings = serverSettings.getSettings.pipe(
+      Effect.mapError(
+        (cause) =>
+          new TextGenerationError({
+            operation,
+            detail: "Could not read fallback model settings.",
+            cause,
+          }),
+      ),
+    );
+
+    const isSelectionPrivate =
+      !requirePrivate || (yield* fencing.isProviderPrivate(selection.instanceId));
+    const textGenerator = yield* textGenerators.runner(selection.instanceId);
+    const rejectedId = selection.instanceId;
+    if (textGenerator !== undefined && operation !== "generateReviewGuide" && isSelectionPrivate) {
+      if (!requirePrivate) {
+        return yield* invoke(
+          TextGenerationOperations.fromRunner("TextGenerator", textGenerator),
+          selection,
         );
-
-        const isSelectionPrivate =
-          !requirePrivate || (yield* isProviderPrivateIfConfigured(selection.instanceId));
-        const textGenerator = yield* textGenerators.runner(selection.instanceId);
-        const rejectedId = selection.instanceId;
-        if (
-          textGenerator !== undefined &&
-          operation !== "generateReviewGuide" &&
-          isSelectionPrivate
-        ) {
-          if (!requirePrivate) {
-            return yield* invoke(
-              TextGenerationOperations.fromRunner("TextGenerator", textGenerator),
-              selection,
-            );
-          }
-          const settings = yield* readSettings;
-          if (settings.textGenerators[selection.instanceId]?.enabled === true) {
-            return yield* invoke(
-              TextGenerationOperations.fromRunner("TextGenerator", textGenerator),
-              selection,
-            );
-          }
-        }
-        const instances = yield* registry.listInstances;
-        const snapshots = yield* Effect.forEach(
-          instances,
-          (instance) => instance.snapshot.getSnapshot,
+      }
+      const settings = yield* readSettings;
+      if (settings.textGenerators[selection.instanceId]?.enabled === true) {
+        return yield* invoke(
+          TextGenerationOperations.fromRunner("TextGenerator", textGenerator),
+          selection,
         );
-        const investigates = (instanceId: string) =>
-          instances.some(
-            (instance) =>
-              instance.instanceId === instanceId && instance.investigatesCheckout === true,
-          );
-        const now = DateTime.toEpochMillis(yield* DateTime.now);
-        const selected = snapshots.find((provider) => provider.instanceId === selection.instanceId);
-        const selectedDisabled = selected?.enabled === false;
-        // A review guide reaches a text generator or non-investigating agent only through a fallback.
-        const cannotInvestigate =
-          operation === "generateReviewGuide" &&
-          (textGenerator !== undefined ||
-            (selected !== undefined && !investigates(selected.instanceId)));
-        // Only a failed probe counts: a pending one is also not installed yet.
-        const unusable =
-          !isSelectionPrivate ||
-          (textGenerator !== undefined && requirePrivate) ||
-          cannotInvestigate ||
-          selectedDisabled ||
-          (selected?.enabled === true &&
-            (!isProviderTextGenerationCapable(selected) ||
-              selected.models.find((model) => model.slug === selection.model)
-                ?.supportsTextGeneration === false ||
-              (selected.status === "error" &&
-                (!selected.installed || selected.auth.status === "unauthenticated"))));
-        if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
-          const settings = yield* readSettings;
-          const rejected = selection;
+      }
+    }
+    const instances = yield* registry.listInstances;
+    const snapshots = yield* Effect.forEach(instances, (instance) => instance.snapshot.getSnapshot);
+    const investigates = (instanceId: string) =>
+      instances.some(
+        (instance) => instance.instanceId === instanceId && instance.investigatesCheckout === true,
+      );
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const selected = snapshots.find((provider) => provider.instanceId === selection.instanceId);
+    const selectedDisabled = selected?.enabled === false;
+    // A review guide reaches a text generator or non-investigating agent only through a fallback.
+    const cannotInvestigate =
+      operation === "generateReviewGuide" &&
+      (textGenerator !== undefined ||
+        (selected !== undefined && !investigates(selected.instanceId)));
+    // Only a failed probe counts: a pending one is also not installed yet.
+    const unusable =
+      !isSelectionPrivate ||
+      (textGenerator !== undefined && requirePrivate) ||
+      cannotInvestigate ||
+      selectedDisabled ||
+      (selected?.enabled === true &&
+        (!isProviderTextGenerationCapable(selected) ||
+          selected.models.find((model) => model.slug === selection.model)
+            ?.supportsTextGeneration === false ||
+          (selected.status === "error" &&
+            (!selected.installed || selected.auth.status === "unauthenticated"))));
+    if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
+      const settings = yield* readSettings;
+      const rejected = selection;
 
-          // On fenced calls, prefer an enabled private standalone text generator before coding agents.
-          if (requirePrivate && operation !== "generateReviewGuide") {
-            for (const [candidateId, config] of Object.entries(settings.textGenerators)) {
-              if (!config.enabled || candidateId === rejected.instanceId) continue;
-              if (!(yield* isProviderPrivateIfConfigured(candidateId))) continue;
-              const candidateRunner = yield* textGenerators.runner(
-                candidateId as ProviderInstanceId,
-              );
-              if (candidateRunner === undefined) continue;
-              const listed = yield* textGenerators
-                .listModels({ id: candidateId as ProviderInstanceId })
-                .pipe(Effect.orElseSucceed(() => null));
-              const preferredModel =
-                listed?.models.find((candidate) => /haiku|mini|flash|nano/i.test(candidate.id)) ??
-                listed?.models[0];
-              if (preferredModel !== undefined) {
-                return yield* invoke(
-                  TextGenerationOperations.fromRunner("TextGenerator", candidateRunner),
-                  {
-                    instanceId: candidateId as ProviderInstanceId,
-                    model: preferredModel.id,
-                  },
-                );
-              }
-            }
-          }
-
-          const privateAllowedIds = requirePrivate
-            ? new Set(
-                yield* Effect.filter(Object.keys(settings.providerInstances), (instanceId) =>
-                  isProviderPrivateIfConfigured(instanceId),
-                ),
-              )
-            : null;
-          const fallbackWhere = (sameInstance: boolean) =>
-            fallbackTextGenerationModelSelection(
-              settings.providerInstances,
-              (instanceId, _driver, model) => {
-                if (privateAllowedIds !== null && !privateAllowedIds.has(instanceId)) {
-                  return false;
-                }
-                const provider = snapshots.find((candidate) => candidate.instanceId === instanceId);
-                return (
-                  (sameInstance ? model !== rejected.model : instanceId !== rejected.instanceId) &&
-                  provider?.enabled === true &&
-                  resolveProjectProviderInstanceEnabled(settings, projectId ?? null, instanceId) &&
-                  provider.installed &&
-                  provider.auth.status !== "unauthenticated" &&
-                  provider.status !== "error" &&
-                  isProviderAvailable(provider) &&
-                  isProviderTextGenerationCapable(provider) &&
-                  provider.models.find((candidate) => candidate.slug === model)
-                    ?.supportsTextGeneration !== false &&
-                  (operation !== "generateReviewGuide" || investigates(instanceId)) &&
-                  !exhaustedUsageWindow(provider, now, model)
-                );
+      // On fenced calls, prefer an enabled private standalone text generator before coding agents.
+      if (requirePrivate && operation !== "generateReviewGuide") {
+        for (const [candidateId, config] of Object.entries(settings.textGenerators)) {
+          if (!config.enabled || candidateId === rejected.instanceId) continue;
+          if (!(yield* fencing.isProviderPrivate(candidateId))) continue;
+          const candidateRunner = yield* textGenerators.runner(candidateId as ProviderInstanceId);
+          if (candidateRunner === undefined) continue;
+          const listed = yield* textGenerators
+            .listModels({ id: candidateId as ProviderInstanceId })
+            .pipe(Effect.orElseSucceed(() => null));
+          const preferredModel =
+            listed?.models.find((candidate) => /haiku|mini|flash|nano/i.test(candidate.id)) ??
+            listed?.models[0];
+          if (preferredModel !== undefined) {
+            return yield* invoke(
+              TextGenerationOperations.fromRunner("TextGenerator", candidateRunner),
+              {
+                instanceId: candidateId as ProviderInstanceId,
+                model: preferredModel.id,
               },
-              { defaultModelSelection: settings.defaultModelSelection },
             );
-          // Another instance first; the rejected instance's other models only when none qualifies.
-          selection = fallbackWhere(false) ?? fallbackWhere(true) ?? selection;
+          }
         }
-        if (requirePrivate && !(yield* isProviderPrivateIfConfigured(selection.instanceId))) {
-          return yield* new TextGenerationError({
-            operation,
-            detail: FENCED_TEXT_GENERATION_UNAVAILABLE_DETAIL,
-          });
-        }
-        if (requirePrivate && textGenerator !== undefined && selection.instanceId === rejectedId) {
-          return yield* new TextGenerationError({
-            operation,
-            detail: FENCED_TEXT_GENERATION_UNAVAILABLE_DETAIL,
-          });
-        }
-        if (cannotInvestigate && selection.instanceId === rejectedId) {
-          return yield* new TextGenerationError({
-            operation,
-            detail:
-              "Review guides need a coding agent that can read the checkout. None is ready. Pick Codex or Claude as the review guide model in Settings → Source control & issues.",
-          });
-        }
-        if (selectedDisabled && selection.instanceId === selected.instanceId) {
-          return yield* new TextGenerationError({
-            operation,
-            detail:
-              "No text generation provider is available. Enable a provider that can generate text in Settings → Providers.",
-          });
-        }
-        return yield* installationGate.execute(
-          selection.instanceId,
-          resolveInstance(registry, operation, selection.instanceId).pipe(
-            Effect.flatMap((service) => invoke(service, selection)),
-          ),
+      }
+
+      const privateAllowedIds = requirePrivate
+        ? new Set(
+            yield* Effect.filter(Object.keys(settings.providerInstances), (instanceId) =>
+              fencing.isProviderPrivate(instanceId),
+            ),
+          )
+        : null;
+      const fallbackWhere = (sameInstance: boolean) =>
+        fallbackTextGenerationModelSelection(
+          settings.providerInstances,
+          (instanceId, _driver, model) => {
+            if (privateAllowedIds !== null && !privateAllowedIds.has(instanceId)) {
+              return false;
+            }
+            const provider = snapshots.find((candidate) => candidate.instanceId === instanceId);
+            return (
+              (sameInstance ? model !== rejected.model : instanceId !== rejected.instanceId) &&
+              provider?.enabled === true &&
+              resolveProjectProviderInstanceEnabled(settings, projectId ?? null, instanceId) &&
+              provider.installed &&
+              provider.auth.status !== "unauthenticated" &&
+              provider.status !== "error" &&
+              isProviderAvailable(provider) &&
+              isProviderTextGenerationCapable(provider) &&
+              provider.models.find((candidate) => candidate.slug === model)
+                ?.supportsTextGeneration !== false &&
+              (operation !== "generateReviewGuide" || investigates(instanceId)) &&
+              !exhaustedUsageWindow(provider, now, model)
+            );
+          },
+          { defaultModelSelection: settings.defaultModelSelection },
         );
-      }),
+      // Another instance first; the rejected instance's other models only when none qualifies.
+      selection = fallbackWhere(false) ?? fallbackWhere(true) ?? selection;
+    }
+    if (requirePrivate && !(yield* fencing.isProviderPrivate(selection.instanceId))) {
+      return yield* new TextGenerationError({
+        operation,
+        detail: FENCED_TEXT_GENERATION_UNAVAILABLE_DETAIL,
+      });
+    }
+    if (requirePrivate && textGenerator !== undefined && selection.instanceId === rejectedId) {
+      return yield* new TextGenerationError({
+        operation,
+        detail: FENCED_TEXT_GENERATION_UNAVAILABLE_DETAIL,
+      });
+    }
+    if (cannotInvestigate && selection.instanceId === rejectedId) {
+      return yield* new TextGenerationError({
+        operation,
+        detail:
+          "Review guides need a coding agent that can read the checkout. None is ready. Pick Codex or Claude as the review guide model in Settings → Source control & issues.",
+      });
+    }
+    if (selectedDisabled && selection.instanceId === selected.instanceId) {
+      return yield* new TextGenerationError({
+        operation,
+        detail:
+          "No text generation provider is available. Enable a provider that can generate text in Settings → Providers.",
+      });
+    }
+    return yield* installationGate.execute(
+      selection.instanceId,
+      resolveInstance(registry, operation, selection.instanceId).pipe(
+        Effect.flatMap((service) => invoke(service, selection)),
+      ),
     );
   });
   return TextGeneration.of({

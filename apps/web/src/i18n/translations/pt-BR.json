@@ -9532,11 +9532,6 @@
   "5f51a8d065816bd0": "Procurando o pull request...",
   "c1f54d3646d691c0": "Pesquisando skills do workspace...",
   "162c2231ff3c1679": "Pesquisando arquivos do workspace...",
-  "6d788b253e499209": [
-    "Includes fenced context (",
-    ["titles"],
-    "). Sending will share it with a non-private cloud provider."
-  ],
   "e5dfaa50846e9451": ["Mensagem para ", ["title"]],
   "3cb31c997484d8aa": "Mensagem",
   "84f4cf2931251360": "Envie um feedback para recusar esta solicitação",
@@ -9557,10 +9552,8 @@
   ],
   "bb5a5ea74c0d66a4": "Fast e Ultrafast não estão disponíveis com esta conexão do ChatGPT. Use um login existente do Codex CLI para as opções de velocidade que sua conta permite.",
   "5c0eb4217bb673bd": "Usando o plano do ChatGPT",
-  "20054197afa481af": "Fenced project: private models only by default",
-  "2620b94228f4d1ea": "Fenced by private provider history",
-  "742fc906a63ffe7d": "Fencing state unreadable: failing closed",
-  "7622baaa167f9549": "Fenced thread",
+  "2620b94228f4d1ea": "Protegido pelo histórico de uso de provedores privados",
+  "7622baaa167f9549": "Conversa protegida",
   "5ccdfad88d67abce": "Trilha da thread",
   "e250dd3ecc9f364a": ["Abrir a thread principal: ", ["title"]],
   "8db02b98d4297404": ["Ações da thread ", ["title"]],
@@ -16070,7 +16063,16 @@
   "e05df18a60c4310e": "Política compartilhada",
   "1a242d5421628927": "Controla se o trabalho em segundo plano pode rodar depois que um intervalo inscrito dispara.",
   "77fdf9a4e5c0285d": "Atualiza o status dos branches remotos em segundo plano.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "segundo", "other": "segundos" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "segundo",
+        "other": "segundos"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervalo de saúde dos provedores",
   "bae66b38e31db722": "Atualiza a disponibilidade, as versões e o estado de autenticação dos provedores. As atualizações do catálogo de modelos seguem as verificações de atualização dos provedores.",
   "4105164e21ea3baf": "Monitor de energia do host",
@@ -17843,7 +17845,6 @@
   "2645be659a9140fb": "Emissor, se não for o do servidor",
   "7cdd2d273988c65d": "Endpoint de token, se não estiver no endereço do emissor",
   "ef9d2fa913e924e7": "Este servidor MCP não existe mais.",
-  "91b16d10cb434031": "As conversas bloqueadas usam apenas os servidores privados adicionados aqui e somente com o gateway MCP ativado. Alterar o endereço, o comando ou os argumentos exige nova aprovação. Renomear o servidor mantém a aprovação.",
   "27b44316eab62b46": "Adicionar servidor",
   "47ad995f980033f7": "O T3 Code já tem um servidor com este nome.",
   "d5ae1220fef464ca": "Use letras minúsculas, dígitos, - e _, começando com uma letra.",
@@ -20822,7 +20823,6 @@
   "ce3e67b64d87bb9c": "Saindo…",
   "b8754f7527d78d38": "Os agentes deixam de recebê-lo do T3 Code, e o T3 Code sai da conta nele.",
   "e1c877654d08f0ac": "Os agentes deixam de recebê-lo do T3 Code.",
-  "a3e823ebf731971a": "As conversas bloqueadas ignoram as configurações MCP dos agentes. Adicione um servidor aqui e marque-o como privado acima para usá-lo nessas conversas. Os arquivos dos agentes não mudam.",
   "7d15dc75ec276b91": "Lendo as configurações dos seus agentes…",
   "14f96c8b70800339": "Não foi possível ler as configurações dos seus agentes",
   "afa0931235ed3081": "Nenhum servidor MCP encontrado",
@@ -23566,5 +23566,26 @@
   "f706aecb14cff5d5": ["Entrada: ", ["tokens"], ", ", ["cached"], " em cache"],
   "4dfea773d58f15a8": ["Entrada: ", ["tokens"]],
   "a9de1f058a7e1f55": ["Saída: ", ["tokens"]],
-  "eaf3beb8101eccd9": "Nenhuma opção selecionada"
+  "eaf3beb8101eccd9": "Nenhuma opção selecionada",
+  "1de5cd881f1ab37b": "Protegido por padrão pelo projeto",
+  "523372b0cb2bbe86": "Proteção removida explicitamente. Provedores de nuvem permitidos.",
+  "3196af3b8125dc9b": "Apenas algumas cópias de trabalho estão protegidas",
+  "2342ebd8b5a0212f": "Não foi possível ler as configurações de privacidade. Acesso à nuvem bloqueado.",
+  "874a501af5261b50": "Status de privacidade indisponível",
+  "87580abe7f9e2c2e": [
+    "Compartilhar o contexto destas conversas protegidas ou remotas com o provedor de nuvem “",
+    ["provider"],
+    "” apenas nesta mensagem? ",
+    ["titles"]
+  ],
+  "bf2ff579c7d759f6": "Status de privacidade indisponível. Verifique a conexão e as configurações de privacidade.",
+  "9073993a835b035f": "Apenas algumas cópias de trabalho estão protegidas. Ative para proteger todas por padrão.",
+  "2740a59e9901f6ad": "Usar provedores privados por padrão. Conversas com proteção desativada individualmente permanecem abertas.",
+  "be172d271f2d4e85": "Em conversas protegidas, o gateway MCP só compartilha servidores marcados como privados. Alterar o endereço, o comando ou os argumentos exige nova aprovação. Renomear mantém a aprovação.",
+  "99ae3faf59b698ee": "O P3 filtra as ferramentas que fornece. Provedores autorizados a carregar as próprias ferramentas também podem usar servidores configurados fora do P3. Confira as permissões em Provedores.",
+  "39c4ea7e81ef4d1d": [
+    "Inclui contexto protegido ou remoto (",
+    ["titles"],
+    "). O envio o compartilhará com um provedor de nuvem não privado."
+  ]
 }

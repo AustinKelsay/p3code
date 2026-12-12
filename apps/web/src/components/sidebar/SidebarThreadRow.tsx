@@ -1,3 +1,4 @@
+import { FenceBadge } from "../FenceBadge";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -53,7 +54,6 @@ import {
   ClockIcon,
   FolderGit2Icon,
   GitBranchIcon,
-  LockIcon,
   MessageCircleQuestionIcon,
   PinIcon,
   PinOffIcon,
@@ -1301,12 +1301,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
       dir={textDirection(thread.title)}
     >
-      {threadFence.fenced ? (
-        <LockIcon
-          aria-label={gt`Fenced thread`}
-          className="mr-1 inline-block size-3 shrink-0 align-[-0.1em] text-warning"
-        />
-      ) : null}
+      <FenceBadge reason={threadFence.reason} className="mr-1 size-3 shrink-0 align-[-0.1em]" />
       {thread.title}
       {isRegeneratingTitle ? (
         <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>

@@ -599,6 +599,18 @@ describe("project settings permissions", () => {
     },
   );
 
+  it("offers to finish fencing a partially fenced project without unlocking the protected checkout", async () => {
+    setup();
+    state.fencedProjectIdsByEnv[primaryId] = ["project-primary"];
+    await using screen = await mountPanel();
+    const control = screen.getByRole("switch", { name: "Fence project" });
+    await expect.element(screen.getByText(/Only some checkouts are fenced/)).toBeVisible();
+    await expect.element(control).toHaveAttribute("aria-checked", "false");
+    await userEvent.click(control);
+    await expect.element(control).toHaveAttribute("aria-checked", "true");
+    expect(state.setProjectFenced).toHaveBeenCalledWith(remoteId, "project-remote", true);
+  });
+
   it("toggles project fencing across every checkout in the group and disables it without operate access", async () => {
     setup();
     await using screen = await mountPanel();

@@ -782,7 +782,7 @@ function layerTest(input: {
           layerTestStores,
           input.installationGateLayer ?? ProviderInstallationGate.layer,
           ThreadCommandExecutor.layer,
-          ...(input.fencingLayer === undefined ? [] : [input.fencingLayer]),
+          input.fencingLayer ?? FencingService.layerTest(),
           ...(input.serverSettingsLayer === undefined ? [] : [input.serverSettingsLayer]),
           layerTestProjectService,
           ...(input.portDiscoveryLayer === undefined ? [] : [input.portDiscoveryLayer]),
@@ -1760,21 +1760,25 @@ it.effect(
     }),
 );
 
-it.effect(
-  "ProviderSessionManagerV2 keeps the agent's own servers off when the thread can't be read",
-  () =>
-    Effect.gen(function* () {
-      const captured = yield* runBrowserAccessScenario({
-        enableAgentBrowserAccess: true,
-        projectOverride: true,
-        createThread: false,
-        disabledAgentMcpServers: ["figma"],
-        // A settings reload can fail after the first read; the list it already had must stay.
-        settingsReadsBeforeFailure: 1,
-      });
-      assert.equal(captured?.browserToolsAvailable, false);
-      assert.deepEqual(captured?.tools?.disabledAgentMcpServers, ["figma"]);
-    }),
+it.effect("ProviderSessionManagerV2 never starts an agent when the thread cannot be read", () =>
+  Effect.gen(function* () {
+    const captured = yield* runBrowserAccessScenario({
+      enableAgentBrowserAccess: true,
+      projectOverride: true,
+      createThread: false,
+      disabledAgentMcpServers: ["figma"],
+    });
+    assert.isUndefined(captured);
+    // A settings reload can fail after the first read. Preserve agent opt-outs on a readable thread.
+    const readable = yield* runBrowserAccessScenario({
+      enableAgentBrowserAccess: false,
+      projectOverride: false,
+      disabledAgentMcpServers: ["figma"],
+      settingsReadsBeforeFailure: 1,
+    });
+    assert.equal(readable?.browserToolsAvailable, false);
+    assert.deepEqual(readable?.tools?.disabledAgentMcpServers, ["figma"]);
+  }),
 );
 
 it.effect("requires native MCP isolation even with an empty list or unreadable settings", () =>

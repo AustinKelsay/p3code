@@ -1,3 +1,4 @@
+import { FencingService } from "../fencing/FencingService.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   CheckpointId,
@@ -206,8 +207,10 @@ describe("IdleCompactionService", () => {
     { mode: "beforeCacheExpires", projectDisabled: true, reads: 0 },
     { mode: "beforeCacheExpires", driver: "codex", instance: "codex", reads: 0 },
     { mode: "beforeCacheExpires", unconfigured: true, reads: 1 },
+    { mode: "beforeCacheExpires", privacy: "locked", reads: 1 },
+    { mode: "beforeCacheExpires", privacy: "missing", reads: 1 },
   ] as const)(
-    "loads history only for eligible idle compaction: $mode/$override/$enabled/$projectDisabled/$instance/$unconfigured",
+    "loads history only for eligible idle compaction: $mode/$override/$enabled/$projectDisabled/$instance/$unconfigured/$privacy",
     (scenario) => {
       const test = {
         override: "default",
@@ -266,7 +269,14 @@ describe("IdleCompactionService", () => {
           },
         });
         const dependencies = Layer.mergeAll(
+          FencingService.layerTest({
+            fencedThreadIds: "privacy" in test && test.privacy === "locked" ? [threadId] : [],
+          }),
           Layer.mock(Orchestrator.OrchestratorV2)({
+            getThreadShell: () =>
+              Effect.succeed(
+                "privacy" in test && test.privacy === "missing" ? null : (data.thread as never),
+              ),
             streamDomainEvents: Stream.make({
               id: EventId.make("idle-completed"),
               type: "run.updated",
@@ -321,7 +331,7 @@ describe("IdleCompactionService", () => {
           yield* Deferred.await(done);
         }).pipe(Effect.provide(dependencies), Effect.withTracer(tracer));
         expect(historyReads).toBe(test.reads);
-        expect(dispatches).toBe(test.reads);
+        expect(dispatches).toBe("privacy" in test ? 0 : test.reads);
       });
     },
   );
@@ -377,7 +387,9 @@ describe("IdleCompactionService", () => {
       const dispatched: Array<string> = [];
       const streamDone = yield* Deferred.make<void>();
       const dependencies = Layer.mergeAll(
+        FencingService.layerTest(),
         Layer.mock(Orchestrator.OrchestratorV2)({
+          getThreadShell: () => Effect.succeed(data.thread as never),
           // A delegated completion on the earlier run lands after the later run completed.
           streamDomainEvents: Stream.make(completed(laterRun), completed(earlierRun)).pipe(
             Stream.ensuring(Deferred.succeed(streamDone, undefined)),
@@ -478,7 +490,9 @@ describe("IdleCompactionService", () => {
         },
       });
       const dependencies = Layer.mergeAll(
+        FencingService.layerTest(),
         Layer.mock(Orchestrator.OrchestratorV2)({
+          getThreadShell: () => Effect.succeed(data.thread as never),
           streamDomainEvents: Stream.make({
             id: EventId.make("scheduled-completed"),
             type: "run.updated",

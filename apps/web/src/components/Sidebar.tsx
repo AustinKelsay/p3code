@@ -303,9 +303,10 @@ import {
   SidebarSectionPlaceholder,
 } from "./sidebar/SidebarListMarkers";
 import {
-  isProjectFencedInSnapshot,
+  projectFenceStatus,
   readFencingSnapshot,
   resolveThreadFenceInSnapshot,
+  threadFenceMenuState,
   setThreadFencedDetailed,
   useFencingSnapshot,
 } from "../state/fencing";
@@ -1326,9 +1327,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const api = readLocalApi();
       if (!api) return;
       void (async () => {
-        const isFencedProject = group.memberProjectRefs.some((ref) =>
-          isProjectFencedInSnapshot(readFencingSnapshot(ref.environmentId), ref.projectId),
-        );
+        const fenceStatus = projectFenceStatus(group.memberProjectRefs, readFencingSnapshot);
+        const isFencedProject = fenceStatus === "all";
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             [
@@ -1341,7 +1341,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       : { id: "pin", label: gt`Pin project`, icon: "pin" },
                   ]
                 : []),
-              ...(canFenceProject(group)
+              ...(canFenceProject(group) && fenceStatus !== "unknown"
                 ? [
                     isFencedProject
                       ? { id: "unfence-project", label: gt`Unfence project`, icon: "lock-open" }
@@ -3181,10 +3181,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const isSettled = settledThreadKeysRef.current.has(threadKey);
         const isSnoozed = snoozedThreadKeysRef.current.has(threadKey);
         const isPinned = thread.pinnedAt != null;
-        const isFenced = resolveThreadFenceInSnapshot(
+        const fence = resolveThreadFenceInSnapshot(
           readFencingSnapshot(thread.environmentId),
           thread,
-        ).fenced;
+        );
+        const isFenced = fence.fenced;
         const snoozePresets = resolveSnoozePresets(
           new Date(),
           timestampFormat,
@@ -3205,7 +3206,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 : {}),
               branch: thread.branch ?? null,
               isPinned,
-              isFenced,
+              ...threadFenceMenuState(fence),
               isSettled,
               isSnoozed,
               canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),

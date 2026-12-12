@@ -36,7 +36,7 @@ import {
 } from "../../sidebarProjectGrouping";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useThreadShells, waitForProjectRemoval } from "../../state/entities";
-import { isProjectRefsFencedInSnapshots, useFencingSnapshots } from "../../state/fencing";
+import { projectFenceStatus, useFencingSnapshots } from "../../state/fencing";
 import { refreshProjectFaviconUrl } from "../../state/assets";
 import { projectEnvironment } from "../../state/projects";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -325,7 +325,7 @@ function ProjectDetail({
     ...new Set(group.memberProjects.map((member) => member.environmentId)),
   ];
   const fencingSnapshots = useFencingSnapshots(fencingEnvironmentIds);
-  const isFencedProject = isProjectRefsFencedInSnapshots(fencingSnapshots, group.memberProjectRefs);
+  const fenceStatus = projectFenceStatus(group.memberProjectRefs, (id) => fencingSnapshots[id]);
   const [isUpdatingFence, setIsUpdatingFence] = useState(false);
   const toggleProjectFence = async (fenced: boolean) => {
     setIsUpdatingFence(true);
@@ -662,11 +662,17 @@ function ProjectDetail({
           />
           <SettingsRow
             title={gt`Fence project`}
-            description={gt`Threads in this project are fenced automatically and hidden from non-private cloud agents.`}
+            description={
+              fenceStatus === "unknown"
+                ? gt`Privacy status unavailable. Check the connection and privacy settings.`
+                : fenceStatus === "mixed"
+                  ? gt`Only some checkouts are fenced. Turn this on to fence all checkouts by default.`
+                  : gt`Use private providers by default. Individually unfenced threads stay open.`
+            }
             control={
               <Switch
-                checked={isFencedProject}
-                disabled={!canEditGroup || isUpdatingFence}
+                checked={fenceStatus === "all"}
+                disabled={!canEditGroup || isUpdatingFence || fenceStatus === "unknown"}
                 onCheckedChange={(checked) => void toggleProjectFence(Boolean(checked))}
                 aria-label={gt`Fence project`}
               />

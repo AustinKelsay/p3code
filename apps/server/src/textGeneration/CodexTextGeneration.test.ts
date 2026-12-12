@@ -1,3 +1,4 @@
+import { FencingService } from "../fencing/FencingService.ts";
 import {
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
   ProjectId,
@@ -663,6 +664,7 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
     const service = yield* TextGeneration.make.pipe(
       Effect.provide(
         Layer.mergeAll(
+          FencingService.layerTest(),
           Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
             listInstances: Effect.succeed(instances),
             getInstance: (id) =>
@@ -801,6 +803,7 @@ it.effect.each(["openrouter", "opencode"] as const)(
         TextGeneration.make.pipe(
           Effect.provide(
             Layer.mergeAll(
+              FencingService.layerTest(),
               Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
                 listInstances: Effect.succeed(instances),
                 getInstance: (id) =>

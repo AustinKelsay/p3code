@@ -532,35 +532,62 @@ it.effect(
       expect(mentionBlocked.message).toContain('fenced project "Secret Vault"');
 
       // 3. ThreadContextRecord pointing to a fenced thread is blocked for cloud providers.
-      const threadBlocked = yield* Effect.flip(
-        threads.dispatch({
-          type: "message.dispatch",
-          commandId: CommandId.make("cmd:ref-fenced-thread"),
-          threadId: openThreadId,
-          messageId: MessageId.make("msg:ref-fenced-thread"),
-          text: "See earlier thread.",
-          context: {
-            version: 1,
-            records: [
-              {
-                version: 1,
-                contextId: ComposerContextId.make("ctx-thread-1"),
-                kind: "thread",
-                label: "Secret Thread",
-                environmentId: localEnvId,
-                threadId: fencedThreadId,
-                title: "Secret Thread",
-              },
-            ],
-          },
-          attachments: [],
-          modelSelection: { instanceId: cloudInstanceId, model: "gpt-5" },
-          dispatchMode: { type: "start_immediately" },
-          createdBy: "user",
-          creationSource: "web",
-        }),
-      );
+      const referenceMessage = {
+        type: "message.dispatch",
+        commandId: CommandId.make("cmd:ref-fenced-thread"),
+        threadId: openThreadId,
+        messageId: MessageId.make("msg:ref-fenced-thread"),
+        text: "See earlier thread.",
+        context: {
+          version: 1,
+          records: [
+            {
+              version: 1,
+              contextId: ComposerContextId.make("ctx-thread-1"),
+              kind: "thread",
+              label: "Secret Thread",
+              environmentId: localEnvId,
+              threadId: fencedThreadId,
+              title: "Secret Thread",
+            },
+          ],
+        },
+        attachments: [],
+        modelSelection: { instanceId: cloudInstanceId, model: "gpt-5" },
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      } as const;
+      const threadBlocked = yield* Effect.flip(threads.dispatch(referenceMessage));
       expect(threadBlocked.message).toContain("references a fenced thread");
+
+      const approval = {
+        providerInstanceId: cloudInstanceId,
+        references: [{ environmentId: localEnvId, threadId: fencedThreadId }],
+      };
+      for (const invalid of [
+        { ...approval, providerInstanceId: privateInstanceId },
+        { ...approval, references: [{ environmentId: localEnvId, threadId: openThreadId }] },
+        {
+          ...approval,
+          references: [
+            { environmentId: EnvironmentId.make("env:other"), threadId: fencedThreadId },
+          ],
+        },
+      ]) {
+        const error = yield* Effect.flip(
+          threads.dispatch({ ...referenceMessage, fencedReferenceApproval: invalid }),
+        );
+        expect(error.message).toContain("references a fenced thread");
+      }
+      const approved = { ...referenceMessage, fencedReferenceApproval: approval };
+      const agentError = yield* Effect.flip(threads.dispatch({ ...approved, createdBy: "agent" }));
+      expect(agentError.message).toContain("references a fenced thread");
+      const pathError = yield* Effect.flip(
+        threads.dispatch({ ...approved, text: "See [vault](/workspace/secret-vault/keys.txt)" }),
+      );
+      expect(pathError.message).toContain('fenced project "Secret Vault"');
+      yield* threads.dispatch(approved);
 
       // 4. Editing a queued run to add a fenced project link is also blocked on cloud providers.
       const editBlocked = yield* Effect.flip(
@@ -602,7 +629,7 @@ it.effect(
         creationSource: "web",
       });
 
-      expect(dispatched).toEqual(["message.dispatch"]);
+      expect(dispatched).toEqual(["message.dispatch", "message.dispatch"]);
     }).pipe(Effect.provide(layerTest));
   },
 );

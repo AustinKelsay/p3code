@@ -9349,11 +9349,6 @@
   "5f51a8d065816bd0": "Finding pull request...",
   "c1f54d3646d691c0": "Searching workspace skills...",
   "162c2231ff3c1679": "Searching workspace files...",
-  "6d788b253e499209": [
-    "Includes fenced context (",
-    ["titles"],
-    "). Sending will share it with a non-private cloud provider."
-  ],
   "e5dfaa50846e9451": ["Message ", ["title"]],
   "3cb31c997484d8aa": "Message",
   "84f4cf2931251360": "Send feedback to decline this request",
@@ -9374,9 +9369,7 @@
   ],
   "bb5a5ea74c0d66a4": "Fast and Ultrafast are unavailable with this ChatGPT connection. Use an existing Codex CLI login for speed options your account supports.",
   "5c0eb4217bb673bd": "Using ChatGPT plan",
-  "20054197afa481af": "Fenced project: private models only by default",
   "2620b94228f4d1ea": "Fenced by private provider history",
-  "742fc906a63ffe7d": "Fencing state unreadable: failing closed",
   "7622baaa167f9549": "Fenced thread",
   "5ccdfad88d67abce": "Thread breadcrumb",
   "e250dd3ecc9f364a": ["Open parent thread: ", ["title"]],
@@ -15840,7 +15833,16 @@
   "e05df18a60c4310e": "Shared policy",
   "1a242d5421628927": "Controls whether background work may run after a subscribed interval fires.",
   "77fdf9a4e5c0285d": "Refresh remote branch status in the background.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "second", "other": "seconds" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "second",
+        "other": "seconds"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Provider health interval",
   "bae66b38e31db722": "Refresh provider availability, versions, and auth state. Model catalog updates follow Provider update checks.",
   "4105164e21ea3baf": "Host power monitor",
@@ -17599,7 +17601,6 @@
   "2645be659a9140fb": "Issuer, if not the server's own",
   "7cdd2d273988c65d": "Token endpoint, if not on the issuer's address",
   "ef9d2fa913e924e7": "This MCP server no longer exists.",
-  "91b16d10cb434031": "Fenced threads only use private servers added here while the MCP Gateway is on. Changing the address, command or arguments requires a new approval. Renaming a server keeps its approval.",
   "27b44316eab62b46": "Add server",
   "47ad995f980033f7": "T3 Code already has a server with this name.",
   "d5ae1220fef464ca": "Use lowercase letters, digits, - and _, starting with a letter.",
@@ -20560,7 +20561,6 @@
   "ce3e67b64d87bb9c": "Signing out…",
   "b8754f7527d78d38": "Agents stop getting it from T3 Code, and T3 Code signs out of it.",
   "e1c877654d08f0ac": "Agents stop getting it from T3 Code.",
-  "a3e823ebf731971a": "Fenced threads ignore your agents’ own MCP settings. Add a server here and mark it Private above to use it in fenced threads. Your agents’ files stay unchanged.",
   "7d15dc75ec276b91": "Reading your agents' configs…",
   "14f96c8b70800339": "Couldn't read your agents' configs",
   "afa0931235ed3081": "No MCP servers found",
@@ -23258,5 +23258,26 @@
   "f706aecb14cff5d5": ["Input: ", ["tokens"], ", ", ["cached"], " cached"],
   "4dfea773d58f15a8": ["Input: ", ["tokens"]],
   "a9de1f058a7e1f55": ["Output: ", ["tokens"]],
-  "eaf3beb8101eccd9": "None selected"
+  "eaf3beb8101eccd9": "None selected",
+  "1de5cd881f1ab37b": "Fenced by project default",
+  "523372b0cb2bbe86": "Explicitly unfenced. Cloud providers allowed.",
+  "3196af3b8125dc9b": "Only some checkouts are fenced",
+  "2342ebd8b5a0212f": "Privacy settings unreadable. Cloud access blocked.",
+  "874a501af5261b50": "Privacy status unavailable",
+  "87580abe7f9e2c2e": [
+    "Share context from these fenced or remote threads with cloud provider \"",
+    ["provider"],
+    "\" for this message only? ",
+    ["titles"]
+  ],
+  "bf2ff579c7d759f6": "Privacy status unavailable. Check the connection and privacy settings.",
+  "9073993a835b035f": "Only some checkouts are fenced. Turn this on to fence all checkouts by default.",
+  "2740a59e9901f6ad": "Use private providers by default. Individually unfenced threads stay open.",
+  "be172d271f2d4e85": "For fenced threads, the MCP Gateway shares only servers marked Private. Changing the address, command or arguments requires a new approval. Renaming a server keeps its approval.",
+  "99ae3faf59b698ee": "P3 filters the tools it supplies. Providers you trust to load their own tools can also use servers configured outside P3. Review that trust in Providers.",
+  "39c4ea7e81ef4d1d": [
+    "Includes fenced or remote context (",
+    ["titles"],
+    "). Sending will share it with a non-private cloud provider."
+  ]
 }

@@ -118,9 +118,7 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
   const [popoutRouter] = useState(() => createPopoutRouter(router));
   const shell = useQuietThreadShell(threadRef);
   const fencingSnapshot = useFencingSnapshot(threadRef.environmentId);
-  const isFenced = shell
-    ? resolveThreadFenceInSnapshot(fencingSnapshot, shell).fenced
-    : fencingSnapshot.corrupt === true;
+  const fence = shell ? resolveThreadFenceInSnapshot(fencingSnapshot, shell) : null;
   const shellStatus = useEnvironmentShellStatus(threadRef.environmentId);
   // An archived or deleted thread leaves the shell, so its own detail says which it was.
   const unlistedDetail = useEnvironmentThread(
@@ -158,9 +156,11 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
       {/* React moves a title to the head of the document it is drawn in: the native window's name. */}
       <title>
         {shell?.title
-          ? isFenced
-            ? gt`[Fenced] ${{ title: shell.title }}`
-            : shell.title
+          ? fence?.reason === "unknown" || fence?.reason === "corrupt"
+            ? `[?] ${shell.title}`
+            : fence?.fenced
+              ? gt`[Fenced] ${{ title: shell.title }}`
+              : shell.title
           : undefined}
       </title>
       <RouterContextProvider router={popoutRouter}>

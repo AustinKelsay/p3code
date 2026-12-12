@@ -1,3 +1,4 @@
+import { FenceBadge, ProjectFenceBadge } from "../FenceBadge";
 import { EnvironmentId, ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
 import { mcpServerIdentity } from "@t3tools/shared/agentTools";
 import { expect, it, vi } from "vite-plus/test";
@@ -111,4 +112,23 @@ it("offers native tool trust separately for each private OpenCode or Hermes inst
     registry.mockRestore();
     fetchSpy.mockRestore();
   }
+});
+
+it("distinguishes a default lock, mixed checkouts, unavailable privacy and explicit exceptions", async () => {
+  await using screen = await render(<ProjectFenceBadge status="all" />);
+  await expect
+    .element(screen.getByRole("img", { name: "Fenced by project default" }))
+    .toBeVisible();
+  await screen.rerender(<ProjectFenceBadge status="mixed" />);
+  await expect
+    .element(screen.getByRole("img", { name: "Only some checkouts are fenced" }))
+    .toBeVisible();
+  await screen.rerender(<FenceBadge reason="unknown" />);
+  await expect
+    .element(screen.getByRole("img", { name: "Privacy status unavailable" }))
+    .toBeVisible();
+  await screen.rerender(<FenceBadge reason="unfenced" />);
+  await expect.element(screen.getByRole("img", { name: /Explicitly unfenced/ })).toBeVisible();
+  await screen.rerender(<FenceBadge reason="open" />);
+  await expect.element(screen.getByRole("img")).not.toBeInTheDocument();
 });

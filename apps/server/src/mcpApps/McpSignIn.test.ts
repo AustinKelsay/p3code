@@ -1,3 +1,4 @@
+import { FencingService } from "../fencing/FencingService.ts";
 import { assert, it } from "@effect/vitest";
 import {
   type McpServerConfig,
@@ -53,6 +54,7 @@ const harness = (options: {
     reconnected: [] as Array<string>,
   };
   const layer = McpSignIn.layer.pipe(
+    Layer.provide(FencingService.layerTest()),
     Layer.provide(Layer.mock(McpSignInNotices.McpSignInNotices)({})),
     Layer.provide(
       Layer.mock(McpGateway.McpGateway)({
@@ -259,6 +261,7 @@ const toolsHarness = (
   const signedIn = new Set<string>(["old\n"]);
   const calls = { serverChanged: [] as Array<string>, notices: [] as Array<string> };
   const layer = McpSignIn.layer.pipe(
+    Layer.provide(FencingService.layerTest()),
     Layer.provide(
       Layer.mock(McpSignInNotices.McpSignInNotices)({
         announce: (_thread, server, requested) =>

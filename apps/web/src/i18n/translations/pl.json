@@ -10453,11 +10453,6 @@
   "5f51a8d065816bd0": "Znajdowanie pull requesta...",
   "c1f54d3646d691c0": "Przeszukiwanie umiejętności obszaru roboczego...",
   "162c2231ff3c1679": "Przeszukiwanie plików obszaru roboczego...",
-  "6d788b253e499209": [
-    "Includes fenced context (",
-    ["titles"],
-    "). Sending will share it with a non-private cloud provider."
-  ],
   "e5dfaa50846e9451": ["Wiadomość do ", ["title"]],
   "3cb31c997484d8aa": "Wiadomość",
   "84f4cf2931251360": "Wyślij opinię, aby odrzucić to żądanie",
@@ -10478,10 +10473,8 @@
   ],
   "bb5a5ea74c0d66a4": "Opcje Fast i Ultrafast są niedostępne przy tym połączeniu ChatGPT. Użyj istniejącego loginu Codex CLI, aby korzystać z opcji prędkości obsługiwanych przez Twoje konto.",
   "5c0eb4217bb673bd": "Użycie planu ChatGPT",
-  "20054197afa481af": "Fenced project: private models only by default",
-  "2620b94228f4d1ea": "Fenced by private provider history",
-  "742fc906a63ffe7d": "Fencing state unreadable: failing closed",
-  "7622baaa167f9549": "Fenced thread",
+  "2620b94228f4d1ea": "Ochrona ze względu na korzystanie z prywatnego dostawcy",
+  "7622baaa167f9549": "Chroniony wątek",
   "5ccdfad88d67abce": "Ścieżka nawigacyjna wątku",
   "e250dd3ecc9f364a": ["Otwórz nadrzędny wątek: ", ["title"]],
   "8db02b98d4297404": ["Działania wątku dla ", ["title"]],
@@ -17386,7 +17379,12 @@
     [
       "count",
       "plural",
-      { "few": "sekundy", "many": "sekund", "one": "sekunda", "other": "sekundy" }
+      {
+        "few": "sekundy",
+        "many": "sekund",
+        "one": "sekunda",
+        "other": "sekundy"
+      }
     ]
   ],
   "ec045fc4902f8611": "Interwał sprawdzania stanu dostawcy",
@@ -19245,7 +19243,6 @@
   "2645be659a9140fb": "Wystawca, jeśli inny niż serwer",
   "7cdd2d273988c65d": "Endpoint tokenów, jeśli nie pod adresem wystawcy",
   "ef9d2fa913e924e7": "Ten serwer MCP już nie istnieje.",
-  "91b16d10cb434031": "Zablokowane wątki używają tylko dodanych tutaj prywatnych serwerów i tylko przy włączonej bramie MCP. Zmiana adresu, polecenia lub argumentów wymaga ponownego zatwierdzenia. Zmiana nazwy zachowuje zatwierdzenie.",
   "27b44316eab62b46": "Dodaj serwer",
   "47ad995f980033f7": "T3 Code ma już serwer o tej nazwie.",
   "d5ae1220fef464ca": "Użyj małych liter, cyfr, - i _, zaczynając od litery.",
@@ -22304,7 +22301,6 @@
   "ce3e67b64d87bb9c": "Wylogowywanie…",
   "b8754f7527d78d38": "Agenci przestają go dostawać od T3 Code, a T3 Code się z niego wylogowuje.",
   "e1c877654d08f0ac": "Agenci przestają go dostawać od T3 Code.",
-  "a3e823ebf731971a": "Zablokowane wątki ignorują własne ustawienia MCP agentów. Dodaj tutaj serwer i oznacz go powyżej jako prywatny, aby używać go w zablokowanych wątkach. Pliki agentów pozostaną bez zmian.",
   "7d15dc75ec276b91": "Odczytywanie konfiguracji agentów…",
   "14f96c8b70800339": "Nie udało się odczytać konfiguracji agentów",
   "afa0931235ed3081": "Nie znaleziono serwerów MCP",
@@ -25206,5 +25202,26 @@
   "f706aecb14cff5d5": ["Wejście: ", ["tokens"], ", ", ["cached"], " z pamięci podręcznej"],
   "4dfea773d58f15a8": ["Wejście: ", ["tokens"]],
   "a9de1f058a7e1f55": ["Wyjście: ", ["tokens"]],
-  "eaf3beb8101eccd9": "Nic nie wybrano"
+  "eaf3beb8101eccd9": "Nic nie wybrano",
+  "1de5cd881f1ab37b": "Ochrona domyślna projektu",
+  "523372b0cb2bbe86": "Ochronę wyłączono ręcznie. Dostawcy chmurowi są dozwoleni.",
+  "3196af3b8125dc9b": "Tylko niektóre kopie robocze są chronione",
+  "2342ebd8b5a0212f": "Nie można odczytać ustawień prywatności. Dostęp do chmury zablokowany.",
+  "874a501af5261b50": "Stan prywatności niedostępny",
+  "87580abe7f9e2c2e": [
+    "Czy tylko dla tej wiadomości udostępnić kontekst tych chronionych lub zdalnych wątków dostawcy chmurowemu „",
+    ["provider"],
+    "”? ",
+    ["titles"]
+  ],
+  "bf2ff579c7d759f6": "Stan prywatności niedostępny. Sprawdź połączenie i ustawienia prywatności.",
+  "9073993a835b035f": "Tylko niektóre kopie robocze są chronione. Włącz tę opcję, aby domyślnie chronić wszystkie.",
+  "2740a59e9901f6ad": "Domyślnie używaj prywatnych dostawców. Wątki z ręcznie wyłączoną ochroną pozostaną otwarte.",
+  "be172d271f2d4e85": "W chronionych wątkach brama MCP udostępnia tylko serwery oznaczone jako prywatne. Zmiana adresu, polecenia lub argumentów wymaga ponownej zgody. Zmiana nazwy zachowuje zgodę.",
+  "99ae3faf59b698ee": "P3 filtruje dostarczane narzędzia. Dostawcy z pozwoleniem na własne narzędzia mogą też używać serwerów skonfigurowanych poza P3. Sprawdź uprawnienia w sekcji Dostawcy.",
+  "39c4ea7e81ef4d1d": [
+    "Zawiera chroniony lub zdalny kontekst (",
+    ["titles"],
+    "). Wysłanie udostępni go zewnętrznemu dostawcy chmurowemu."
+  ]
 }

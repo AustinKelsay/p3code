@@ -114,6 +114,14 @@ export type OrchestrationV2CreationSource = typeof OrchestrationV2CreationSource
 export const OrchestrationV2ThreadHistoryOrigin = Schema.Literals(["native", "v1_import"]);
 export type OrchestrationV2ThreadHistoryOrigin = typeof OrchestrationV2ThreadHistoryOrigin.Type;
 
+// A user may approve specific thread references for this send. A legacy blanket
+// approval is intentionally ignored and cannot authorize project paths.
+export const FencedReferenceApproval = Schema.Struct({
+  providerInstanceId: ProviderInstanceId,
+  references: Schema.Array(Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId })),
+});
+export type FencedReferenceApproval = typeof FencedReferenceApproval.Type;
+
 const OrchestrationV2CreationFields = {
   createdBy: OrchestrationV2Actor,
   creationSource: OrchestrationV2CreationSource,
@@ -3743,7 +3751,7 @@ export const OrchestrationV2Command = Schema.Union([
         senderThreadId: Schema.optional(ThreadId),
         outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
         /** Set only after explicit human confirmation in the UI when sharing fenced context to a cloud provider. */
-        allowFencedReferences: Schema.optional(Schema.Boolean),
+        fencedReferenceApproval: Schema.optional(FencedReferenceApproval),
         workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
       }),
     ),
@@ -4024,7 +4032,7 @@ export const OrchestrationV2Command = Schema.Union([
     /** Asks the run for a result as data matching this JSON Schema. Never steers. */
     outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
     /** Set only after explicit human confirmation in the UI when sharing fenced context to a cloud provider. */
-    allowFencedReferences: Schema.optional(Schema.Boolean),
+    fencedReferenceApproval: Schema.optional(FencedReferenceApproval),
     commandId: CommandId,
     threadId: ThreadId,
     messageId: MessageId,
@@ -4673,7 +4681,7 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
       messageId: Schema.optional(MessageId),
       text: Schema.String,
       context: Schema.optional(OrchestrationMessageContext),
-      allowFencedReferences: Schema.optional(Schema.Boolean),
+      fencedReferenceApproval: Schema.optional(FencedReferenceApproval),
       attachments: Schema.Array(ChatAttachment),
     }),
   ),

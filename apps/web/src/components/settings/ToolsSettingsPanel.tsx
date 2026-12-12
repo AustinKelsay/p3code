@@ -142,8 +142,8 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
         title={gt`MCP servers`}
         description={
           <T>
-            Fenced threads only use private servers added here while the MCP Gateway is on. Changing
-            the address, command or arguments requires a new approval. Renaming a server keeps its
+            For fenced threads, the MCP Gateway shares only servers marked Private. Changing the
+            address, command or arguments requires a new approval. Renaming a server keeps its
             approval.
           </T>
         }
@@ -948,8 +948,8 @@ function AgentMcpServerRows({
       title={gt`Found in your agents`}
       description={
         <T>
-          Fenced threads ignore your agents’ own MCP settings. Add a server here and mark it Private
-          above to use it in fenced threads. Your agents’ files stay unchanged.
+          P3 filters the tools it supplies. Providers you trust to load their own tools can also use
+          servers configured outside P3. Review that trust in Providers.
         </T>
       }
       headerAction={filter}

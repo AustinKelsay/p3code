@@ -846,10 +846,11 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   )
   .pipe(
     Layer.provideMerge(layerServerSettings),
-    Layer.provideMerge(FencingService.layer),
     Layer.provideMerge(layerSourceControlProviderRegistry),
     Layer.provideMerge(layerGit),
     Layer.provideMerge(layerVcs),
+    // Build policy before Git and its shared background text generators capture dependencies.
+    Layer.provideMerge(FencingService.layer),
     Layer.provideMerge(Layer.mergeAll(layerTerminal, layerPreview, layerDevice)),
     Layer.provideMerge(layerPersistence),
     Layer.provideMerge(Layer.mergeAll(Keybindings.layer, UsageLimitSources.layer)),

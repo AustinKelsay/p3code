@@ -1,3 +1,4 @@
+import { FenceBadge } from "./FenceBadge";
 import { randomUUID } from "../lib/utils";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -274,7 +275,9 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
                       >
                         <ListTreeIcon className="size-4 shrink-0 text-muted-foreground" />
                         <span className="min-w-0 flex-1 truncate">{g.name}</span>
-                        {fenceSummary.status === "all" ? (
+                        {fenceSummary.status === "unknown" ? (
+                          <FenceBadge reason="unknown" />
+                        ) : fenceSummary.status === "all" ? (
                           <Tooltip>
                             <TooltipTrigger render={<span className="inline-flex shrink-0" />}>
                               <LockIcon

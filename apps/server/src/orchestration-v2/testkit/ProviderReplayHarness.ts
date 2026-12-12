@@ -1,3 +1,4 @@
+import { FencingService } from "../../fencing/FencingService.ts";
 import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
 import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -393,6 +394,7 @@ export function layerWithRegistry<Error>(
         runForThread: options.worktreeSetup?.run ?? (() => Effect.succeed({ status: "no-script" })),
       }),
     ),
+    Layer.provide(FencingService.layerTest()),
     Layer.provide(ProviderTurnStartServiceTestkit.layer),
     Layer.provide(
       Layer.mergeAll(

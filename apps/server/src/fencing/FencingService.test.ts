@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
@@ -62,6 +63,15 @@ function oauthScope(): Pick<McpInvocationScope, "thread" | "client"> {
 }
 
 describe("FencingService", () => {
+  it.effect("does not offer external tools without a policy service", () =>
+    Effect.gen(function* () {
+      const context = yield* FencingService.resolveAgentToolsFencingContext({
+        fencing: Option.none(),
+      });
+      assert.isTrue(context.fenced);
+      assert.equal(context.privateMcpServerIds.size, 0);
+    }),
+  );
   it.effect(
     "auto-fences private providers and blocks cloud callers while allowing private callers",
     () =>

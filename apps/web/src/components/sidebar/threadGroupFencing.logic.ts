@@ -19,7 +19,7 @@ import {
   type FencingSnapshot,
 } from "../../state/fencing";
 
-export type ThreadGroupFenceStatus = "all" | "mixed" | "none";
+export type ThreadGroupFenceStatus = "all" | "mixed" | "none" | "unknown";
 
 export interface ThreadGroupFenceSummary {
   readonly status: ThreadGroupFenceStatus;
@@ -53,10 +53,15 @@ export function resolveThreadGroupFenceStatus(
   members: ReadonlyArray<FencableGroupMember>,
   getSnapshot: (environmentId: EnvironmentId) => FencingSnapshot | undefined,
 ): ThreadGroupFenceSummary {
+  let unknown = false;
   let fencedCount = 0;
   let unfencedCount = 0;
   for (const member of members) {
-    const fenced = resolveThreadFenceInSnapshot(getSnapshot(member.environmentId), member).fenced;
+    const { fenced, reason } = resolveThreadFenceInSnapshot(
+      getSnapshot(member.environmentId),
+      member,
+    );
+    if (reason === "unknown" || reason === "corrupt") unknown = true;
     if (fenced) {
       fencedCount += 1;
     } else {
@@ -64,8 +69,13 @@ export function resolveThreadGroupFenceStatus(
     }
   }
   const totalCount = fencedCount + unfencedCount;
-  const status: ThreadGroupFenceStatus =
-    totalCount === 0 || fencedCount === 0 ? "none" : unfencedCount === 0 ? "all" : "mixed";
+  const status: ThreadGroupFenceStatus = unknown
+    ? "unknown"
+    : totalCount === 0 || fencedCount === 0
+      ? "none"
+      : unfencedCount === 0
+        ? "all"
+        : "mixed";
   return { status, fencedCount, unfencedCount, totalCount };
 }
 

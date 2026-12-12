@@ -9554,11 +9554,6 @@
   "5f51a8d065816bd0": "Recherche de la pull request...",
   "c1f54d3646d691c0": "Recherche des skills de l’espace de travail...",
   "162c2231ff3c1679": "Recherche des fichiers de l’espace de travail...",
-  "6d788b253e499209": [
-    "Includes fenced context (",
-    ["titles"],
-    "). Sending will share it with a non-private cloud provider."
-  ],
   "e5dfaa50846e9451": ["Message à ", ["title"]],
   "3cb31c997484d8aa": "Message",
   "84f4cf2931251360": "Envoyez un commentaire pour refuser cette demande",
@@ -9579,10 +9574,8 @@
   ],
   "bb5a5ea74c0d66a4": "Fast et Ultrafast ne sont pas disponibles avec cette connexion ChatGPT. Utilisez une connexion Codex CLI existante pour les options de vitesse prises en charge par votre compte.",
   "5c0eb4217bb673bd": "Forfait ChatGPT utilisé",
-  "20054197afa481af": "Fenced project: private models only by default",
-  "2620b94228f4d1ea": "Fenced by private provider history",
-  "742fc906a63ffe7d": "Fencing state unreadable: failing closed",
-  "7622baaa167f9549": "Fenced thread",
+  "2620b94228f4d1ea": "Protégé en raison de l’utilisation antérieure de fournisseurs privés",
+  "7622baaa167f9549": "Fil protégé",
   "5ccdfad88d67abce": "Fil d’Ariane du fil",
   "e250dd3ecc9f364a": ["Ouvrir le fil parent : ", ["title"]],
   "8db02b98d4297404": ["Actions du fil ", ["title"]],
@@ -16111,7 +16104,16 @@
   "e05df18a60c4310e": "Politique partagée",
   "1a242d5421628927": "Détermine si le travail en arrière-plan peut s’exécuter après le déclenchement d’un intervalle abonné.",
   "77fdf9a4e5c0285d": "Actualiser l’état des branches distantes en arrière-plan.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "seconde", "other": "secondes" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "seconde",
+        "other": "secondes"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervalle de santé des fournisseurs",
   "bae66b38e31db722": "Actualise la disponibilité, les versions et l’état d’authentification des fournisseurs. Les mises à jour du catalogue de modèles suivent les vérifications de mise à jour des fournisseurs.",
   "4105164e21ea3baf": "Moniteur d’alimentation de l’hôte",
@@ -17896,7 +17898,6 @@
   "2645be659a9140fb": "Émetteur, s’il n’est pas celui du serveur",
   "7cdd2d273988c65d": "Point de terminaison des jetons, s’il n’est pas à l’adresse de l’émetteur",
   "ef9d2fa913e924e7": "Ce serveur MCP n’existe plus.",
-  "91b16d10cb434031": "Les fils verrouillés utilisent uniquement les serveurs privés ajoutés ici et seulement si la passerelle MCP est activée. Toute modification de l’adresse, de la commande ou des arguments nécessite une nouvelle approbation. Renommer un serveur conserve son approbation.",
   "27b44316eab62b46": "Ajouter un serveur",
   "47ad995f980033f7": "T3 Code a déjà un serveur portant ce nom.",
   "d5ae1220fef464ca": "Utilisez des lettres minuscules, des chiffres, - et _, en commençant par une lettre.",
@@ -20912,7 +20913,6 @@
   "ce3e67b64d87bb9c": "Déconnexion…",
   "b8754f7527d78d38": "Les agents ne le reçoivent plus de T3 Code, et T3 Code s’y déconnecte.",
   "e1c877654d08f0ac": "Les agents ne le reçoivent plus de T3 Code.",
-  "a3e823ebf731971a": "Les fils verrouillés ignorent les paramètres MCP propres à vos agents. Ajoutez un serveur ici et marquez-le comme privé ci-dessus pour l’utiliser dans ces fils. Les fichiers de vos agents restent inchangés.",
   "7d15dc75ec276b91": "Lecture des configurations de vos agents…",
   "14f96c8b70800339": "Impossible de lire les configurations de vos agents",
   "afa0931235ed3081": "Aucun serveur MCP trouvé",
@@ -23665,5 +23665,26 @@
   "f706aecb14cff5d5": ["Entrée : ", ["tokens"], ", ", ["cached"], " en cache"],
   "4dfea773d58f15a8": ["Entrée : ", ["tokens"]],
   "a9de1f058a7e1f55": ["Sortie : ", ["tokens"]],
-  "eaf3beb8101eccd9": "Aucune sélection"
+  "eaf3beb8101eccd9": "Aucune sélection",
+  "1de5cd881f1ab37b": "Protégé par défaut dans ce projet",
+  "523372b0cb2bbe86": "Protection levée explicitement. Fournisseurs cloud autorisés.",
+  "3196af3b8125dc9b": "Seules certaines copies de travail sont protégées",
+  "2342ebd8b5a0212f": "Paramètres de confidentialité illisibles. Accès au cloud bloqué.",
+  "874a501af5261b50": "État de confidentialité indisponible",
+  "87580abe7f9e2c2e": [
+    "Partager le contexte de ces fils protégés ou distants avec le fournisseur cloud « ",
+    ["provider"],
+    " » pour ce message uniquement ? ",
+    ["titles"]
+  ],
+  "bf2ff579c7d759f6": "État de confidentialité indisponible. Vérifiez la connexion et les paramètres de confidentialité.",
+  "9073993a835b035f": "Seules certaines copies de travail sont protégées. Activez cette option pour toutes les protéger par défaut.",
+  "2740a59e9901f6ad": "Utiliser des fournisseurs privés par défaut. Les fils explicitement déverrouillés restent ouverts.",
+  "be172d271f2d4e85": "Pour les fils protégés, la passerelle MCP partage uniquement les serveurs marqués comme privés. Modifier l’adresse, la commande ou les arguments nécessite une nouvelle autorisation. Renommer le serveur conserve l’autorisation.",
+  "99ae3faf59b698ee": "P3 filtre les outils fournis. Les fournisseurs autorisés à charger leurs propres outils peuvent aussi utiliser des serveurs configurés hors de P3. Vérifiez les autorisations dans Fournisseurs.",
+  "39c4ea7e81ef4d1d": [
+    "Contient du contexte protégé ou distant (",
+    ["titles"],
+    "). L’envoi le partagera avec un fournisseur cloud non privé."
+  ]
 }

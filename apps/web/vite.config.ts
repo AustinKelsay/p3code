@@ -160,7 +160,9 @@ const browserTestProject = {
     browser: {
       enabled: true,
       headless: true,
-      provider: playwright(),
+      provider: playwright(
+        process.env.CHROME_BIN ? { launchOptions: { executablePath: process.env.CHROME_BIN } } : {},
+      ),
       instances: [{ browser: "chromium" }],
       screenshotFailures: false,
       commands: {

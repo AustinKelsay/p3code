@@ -28,8 +28,13 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import {
+  isProviderPrivateInState,
+  resolveThreadFenceInState,
+  resolveFencedToolMode,
+  type ThreadFenceResolution,
+} from "@t3tools/shared/fencingPolicy";
+export type { ThreadFenceResolution, ThreadFenceReason } from "@t3tools/shared/fencingPolicy";
 
 export const FENCING_FILE_NAME = "fencing.json";
 
@@ -108,64 +113,15 @@ export interface FencableThread {
   readonly providerInstanceHistory?: ReadonlyArray<ProviderInstanceId | string> | undefined;
 }
 
-export type ThreadFenceReason = "thread" | "project" | "provider" | "unfenced" | "open" | "corrupt";
-
-export interface ThreadFenceResolution {
-  readonly fenced: boolean;
-  readonly reason: ThreadFenceReason;
-}
-
 export interface FencingSnapshot {
   readonly state: FencingState;
   readonly defaultPrivateProviderInstanceIds: ReadonlyArray<string>;
   readonly corrupt: boolean;
 }
 
-/**
- * Providers never start as private by default; the user must explicitly mark
- * each trusted provider or text generator as private in Settings.
- */
-function isProviderPrivateInState(state: FencingState, providerInstanceId: string): boolean {
-  if (state.cloudProviderInstanceIds.includes(providerInstanceId)) return false;
-  return state.privateProviderInstanceIds.includes(providerInstanceId);
-}
-
-function resolveThreadFenceInState(
-  state: FencingState,
-  thread: FencableThread,
-  providerHints?: ReadonlyMap<string, ProviderPrivacyHint>,
-  corrupt = false,
-): ThreadFenceResolution {
-  if (corrupt) {
-    return { fenced: true, reason: "corrupt" };
-  }
-  if (state.unfencedThreadIds.includes(thread.id)) {
-    return { fenced: false, reason: "unfenced" };
-  }
-  if (state.fencedThreadIds.includes(thread.id)) {
-    return { fenced: true, reason: "thread" };
-  }
-  if (state.fencedProjectIds.includes(thread.projectId)) {
-    return { fenced: true, reason: "project" };
-  }
-  const providerIds = new Set<string>();
-  if (thread.providerInstanceId) providerIds.add(thread.providerInstanceId);
-  if (thread.modelSelection?.instanceId) providerIds.add(thread.modelSelection.instanceId);
-  for (const historicalId of thread.providerInstanceHistory ?? []) {
-    providerIds.add(historicalId);
-  }
-  for (const providerId of providerIds) {
-    if (isProviderPrivateInState(state, providerId)) {
-      return { fenced: true, reason: "provider" };
-    }
-  }
-  return { fenced: false, reason: "open" };
-}
-
 function isCallerPrivateInState(
   state: FencingState,
   scope: Pick<McpInvocationScope, "thread" | "client">,
-  providerHints?: ReadonlyMap<string, ProviderPrivacyHint>,
   corrupt = false,
 ): boolean {
   if (corrupt) {
@@ -339,7 +295,7 @@ export class FencingService extends Context.Service<
 >()("t3/fencing/FencingService") {
   static readonly layerTest = (
     initialState: Partial<FencingState> = {},
-    providerHints: ReadonlyArray<ProviderPrivacyHint> = [],
+    _providerHints: ReadonlyArray<ProviderPrivacyHint> = [],
     options?: {
       readonly persist?: (state: FencingState) => Effect.Effect<void, FencingPersistenceError>;
       readonly corrupt?: boolean;
@@ -347,51 +303,9 @@ export class FencingService extends Context.Service<
   ) =>
     Layer.effect(
       FencingService,
-      makeInMemory({ ...EMPTY_FENCING_STATE, ...initialState }, providerHints, options),
+      makeInMemory({ ...EMPTY_FENCING_STATE, ...initialState }, options),
     );
 }
-
-const buildProviderHintsFromServices = Effect.fn("FencingService.buildProviderHintsFromServices")(
-  function* (
-    registry: ProviderRegistry.ProviderRegistry["Service"] | undefined,
-    settingsService: ServerSettings.ServerSettingsService["Service"] | undefined,
-  ): Effect.fn.Return<ReadonlyMap<string, ProviderPrivacyHint>> {
-    const hints = new Map<string, ProviderPrivacyHint>();
-    if (registry !== undefined) {
-      const providers = yield* registry.getProviders.pipe(Effect.orElseSucceed(() => []));
-      for (const provider of providers) {
-        hints.set(provider.instanceId, {
-          instanceId: provider.instanceId,
-          displayName: provider.displayName,
-          driver: provider.driver,
-        });
-      }
-    }
-    if (settingsService !== undefined) {
-      const settings = yield* settingsService.getSettings.pipe(Effect.orElseSucceed(() => null));
-      if (settings !== null) {
-        for (const [id, config] of Object.entries(settings.textGenerators)) {
-          hints.set(id, {
-            instanceId: id,
-            displayName: config.label,
-            baseUrl: config.baseUrl,
-          });
-        }
-      }
-    }
-    return hints;
-  },
-);
-
-const loadProviderHintsFromRegistry = Effect.gen(function* () {
-  const registry = Option.getOrUndefined(
-    yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry),
-  );
-  const settingsService = Option.getOrUndefined(
-    yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
-  );
-  return yield* buildProviderHintsFromServices(registry, settingsService);
-});
 
 function buildService(input: {
   readonly stateRef: Ref.Ref<FencingState>;
@@ -399,7 +313,6 @@ function buildService(input: {
   readonly writeLock: Semaphore.Semaphore;
   readonly persist: (state: FencingState) => Effect.Effect<void, FencingPersistenceError>;
   readonly backupCorruptFile?: () => Effect.Effect<void, FencingPersistenceError>;
-  readonly getProviderHints: Effect.Effect<ReadonlyMap<string, ProviderPrivacyHint>>;
   readonly providerThreads?: (
     id: string,
   ) => Effect.Effect<ReadonlyArray<string>, FencingPersistenceError>;
@@ -465,18 +378,17 @@ function buildService(input: {
     if (scope.thread !== undefined && scope.thread.threadId === thread.id) {
       return true;
     }
-    const [state, corrupt, hints] = yield* Effect.all([
+    const [state, corrupt] = yield* Effect.all([
       Ref.get(input.stateRef),
       Ref.get(input.corruptRef),
-      input.getProviderHints,
     ]);
     if (corrupt) {
       return false;
     }
-    if (isCallerPrivateInState(state, scope, hints, corrupt)) {
+    if (isCallerPrivateInState(state, scope, corrupt)) {
       return true;
     }
-    return !resolveThreadFenceInState(state, thread, hints, corrupt).fenced;
+    return !resolveThreadFenceInState(state, thread, corrupt).fenced;
   });
 
   return FencingService.of({
@@ -522,9 +434,7 @@ function buildService(input: {
     ) {
       if (yield* Ref.get(input.corruptRef)) return null;
       const state = yield* Ref.get(input.stateRef);
-      if (!isProviderPrivateInState(state, id)) return null;
-      if (supportsIsolation) return "managed" as const;
-      return state.trustedNativeToolProviderIds.includes(id) ? ("trusted" as const) : null;
+      return resolveFencedToolMode(state, id, supportsIsolation);
     }),
     setProjectFenced: Effect.fn("FencingService.setProjectFenced")(
       (projectId: string, fenced: boolean) =>
@@ -577,14 +487,8 @@ function buildService(input: {
     ),
     isCallerPrivate: Effect.fn("FencingService.isCallerPrivate")(
       (scope: Pick<McpInvocationScope, "thread" | "client">) =>
-        Effect.all([
-          Ref.get(input.stateRef),
-          Ref.get(input.corruptRef),
-          input.getProviderHints,
-        ]).pipe(
-          Effect.map(([state, corrupt, hints]) =>
-            isCallerPrivateInState(state, scope, hints, corrupt),
-          ),
+        Effect.all([Ref.get(input.stateRef), Ref.get(input.corruptRef)]).pipe(
+          Effect.map(([state, corrupt]) => isCallerPrivateInState(state, scope, corrupt)),
         ),
     ),
     isProjectFenced: Effect.fn("FencingService.isProjectFenced")((projectId: string) =>
@@ -593,10 +497,8 @@ function buildService(input: {
       ),
     ),
     resolveThreadFence: Effect.fn("FencingService.resolveThreadFence")((thread: FencableThread) =>
-      Effect.all([Ref.get(input.stateRef), Ref.get(input.corruptRef), input.getProviderHints]).pipe(
-        Effect.map(([state, corrupt, hints]) =>
-          resolveThreadFenceInState(state, thread, hints, corrupt),
-        ),
+      Effect.all([Ref.get(input.stateRef), Ref.get(input.corruptRef)]).pipe(
+        Effect.map(([state, corrupt]) => resolveThreadFenceInState(state, thread, corrupt)),
       ),
     ),
     canAccessThread,
@@ -617,14 +519,10 @@ function buildService(input: {
     ),
     assertCanAccessProject: Effect.fn("FencingService.assertCanAccessProject")(
       (scope: Pick<McpInvocationScope, "thread" | "client">, projectId: string) =>
-        Effect.all([
-          Ref.get(input.stateRef),
-          Ref.get(input.corruptRef),
-          input.getProviderHints,
-        ]).pipe(
-          Effect.flatMap(([state, corrupt, hints]) =>
+        Effect.all([Ref.get(input.stateRef), Ref.get(input.corruptRef)]).pipe(
+          Effect.flatMap(([state, corrupt]) =>
             !corrupt &&
-            (isCallerPrivateInState(state, scope, hints, corrupt) ||
+            (isCallerPrivateInState(state, scope, corrupt) ||
               !state.fencedProjectIds.includes(projectId))
               ? Effect.void
               : Effect.fail(
@@ -641,7 +539,6 @@ function buildService(input: {
 
 const makeInMemory = Effect.fn("FencingService.makeInMemory")(function* (
   initialState: FencingState,
-  providerHints: ReadonlyArray<ProviderPrivacyHint>,
   options?: {
     readonly persist?: (state: FencingState) => Effect.Effect<void, FencingPersistenceError>;
     readonly corrupt?: boolean;
@@ -650,13 +547,11 @@ const makeInMemory = Effect.fn("FencingService.makeInMemory")(function* (
   const stateRef = yield* Ref.make(initialState);
   const corruptRef = yield* Ref.make(options?.corrupt === true);
   const writeLock = yield* Semaphore.make(1);
-  const hintMap = new Map(providerHints.map((hint) => [hint.instanceId, hint]));
   return buildService({
     stateRef,
     corruptRef,
     writeLock,
     persist: options?.persist ?? (() => Effect.void),
-    getProviderHints: hintMap.size > 0 ? Effect.succeed(hintMap) : loadProviderHintsFromRegistry,
   });
 });
 
@@ -734,13 +629,6 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const registry = Option.getOrUndefined(
-    yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry),
-  );
-  const settingsService = Option.getOrUndefined(
-    yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
-  );
-  const getProviderHints = buildProviderHintsFromServices(registry, settingsService);
   const database = yield* Effect.serviceOption(SqlClient.SqlClient);
   const providerThreads = Effect.fn("FencingService.providerThreads")(function* (id: string) {
     const failed = (cause: unknown) =>
@@ -766,11 +654,24 @@ const make = Effect.gen(function* () {
     persist,
     backupCorruptFile,
     providerThreads,
-    getProviderHints,
   });
 });
 
 export const layer = Layer.effect(FencingService, make);
+
+// Some services are built once and invoked from a shorter-lived request layer.
+// Prefer the request binding, retaining the server binding for background work.
+export const captureFencing = Effect.gen(function* () {
+  const captured = yield* Effect.serviceOption(FencingService);
+  return <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.serviceOption(FencingService).pipe(
+      Effect.flatMap((current) =>
+        Option.isSome(current) || Option.isNone(captured)
+          ? effect
+          : effect.pipe(Effect.provideService(FencingService, captured.value)),
+      ),
+    );
+});
 
 export const isFencingConfigured = Effect.serviceOption(FencingService).pipe(
   Effect.map(Option.isSome),
@@ -881,17 +782,6 @@ export const isProviderPrivateIfConfigured = (providerInstanceId: string) =>
     ),
   );
 
-export const getPrivateTextGenerationModelSelectionIfConfigured = Effect.serviceOption(
-  FencingService,
-).pipe(
-  Effect.flatMap(
-    Option.match({
-      onNone: () => Effect.succeed<ModelSelection | null>(null),
-      onSome: (fencing) => fencing.getPrivateTextGenerationModelSelection,
-    }),
-  ),
-);
-
 const fencedCloudCrossingMessage = (providerInstanceId: string) =>
   `This thread is fenced and '${providerInstanceId}' is a non-private (cloud) provider. Pick a private provider, or follow the 'unfenced' skill (~/.agents/skills/unfenced/SKILL.md) to scrub sensitive data from your brief and retry with allowCloudFromFenced: true.`;
 
@@ -990,8 +880,7 @@ export const createIsolatedCloudDelegateWorkspace = Effect.fn(
 
 /**
  * Resolves the MCP tool fencing context for a thread or project.
- * Returns undefined when FencingService is not configured, and fails closed
- * (fenced with an empty private MCP allowlist) whenever fencing.json is corrupt.
+ * Missing and corrupt policies expose no external MCP servers.
  */
 export const resolveAgentToolsFencingContext = Effect.fn(
   "FencingService.resolveAgentToolsFencingContext",
@@ -1000,14 +889,13 @@ export const resolveAgentToolsFencingContext = Effect.fn(
   readonly thread?: FencableThread | null | undefined;
   readonly projectId?: ProjectId | string | null | undefined;
 }) {
-  if (Option.isNone(input.fencing)) return undefined;
-  const fencing = input.fencing.value;
-  if (yield* fencing.isCorrupt) {
+  if (Option.isNone(input.fencing) || (yield* input.fencing.value.isCorrupt)) {
     return {
       fenced: true,
       privateMcpServerIds: new Set<string>(),
     };
   }
+  const fencing = input.fencing.value;
   const fenced =
     input.thread !== undefined && input.thread !== null
       ? (yield* fencing.resolveThreadFence(input.thread)).fenced

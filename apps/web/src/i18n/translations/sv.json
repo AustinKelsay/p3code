@@ -9448,11 +9448,6 @@
   "5f51a8d065816bd0": "Hittar pull request...",
   "c1f54d3646d691c0": "Söker färdigheter i arbetsytan...",
   "162c2231ff3c1679": "Söker filer i arbetsytan...",
-  "6d788b253e499209": [
-    "Includes fenced context (",
-    ["titles"],
-    "). Sending will share it with a non-private cloud provider."
-  ],
   "e5dfaa50846e9451": ["Meddelande till ", ["title"]],
   "3cb31c997484d8aa": "Meddelande",
   "84f4cf2931251360": "Skicka feedback för att avböja den här begäran",
@@ -9473,10 +9468,8 @@
   ],
   "bb5a5ea74c0d66a4": "Snabb och Ultrasnabb är inte tillgängliga med den här ChatGPT-anslutningen. Använd en befintlig Codex CLI-inloggning för de hastighetsalternativ ditt konto stöder.",
   "5c0eb4217bb673bd": "Använder ChatGPT-abonnemang",
-  "20054197afa481af": "Fenced project: private models only by default",
-  "2620b94228f4d1ea": "Fenced by private provider history",
-  "742fc906a63ffe7d": "Fencing state unreadable: failing closed",
-  "7622baaa167f9549": "Fenced thread",
+  "2620b94228f4d1ea": "Skyddad på grund av tidigare användning av privat leverantör",
+  "7622baaa167f9549": "Skyddad tråd",
   "5ccdfad88d67abce": "Trådens sökväg",
   "e250dd3ecc9f364a": ["Öppna överordnad tråd: ", ["title"]],
   "8db02b98d4297404": ["Trådåtgärder för ", ["title"]],
@@ -15956,7 +15949,16 @@
   "e05df18a60c4310e": "Delad policy",
   "1a242d5421628927": "Styr om bakgrundsarbete får köras efter att ett prenumererat intervall har utlösts.",
   "77fdf9a4e5c0285d": "Uppdatera status för fjärrgrenar i bakgrunden.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "sekund", "other": "sekunder" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "sekund",
+        "other": "sekunder"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervall för leverantörshälsa",
   "bae66b38e31db722": "Uppdatera leverantörernas tillgänglighet, versioner och autentiseringsstatus. Uppdateringar av modellkatalogen följer leverantörens uppdateringskontroller.",
   "4105164e21ea3baf": "Strömövervakning av värd",
@@ -17710,7 +17712,6 @@
   "2645be659a9140fb": "Utfärdare, om det inte är serverns egen",
   "7cdd2d273988c65d": "Tokenslutpunkt, om den inte finns på utfärdarens adress",
   "ef9d2fa913e924e7": "MCP-servern finns inte längre.",
-  "91b16d10cb434031": "Låsta trådar använder bara privata servrar som lagts till här och bara när MCP-gatewayen är på. Ändringar av adress, kommando eller argument kräver nytt godkännande. Ett namnbyte behåller godkännandet.",
   "27b44316eab62b46": "Lägg till server",
   "47ad995f980033f7": "T3 Code har redan en server med det här namnet.",
   "d5ae1220fef464ca": "Använd gemener, siffror, - och _, och börja med en bokstav.",
@@ -20698,7 +20699,6 @@
   "ce3e67b64d87bb9c": "Loggar ut …",
   "b8754f7527d78d38": "Agenterna slutar få den från T3 Code, och T3 Code loggar ut från den.",
   "e1c877654d08f0ac": "Agenterna slutar få den från T3 Code.",
-  "a3e823ebf731971a": "Låsta trådar ignorerar agenternas egna MCP-inställningar. Lägg till en server här och markera den som privat ovan för att använda den i låsta trådar. Agenternas filer ändras inte.",
   "7d15dc75ec276b91": "Läser dina agenters konfigurationer …",
   "14f96c8b70800339": "Det gick inte att läsa dina agenters konfigurationer",
   "afa0931235ed3081": "Inga MCP-servrar hittades",
@@ -23399,5 +23399,26 @@
   "f706aecb14cff5d5": ["Indata: ", ["tokens"], ", ", ["cached"], " cachade"],
   "4dfea773d58f15a8": ["Indata: ", ["tokens"]],
   "a9de1f058a7e1f55": ["Utdata: ", ["tokens"]],
-  "eaf3beb8101eccd9": "Inget valt"
+  "eaf3beb8101eccd9": "Inget valt",
+  "1de5cd881f1ab37b": "Skyddad enligt projektets standardinställning",
+  "523372b0cb2bbe86": "Skyddet är uttryckligen avstängt. Molnleverantörer tillåts.",
+  "3196af3b8125dc9b": "Bara vissa arbetskopior är skyddade",
+  "2342ebd8b5a0212f": "Sekretessinställningarna kan inte läsas. Molnåtkomst blockerad.",
+  "874a501af5261b50": "Sekretessstatus saknas",
+  "87580abe7f9e2c2e": [
+    "Dela sammanhang från dessa skyddade trådar eller fjärrtrådar med molnleverantören ”",
+    ["provider"],
+    "” bara för detta meddelande? ",
+    ["titles"]
+  ],
+  "bf2ff579c7d759f6": "Sekretessstatus saknas. Kontrollera anslutningen och sekretessinställningarna.",
+  "9073993a835b035f": "Bara vissa arbetskopior är skyddade. Aktivera för att skydda alla som standard.",
+  "2740a59e9901f6ad": "Använd privata leverantörer som standard. Trådar där skyddet stängts av manuellt förblir öppna.",
+  "be172d271f2d4e85": "För skyddade trådar delar MCP-gatewayen bara servrar markerade som privata. Ändrad adress, ändrat kommando eller ändrade argument kräver nytt godkännande. Namnbyte behåller godkännandet.",
+  "99ae3faf59b698ee": "P3 filtrerar verktygen som tillhandahålls. Leverantörer som får läsa in egna verktyg kan också använda servrar som konfigurerats utanför P3. Granska behörigheten under Leverantörer.",
+  "39c4ea7e81ef4d1d": [
+    "Innehåller skyddat sammanhang eller fjärrkontext (",
+    ["titles"],
+    "). När du skickar delas det med en molnleverantör som inte är privat."
+  ]
 }

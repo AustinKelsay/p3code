@@ -1,3 +1,10 @@
+import {
+  type FenceRules,
+  type ThreadFenceResolution,
+  isProviderPrivateInState,
+  resolveThreadFenceInState,
+} from "@t3tools/shared/fencingPolicy";
+export type { ThreadFenceResolution, ThreadFenceReason } from "@t3tools/shared/fencingPolicy";
 import type { EnvironmentId, ModelSelection } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { msg } from "gt-react";
@@ -11,15 +18,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readPrimaryEnvironmentId, useEnvironmentHttpBaseUrl } from "./environments";
 import { environmentSession } from "./session";
 
-export interface FencingState {
-  readonly privateProviderInstanceIds: ReadonlyArray<string>;
-  readonly trustedNativeToolProviderIds?: ReadonlyArray<string>;
-  readonly cloudProviderInstanceIds: ReadonlyArray<string>;
-  readonly fencedProjectIds: ReadonlyArray<string>;
-  readonly fencedThreadIds: ReadonlyArray<string>;
-  readonly unfencedThreadIds: ReadonlyArray<string>;
-  /** Explicit opt-in list of MCP configuration digests allowed in fenced threads/projects. */
-  readonly privateMcpServerIds?: ReadonlyArray<string>;
+export interface FencingState extends FenceRules {
   /** Dedicated private text generation model override for fenced threads/projects. */
   readonly privateTextGenerationModelSelection?: ModelSelection | null;
 }
@@ -28,13 +27,7 @@ export interface FencingSnapshot {
   readonly state: FencingState;
   readonly defaultPrivateProviderInstanceIds: ReadonlyArray<string>;
   readonly corrupt?: boolean | undefined;
-}
-
-export type ThreadFenceReason = "thread" | "project" | "provider" | "unfenced" | "open" | "corrupt";
-
-export interface ThreadFenceResolution {
-  readonly fenced: boolean;
-  readonly reason: ThreadFenceReason;
+  readonly unavailable?: boolean;
 }
 
 export interface FencableClientThread {
@@ -46,6 +39,7 @@ export interface FencableClientThread {
 }
 
 const EMPTY_FENCING_SNAPSHOT: FencingSnapshot = {
+  unavailable: true,
   state: {
     privateProviderInstanceIds: [],
     cloudProviderInstanceIds: [],
@@ -63,11 +57,12 @@ export function isProviderPrivateInSnapshot(
   _driver?: string | null,
   _baseUrl?: string | null,
 ): boolean {
-  if (snapshot?.corrupt === true) return false;
-  const state = snapshot?.state;
-  if (!state) return false;
-  if (state.cloudProviderInstanceIds.includes(providerInstanceId)) return false;
-  return state.privateProviderInstanceIds.includes(providerInstanceId);
+  return (
+    !!snapshot &&
+    !snapshot.corrupt &&
+    !snapshot.unavailable &&
+    isProviderPrivateInState(snapshot.state, providerInstanceId)
+  );
 }
 
 export function isMcpServerPrivateInSnapshot(
@@ -75,7 +70,7 @@ export function isMcpServerPrivateInSnapshot(
   serverId: string | undefined,
 ): boolean {
   if (!serverId) return false;
-  if (snapshot?.corrupt === true) return false;
+  if (snapshot?.corrupt || snapshot?.unavailable) return false;
   return snapshot?.state.privateMcpServerIds?.includes(serverId) === true;
 }
 
@@ -83,48 +78,47 @@ export function isProjectFencedInSnapshot(
   snapshot: FencingSnapshot | undefined,
   projectId: string,
 ): boolean {
-  if (snapshot?.corrupt === true) return true;
+  if (!snapshot || snapshot.unavailable || snapshot.corrupt) return true;
   return snapshot?.state.fencedProjectIds.includes(projectId) === true;
 }
 
-export function isProjectRefsFencedInSnapshots(
-  snapshotsByEnv: Readonly<Record<string, FencingSnapshot>>,
+export type ProjectFenceStatus = "all" | "mixed" | "none" | "unknown";
+
+// The project setting is a default. An explicit thread exception always wins.
+export function projectFenceStatus(
   refs: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly projectId: string }>,
-): boolean {
-  return refs.some((ref) =>
-    isProjectFencedInSnapshot(snapshotsByEnv[ref.environmentId], ref.projectId),
-  );
+  getSnapshot: (id: EnvironmentId) => FencingSnapshot | undefined,
+): ProjectFenceStatus {
+  let fenced = 0;
+  for (const ref of refs) {
+    const snapshot = getSnapshot(ref.environmentId);
+    if (!snapshot || snapshot.corrupt || snapshot.unavailable) return "unknown";
+    if (isProjectFencedInSnapshot(snapshot, ref.projectId)) fenced++;
+  }
+  return fenced === 0 ? "none" : fenced === refs.length ? "all" : "mixed";
+}
+
+// Keep the protective default for access checks, but never offer an "unfence"
+// action when there is no verified lock to remove.
+export function threadFenceMenuState(fence: ThreadFenceResolution) {
+  return fence.reason === "unknown" || fence.reason === "corrupt" ? {} : { isFenced: fence.fenced };
 }
 
 export function resolveThreadFenceInSnapshot(
   snapshot: FencingSnapshot | undefined,
   thread: FencableClientThread,
 ): ThreadFenceResolution {
-  if (snapshot?.corrupt === true) {
-    return { fenced: true, reason: "corrupt" };
-  }
-  const state = snapshot?.state;
-  if (state?.unfencedThreadIds.includes(thread.id)) {
-    return { fenced: false, reason: "unfenced" };
-  }
-  if (state?.fencedThreadIds.includes(thread.id)) {
-    return { fenced: true, reason: "thread" };
-  }
-  if (state?.fencedProjectIds.includes(thread.projectId)) {
-    return { fenced: true, reason: "project" };
-  }
-  const providerIds = new Set<string>();
-  if (thread.runtime?.providerInstanceId) providerIds.add(thread.runtime.providerInstanceId);
-  if (thread.modelSelection?.instanceId) providerIds.add(thread.modelSelection.instanceId);
-  for (const id of thread.providerInstanceHistory ?? []) {
-    providerIds.add(id);
-  }
-  for (const providerId of providerIds) {
-    if (isProviderPrivateInSnapshot(snapshot, providerId)) {
-      return { fenced: true, reason: "provider" };
-    }
-  }
-  return { fenced: false, reason: "open" };
+  return resolveThreadFenceInState(
+    snapshot?.unavailable ? undefined : snapshot?.state,
+    {
+      id: thread.id,
+      projectId: thread.projectId,
+      modelSelection: thread.modelSelection,
+      providerInstanceId: thread.runtime?.providerInstanceId,
+      providerInstanceHistory: thread.providerInstanceHistory,
+    },
+    snapshot?.corrupt,
+  );
 }
 
 function originOf(urlString: string): string | null {
@@ -251,21 +245,17 @@ const FAILED_RETRY_COOLDOWN_MS = 5_000;
 
 interface FencingStoreState {
   readonly snapshotsByEnv: Record<string, FencingSnapshot>;
-  readonly loadedEnvs: Record<string, boolean>;
   readonly setSnapshot: (environmentId: EnvironmentId, snapshot: FencingSnapshot) => void;
 }
 
 const useFencingStore = create<FencingStoreState>((set) => ({
   snapshotsByEnv: {},
-  loadedEnvs: {},
   setSnapshot: (environmentId, snapshot) =>
     set((prev) => ({
       snapshotsByEnv: { ...prev.snapshotsByEnv, [environmentId]: snapshot },
-      loadedEnvs: { ...prev.loadedEnvs, [environmentId]: true },
     })),
 }));
 
-const inflightLoads = new Set<string>();
 // Each response carries the whole state, so an environment's requests run in order. A queued request
 // takes its URL and credentials together from the connection at the time it runs.
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -281,41 +271,69 @@ function runInOrder<T>(environmentId: EnvironmentId, request: () => Promise<T>):
 }
 const lastFailureAtByEnv = new Map<string, number>();
 
-export async function refreshFencingSnapshot(
+const inflightLoads = new Map<EnvironmentId, Promise<FencingSnapshot | null>>();
+
+export function refreshFencingSnapshot(
   environmentId: EnvironmentId,
 ): Promise<FencingSnapshot | null> {
-  if (inflightLoads.has(environmentId)) {
-    return useFencingStore.getState().snapshotsByEnv[environmentId] ?? null;
-  }
+  const pending = inflightLoads.get(environmentId);
+  if (pending) return pending;
   const lastFailure = lastFailureAtByEnv.get(environmentId);
   if (lastFailure !== undefined && Date.now() - lastFailure < FAILED_RETRY_COOLDOWN_MS) {
-    return useFencingStore.getState().snapshotsByEnv[environmentId] ?? null;
+    return Promise.resolve(null);
   }
-  inflightLoads.add(environmentId);
-  try {
-    return await runInOrder(environmentId, async () => {
-      const snapshot = await fencingFetch(environmentId, {
-        method: "GET",
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      if (snapshot) {
-        lastFailureAtByEnv.delete(environmentId);
-        useFencingStore.getState().setSnapshot(environmentId, snapshot);
-      } else {
-        lastFailureAtByEnv.set(environmentId, Date.now());
-      }
-      return snapshot;
-    });
-  } catch {
-    lastFailureAtByEnv.set(environmentId, Date.now());
-    return null;
-  } finally {
-    inflightLoads.delete(environmentId);
-  }
+  const request = runInOrder(environmentId, async () => {
+    const snapshot = await fencingFetch(environmentId, {
+      method: "GET",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    }).catch(() => null);
+    if (snapshot) lastFailureAtByEnv.delete(environmentId);
+    else lastFailureAtByEnv.set(environmentId, Date.now());
+    useFencingStore.getState().setSnapshot(environmentId, snapshot ?? EMPTY_FENCING_SNAPSHOT);
+    return snapshot;
+  }).finally(() => inflightLoads.delete(environmentId));
+  inflightLoads.set(environmentId, request);
+  return request;
 }
 
 export function readFencingSnapshot(environmentId: EnvironmentId): FencingSnapshot {
   return useFencingStore.getState().snapshotsByEnv[environmentId] ?? EMPTY_FENCING_SNAPSHOT;
+}
+
+// Share a single focus listener and retry timer across all rows for one environment.
+const subscriptions = new Map<EnvironmentId, { count: number; dispose: () => void }>();
+function observeFencing(id: EnvironmentId) {
+  let entry = subscriptions.get(id);
+  if (!entry) {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = () => {
+      clearTimeout(timer);
+      void refreshFencingSnapshot(id).then((snapshot) => {
+        if (!active) return;
+        clearTimeout(timer);
+        if (!snapshot) timer = setTimeout(refresh, FAILED_RETRY_COOLDOWN_MS);
+      });
+    };
+    window.addEventListener("focus", refresh);
+    entry = {
+      count: 0,
+      dispose: () => {
+        active = false;
+        clearTimeout(timer);
+        window.removeEventListener("focus", refresh);
+      },
+    };
+    subscriptions.set(id, entry);
+    refresh();
+  }
+  const current = entry;
+  current.count++;
+  return () => {
+    if (--current.count > 0) return;
+    current.dispose();
+    subscriptions.delete(id);
+  };
 }
 
 export function useFencingSnapshot(environmentId: EnvironmentId | null): FencingSnapshot {
@@ -323,28 +341,10 @@ export function useFencingSnapshot(environmentId: EnvironmentId | null): Fencing
   const snapshot = useFencingStore((state) =>
     environmentId ? state.snapshotsByEnv[environmentId] : undefined,
   );
-  const loaded = useFencingStore((state) =>
-    environmentId ? state.loadedEnvs[environmentId] === true : false,
-  );
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads sidecar /api/fencing snapshot and retries on transient failure while mounted
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribe to server privacy state for this connection
   useEffect(() => {
-    if (!environmentId || !httpBaseUrl || loaded) return;
-    let cancelled = false;
-    let retryTimer: ReturnType<typeof setTimeout> | null = null;
-    const attemptLoad = () => {
-      void refreshFencingSnapshot(environmentId).then((result) => {
-        if (cancelled || result !== null) return;
-        retryTimer = setTimeout(attemptLoad, FAILED_RETRY_COOLDOWN_MS);
-      });
-    };
-    attemptLoad();
-    return () => {
-      cancelled = true;
-      if (retryTimer !== null) clearTimeout(retryTimer);
-    };
-  }, [environmentId, httpBaseUrl, loaded]);
-
+    if (environmentId && httpBaseUrl) return observeFencing(environmentId);
+  }, [environmentId, httpBaseUrl]);
   return snapshot ?? EMPTY_FENCING_SNAPSHOT;
 }
 
@@ -352,23 +352,17 @@ export function useFencingSnapshots(
   environmentIds: ReadonlyArray<EnvironmentId>,
 ): Readonly<Record<string, FencingSnapshot>> {
   const snapshotsByEnv = useFencingStore((state) => state.snapshotsByEnv);
-  const loadedEnvs = useFencingStore((state) => state.loadedEnvs);
   const key = environmentIds.join("\0");
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads sidecar /api/fencing snapshots for every connected environment in scope
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- share server privacy subscriptions across grouped projects
   useEffect(() => {
     if (!key) return;
-    for (const id of key.split("\0") as Array<EnvironmentId>) {
-      if (loadedEnvs[id] !== true) {
-        void refreshFencingSnapshot(id);
-      }
-    }
-  }, [key, loadedEnvs]);
-
+    const stops = (key.split("\0") as Array<EnvironmentId>).map(observeFencing);
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }, [key]);
   const result: Record<string, FencingSnapshot> = {};
-  for (const id of environmentIds) {
-    result[id] = snapshotsByEnv[id] ?? EMPTY_FENCING_SNAPSHOT;
-  }
+  for (const id of environmentIds) result[id] = snapshotsByEnv[id] ?? EMPTY_FENCING_SNAPSHOT;
   return result;
 }
 

@@ -78,6 +78,28 @@ describe("findFencedContextReferences", () => {
     ]);
   });
 
+  it("includes remote threads the receiving server cannot verify, even with matching local IDs", () => {
+    const remote = makeShell("same", ENV_B, "Remote");
+    const local = makeShell("same", ENV_A, "Local");
+    expect(
+      findFencedContextReferences({
+        currentEnvironmentId: ENV_A,
+        currentThreadId: local.id,
+        records: [
+          {
+            kind: "thread",
+            contextId: "thread:same",
+            environmentId: ENV_B,
+            threadId: remote.id,
+            title: "Wrong title",
+          } as unknown as ComposerContextRecord,
+        ],
+        allShells: [local, remote],
+        getSnapshot: () => makeSnapshot(),
+      }),
+    ).toEqual([{ environmentId: ENV_B, threadId: remote.id, title: "Remote" }]);
+  });
+
   it("detects fenced response citations", () => {
     const snapshots = new Map([[ENV_A, makeSnapshot({ fencedThreadIds: ["t-fenced"] })]]);
     const records: ComposerContextRecord[] = [
