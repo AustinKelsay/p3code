@@ -2888,6 +2888,29 @@ export const layerWithOptions = (
               }),
           ),
         );
+        // A background copy can start long after the turn was authorized, and be
+        // applied after another policy change. Neither operation may refresh stale tools.
+        const verifyCompaction = (input: {
+          readonly providerThread: OrchestrationV2ProviderThread;
+          readonly modelSelection: ModelSelection;
+        }) => {
+          const thread = input.providerThread;
+          if (
+            thread.appThreadId === null ||
+            thread.providerSessionId !== providerSessionId ||
+            thread.providerInstanceId !== runtime.instanceId ||
+            input.modelSelection.instanceId !== runtime.instanceId
+          ) {
+            return Effect.fail(
+              new ProviderAdapter.ProviderAdapterProtocolError({
+                driver: runtime.driver,
+                detail: "Could not verify the thread and provider for background compaction",
+              }),
+            );
+          }
+          return verifyLiveTools(thread.appThreadId);
+        };
+        const { prepareCompaction, applyPreparedCompaction } = runtime;
         // A start, continuation or compaction keeps the session busy until its turn.terminal.
         const busyTurn = <E>(
           input: Pick<
@@ -2965,6 +2988,20 @@ export const layerWithOptions = (
           );
         return {
           ...runtime,
+          ...(prepareCompaction === undefined
+            ? {}
+            : {
+                prepareCompaction: (input) =>
+                  verifyCompaction(input).pipe(Effect.andThen(() => prepareCompaction(input))),
+              }),
+          ...(applyPreparedCompaction === undefined
+            ? {}
+            : {
+                applyPreparedCompaction: (input) =>
+                  verifyCompaction(input).pipe(
+                    Effect.andThen(() => applyPreparedCompaction(input)),
+                  ),
+              }),
           // Pi replaces its session snapshot as metadata changes.
           get providerSession() {
             return runtime.providerSession;

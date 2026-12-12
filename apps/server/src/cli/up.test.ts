@@ -389,5 +389,9 @@ it.effect("refuses `t3 connect --for` and `t3 connect request cancel` by default
         expect(Cause.pretty(exit.cause)).toContain(T3_CONNECT_DISABLED_MESSAGE);
       }
     }
-  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))),
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer, FetchHttpClient.layer),
+    ),
+  ),
 );

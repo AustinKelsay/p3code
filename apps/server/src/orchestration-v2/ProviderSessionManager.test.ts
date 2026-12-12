@@ -569,6 +569,13 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
           startTurn: () => options.startTurn ?? Effect.void,
           resumeTurn: () => options.startTurn ?? Effect.void,
           compactThread: () => options.startTurn ?? Effect.void,
+          prepareCompaction: () =>
+            Effect.succeed({
+              nativeThreadId: "copy",
+              sourceNativeThreadId: "native-thread",
+              cutPoint: "cut",
+            }),
+          applyPreparedCompaction: ({ providerThread }) => Effect.succeed(providerThread),
           steerTurn: () => Effect.void,
           interruptTurn: () =>
             Ref.update(state, (current) => ({
@@ -1823,17 +1830,29 @@ it.effect("requires native MCP isolation even with an empty list or unreadable s
 );
 
 it.effect.each([
-  { name: "blocks a live session after native tool trust is revoked", initiallyTrusted: true },
+  {
+    name: "blocks a live session after native tool trust is revoked",
+    initiallyTrusted: true,
+    cloud: false,
+  },
+  {
+    name: "blocks background copies on a cloud session after locking the thread",
+    initiallyTrusted: false,
+    cloud: true,
+  },
   {
     name: "refuses to resume a live process that inherited tools before its thread was locked",
     initiallyTrusted: false,
+    cloud: false,
   },
-])("$name", ({ initiallyTrusted }) =>
+])("$name", ({ initiallyTrusted, cloud }) =>
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
     const fencing = yield* FencingService.pipe(
       Effect.provide(
-        FencingService.layerTest({ privateProviderInstanceIds: [modelSelection.instanceId] }),
+        FencingService.layerTest({
+          privateProviderInstanceIds: cloud ? [] : [modelSelection.instanceId],
+        }),
       ),
     );
     const threadId = ThreadId.make("thread-locked-while-live");
@@ -1862,12 +1881,26 @@ it.effect.each([
           threadId,
           providerThread: makeProviderThread({ idAllocator, threadId, providerSessionId, now }),
         });
+      const providerThread = makeProviderThread({ idAllocator, threadId, providerSessionId, now });
+      const prepare = (source = providerThread) =>
+        runtime.prepareCompaction!({ providerThread: source, modelSelection });
+      const prepared = yield* prepare();
+      const apply = () =>
+        runtime.applyPreparedCompaction!({ providerThread, modelSelection, prepared });
+      assert.equal(yield* apply(), providerThread);
+      assert.isTrue(yield* Effect.isFailure(prepare({ ...providerThread, appThreadId: null })));
       if (initiallyTrusted) {
         yield* resume();
         assert.equal((yield* Ref.get(state)).resumeCount, 1);
         yield* fencing.setNativeToolTrust(modelSelection.instanceId, false);
       } else {
         yield* fencing.setThreadFenced(threadId, true);
+      }
+      for (const blocked of [yield* Effect.flip(prepare()), yield* Effect.flip(apply())]) {
+        assert.include(
+          blocked.message,
+          initiallyTrusted ? "explicitly trust" : "predates the privacy lock",
+        );
       }
       const error = yield* Effect.flip(resume());
       assert.include(

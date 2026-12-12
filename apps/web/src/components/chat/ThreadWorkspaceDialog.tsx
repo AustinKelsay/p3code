@@ -268,7 +268,9 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
                       <Radio value={project.id} />
                       <span className="min-w-0">
                         <span className="flex items-center gap-1.5 text-sm font-medium">
-                          <span className="truncate" dir={textDirection(project.title)}>{project.title}</span>
+                          <span className="truncate" dir={textDirection(project.title)}>
+                            {project.title}
+                          </span>
                           {projectFenced ? (
                             <LockIcon
                               aria-label={gt`Fenced project`}

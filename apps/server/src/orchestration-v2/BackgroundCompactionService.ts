@@ -203,7 +203,8 @@ export const make = Effect.gen(function* () {
       );
       const sourceNativeThreadId = providerThread?.nativeThreadRef?.nativeId;
       if (
-        providerThread === undefined ||
+        providerThread?.appThreadId !== input.threadId ||
+        providerThread.providerInstanceId !== run.providerInstanceId ||
         providerThread.providerSessionId === null ||
         sourceNativeThreadId == null
       )
