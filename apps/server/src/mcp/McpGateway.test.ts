@@ -1,3 +1,4 @@
+import { FencingService } from "../fencing/FencingService.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- the upstream MCP server is a plain node:http server the gateway reaches over a real socket
 import * as NodeHttp from "node:http";
 
@@ -344,13 +345,19 @@ const handlerFor = (
     | EventSink.EventSinkV2
     | IdAllocator.IdAllocatorV2
   >,
-  options: { readonly servers: ReadonlyArray<ResolvedMcpServer> },
+  options: {
+    readonly servers: ReadonlyArray<ResolvedMcpServer>;
+    readonly fenced?: boolean;
+  },
 ) =>
   Effect.acquireRelease(
     Effect.sync(() => {
       const layerServices = Layer.succeedContext(services);
       return HttpRouter.toWebHandler(
         McpGatewayHttp.layer.pipe(
+          Layer.provide(
+            FencingService.layerTest({ fencedThreadIds: options.fenced ? [threadA] : [] }),
+          ),
           Layer.provide(layerServices),
           Layer.provide(registry),
           Layer.provide(McpSignInNotices.layer.pipe(Layer.provide(layerServices))),
@@ -626,6 +633,12 @@ it.live("refuses every request it can't tie to the routed session and current se
       }),
       404,
     );
+    // A route issued before a lock was added no longer authorizes the server.
+    const { handler: locked } = yield* handlerFor(services, {
+      servers,
+      fenced: true,
+    });
+    assert.strictEqual(yield* status(locked, "/mcp/up/logs", { bearer: "session-a" }), 404);
     // The server removed, or moved since the route was made: nothing gets through.
     const { handler: removed } = yield* handlerFor(services, {
       servers: servers.filter((server) => server.name !== "logs"),
