@@ -7,6 +7,12 @@ For the core rule behind hard blocks vs. user warnings, see [`FENCING_PHILOSOPHY
 
 ---
 
+## 2026-12-12 · based on upstream T3 Code `v0.1.16` (`1809b8df0f`)
+
+- Rebased 62 P3 commits over 297 upstream changes. Kept the lock indicators in pop-outs and project pickers, the fenced guest-share restriction, and the fence status in paged MCP thread reads.
+- Background compaction now checks the thread, provider session and current tool permissions before preparing or applying a copy. Locking a thread or revoking trust during a turn blocks further work on a stale session.
+- Reviewed the new CLI model switch, drag-to-project action, queued message ordering, WAV inputs, local dictation cleanup, and relay and update changes. The CLI uses the guarded thread configuration tool. Dragging opens the existing move dialog. Codex native compaction runs within the authorized provider turn.
+
 ## Unreleased · Fenced conversations and tools
 
 - The server and web app now use the same privacy rules. Provider sessions, turn starts and background generation require the policy service. A session cannot start without a readable thread. Missing policy blocks external MCP tools.
