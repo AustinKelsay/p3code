@@ -29,7 +29,7 @@ When the user is directly and intentionally acting in the UI, P3 Code should mak
 
 - **Switching a fenced thread, project draft, or group draft to a cloud model:** Warn and ask for confirmation before unfencing and switching.
 - **Dragging, pasting, or quoting a fenced thread into a cloud thread:** Keep enabled with a clear amber warning label in the composer and confirmation on send (while keeping automatic/agent cross-boundary references blocked on the server).
-- **Multi-model fanout (Shift-clicking models):** Allow fanning out across private models freely; warn when explicitly adding a cloud model in a fenced context.
+- **Multi-model sends.** Moving a draft while the other machine is offline preserves its selections. Recheck the destination before sending. A fenced draft or project requires confirmation for the exact cloud providers in that send. If the destination cannot be verified, keep the draft and stop.
 - **Mixing fenced and unfenced threads in a Thread Group:** Show lock / mixed-privacy icons and confirm before mixing (because group names are shared across members).
 - **Scheduled tasks, project default models, PR Review Guide, and publishing repos:** Show lock badges, default to private models for fenced projects/threads, and warn before saving a cloud model or publishing a fenced project as Public.
 - **Model picker & headers:** Badge private providers with a lock icon, sort private providers first in fenced contexts, and display lock indicators in the sidebar, chat header, side chat header, and draft hero so fencing state is never hidden.

@@ -344,6 +344,7 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
     apps/server/src/feedback/FeedbackService.test.ts \
     apps/web/src/components/sidebar/threadGroupFencing.logic.test.ts \
     apps/web/src/components/chat/fencedContextReferences.logic.test.ts \
+    apps/web/src/components/chat/useDraftEnvironmentRouting.browser.test.tsx \
     apps/web/src/lib/moveDraftToProject.test.ts \
     apps/web/src/components/settings/ProjectSettingsPanel.browser.test.tsx \
     apps/web/src/components/settings/PrivacySettings.browser.test.tsx \
