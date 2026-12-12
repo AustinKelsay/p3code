@@ -9,6 +9,9 @@ import {
   isMcpServerPrivateInSnapshot,
   isProjectFencedInSnapshot,
   isProviderPrivateInSnapshot,
+  projectFenceStatus,
+  refreshFencingSnapshot,
+  threadFenceMenuState,
   readFencingSnapshot,
   resolveThreadFenceInSnapshot,
   setMcpServerPrivateDetailed,
@@ -21,6 +24,32 @@ const primaryEnv = EnvironmentId.make("env-primary");
 const remoteEnv = EnvironmentId.make("env-remote");
 
 describe("web fencing state", () => {
+  it("never labels an unknown or partially protected group as fully fenced", () => {
+    const refs = [primaryEnv, remoteEnv].map((environmentId) => ({
+      environmentId,
+      projectId: "p",
+    }));
+    const snapshot = (locked: boolean) => ({
+      defaultPrivateProviderInstanceIds: [],
+      state: {
+        privateProviderInstanceIds: [],
+        cloudProviderInstanceIds: [],
+        fencedProjectIds: locked ? ["p"] : [],
+        fencedThreadIds: [],
+        unfencedThreadIds: [],
+      },
+    });
+    expect(projectFenceStatus(refs, () => snapshot(true))).toBe("all");
+    expect(projectFenceStatus(refs, () => snapshot(false))).toBe("none");
+    expect(projectFenceStatus(refs, (id) => snapshot(id === primaryEnv))).toBe("mixed");
+    expect(projectFenceStatus(refs, () => undefined)).toBe("unknown");
+    expect(projectFenceStatus(refs, () => ({ ...snapshot(true), corrupt: true }))).toBe("unknown");
+    expect(resolveThreadFenceInSnapshot(undefined, { id: "t", projectId: "p" })).toEqual({
+      fenced: true,
+      reason: "unknown",
+    });
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -122,6 +151,17 @@ describe("web fencing state", () => {
     const headers = new Headers(init?.headers);
     expect(headers.get("Authorization")).toBe("Bearer remote-env-token");
     expect(getLocalToken).not.toHaveBeenCalled();
+    // Once the server stops answering, a cached lock cannot be presented as verified.
+    fetchMock.mockRejectedValueOnce(new Error("offline"));
+    await refreshFencingSnapshot(remoteEnv);
+    const unknown = resolveThreadFenceInSnapshot(readFencingSnapshot(remoteEnv), {
+      id: "t",
+      projectId: "proj-remote",
+    });
+    expect(unknown.reason).toBe("unknown");
+    expect(threadFenceMenuState(unknown)).toEqual({});
+    expect(threadFenceMenuState({ fenced: true, reason: "corrupt" })).toEqual({});
+    expect(threadFenceMenuState({ fenced: true, reason: "thread" })).toEqual({ isFenced: true });
   });
 
   it("runs overlapping fencing mutations in order so a late response cannot drop a newer fence", async () => {

@@ -36,6 +36,7 @@ import {
   type ResponseContextRecord,
   type ScopedThreadRef,
   type ThreadContextRecord,
+  type FencedReferenceApproval,
   type ThreadId,
   ProviderInteractionMode,
   RuntimeMode,
@@ -1511,7 +1512,7 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
     }
-    let allowFencedReferences = false;
+    let fencedReferenceApproval: FencedReferenceApproval | undefined;
     if (
       multipleModelSelections === null &&
       !isProviderPrivateInSnapshot(
@@ -1527,11 +1528,9 @@ export function useComposerSend(input: ComposerSendInput) {
         getSnapshot: readFencingSnapshot,
       });
       if (fencedRefs.length > 0) {
-        const titles = fencedRefs.map((ref) => ref.title).join(", ");
+        const titles = fencedRefs.map((ref) => ref.title.replace(/[\r\n]+/g, " ")).join(", ");
         const promptText = m(
-          msg(
-            `This message includes context from fenced thread(s) (${titles}). Share this fenced context with non-private cloud provider "${ctxSelectedModelSelection.instanceId}"?`,
-          ),
+          msg`Share context from these fenced or remote threads with cloud provider "${{ provider: ctxSelectedModelSelection.instanceId }}" for this message only? ${{ titles }}`,
         );
         const api = readLocalApi();
         const confirmed = await (api
@@ -1544,7 +1543,13 @@ export function useComposerSend(input: ComposerSendInput) {
           );
           return;
         }
-        allowFencedReferences = true;
+        fencedReferenceApproval = {
+          providerInstanceId: ctxSelectedModelSelection.instanceId,
+          references: fencedRefs.map(({ environmentId, threadId }) => ({
+            environmentId,
+            threadId,
+          })),
+        };
       }
     }
     if (isLocalDraftThread && multipleModelSelections === null && draftThread?.fenced === true) {
@@ -1825,7 +1830,7 @@ export function useComposerSend(input: ComposerSendInput) {
           interactionMode: DEFAULT_INTERACTION_MODE,
           dispatchMode: turnDispatchMode,
           ...(freshArm === undefined ? {} : { freshContext: true }),
-          ...(allowFencedReferences ? { allowFencedReferences: true } : {}),
+          ...(fencedReferenceApproval ? { fencedReferenceApproval } : {}),
           ...(bootstrap ? { bootstrap } : {}),
           createdAt: messageCreatedAt,
         },

@@ -14,7 +14,7 @@ import * as Schema from "effect/Schema";
 import { resolveSpeechPostProcessingModelSelection } from "@t3tools/shared/serverSettings";
 
 import {
-  FencingService,
+  captureFencing,
   isFencingConfigured,
   isFencingCorruptIfConfigured,
   isProjectFencedIfConfigured,
@@ -75,15 +75,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const textGeneration = yield* TextGeneration.TextGeneration;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
-  const makeFencing = Option.getOrUndefined(yield* Effect.serviceOption(FencingService));
-  const withMakeFencing = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.serviceOption(FencingService).pipe(
-      Effect.flatMap((callTimeFencing) =>
-        Option.isSome(callTimeFencing) || makeFencing === undefined
-          ? effect
-          : effect.pipe(Effect.provideService(FencingService, makeFencing)),
-      ),
-    );
+  const withFencing = yield* captureFencing;
   return SpeechPostProcessing.of({
     process: Effect.fn("SpeechPostProcessing.process")(
       function* (input) {
@@ -96,7 +88,7 @@ const make = Effect.gen(function* () {
           DEFAULT_SPEECH_POST_PROCESSING_PROMPT;
         // Providers run in a working directory; cleanup must not read a checkout.
         const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-voice-cleanup-" });
-        const fenced = yield* withMakeFencing(isSpeechContextFenced(input));
+        const fenced = yield* withFencing(isSpeechContextFenced(input));
         const generateCleanup = textGeneration.generateTranscriptionPostProcessing({
           cwd,
           prompt: buildTranscriptionPostProcessingPrompt(

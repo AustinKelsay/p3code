@@ -1,4 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { FencingService } from "../fencing/FencingService.ts";
 import { assert, it } from "@effect/vitest";
 import {
   EnvironmentId,
@@ -337,6 +338,7 @@ const withHarness = <A, E>(
     Layer.provide(
       Layer.mergeAll(
         McpProviderSessions.layer,
+        FencingService.layerTest(),
         layerNotices,
         layerGateway,
         layerOAuth,
@@ -652,6 +654,7 @@ const withToolsHarness = <A, E, R = never>(
     Layer.provide(
       Layer.mergeAll(
         layerSessions,
+        FencingService.layerTest(),
         layerNotices,
         layerGateway,
         layerOAuth,
