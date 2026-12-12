@@ -1,3 +1,4 @@
+import { ProjectFenceBadge } from "../FenceBadge";
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { DraftId } from "~/composerDraftStore";
@@ -107,7 +108,7 @@ export function DraftHeroHeadline({
   const { scratchEnvironmentId, scratchWorkspaceRootFor, openScratchProject } = useScratchProject();
   const openProjectDraft = useNewThreadHandler();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { isProjectGroupFenced } = useProjectFence();
+  const { getProjectFenceStatus } = useProjectFence();
 
   const environmentLabelById = new Map(
     environments.map((environment) => [environment.environmentId, environment.label] as const),
@@ -256,7 +257,7 @@ export function DraftHeroHeadline({
   }
 
   const activeProjectIsFenced = activeProjectGroup
-    ? isProjectGroupFenced(activeProjectGroup)
+    ? getProjectFenceStatus(activeProjectGroup) === "all"
     : false;
   const showFencedProjectBadge = activeProjectIsFenced && draftFenced !== false;
   return (
@@ -355,7 +356,7 @@ function DraftHeroProjectPicker({
   const baseFilter = ComboboxPrimitive.useFilter();
   const combobox = useVirtualizedCombobox();
   const { canPinProjectGroup, toggleProjectGroupPin } = useProjectPin();
-  const { isProjectGroupFenced } = useProjectFence();
+  const { getProjectFenceStatus } = useProjectFence();
 
   const projectPickerEntries = hasPopupContent
     ? buildSidebarProjectPickerEntries({
@@ -428,7 +429,7 @@ function DraftHeroProjectPicker({
     environmentMachineById,
     pinShortcutLabel,
     pickableGroups,
-    isProjectGroupFenced,
+    getProjectFenceStatus,
   };
 
   return (
@@ -535,12 +536,7 @@ function DraftHeroProjectPicker({
                 >
                   <DraftProjectName value={label} />
                 </SharedTooltipTrigger>
-                {entry && isProjectGroupFenced(entry.group) ? (
-                  <LockIcon
-                    aria-label={gt`Fenced project`}
-                    className="size-3 shrink-0 text-warning"
-                  />
-                ) : null}
+                {entry ? <ProjectFenceBadge status={getProjectFenceStatus(entry.group)} /> : null}
                 {entry && canPinProjectGroup(entry.group) ? (
                   <ProjectPinButton
                     name={entry.group.displayName}

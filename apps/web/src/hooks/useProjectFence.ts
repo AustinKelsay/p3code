@@ -5,7 +5,7 @@ import { toastManager } from "../components/ui/toast";
 import { m } from "../i18n/messages";
 import { useProjects } from "../state/entities";
 import {
-  isProjectRefsFencedInSnapshots,
+  projectFenceStatus,
   setProjectFencedDetailed,
   useFencingSnapshots,
 } from "../state/fencing";
@@ -66,17 +66,22 @@ export function useProjectFence() {
   );
   const snapshotsByEnv = useFencingSnapshots(environmentIds);
 
+  const getProjectFenceStatus = (group: FenceableProjectGroup) =>
+    projectFenceStatus(group.memberProjectRefs, (id) => snapshotsByEnv[id]);
+
   const canFenceProjectGroup = (group: FenceableProjectGroup) =>
     group.memberProjectRefs.length > 0 &&
+    getProjectFenceStatus(group) !== "unknown" &&
     group.memberProjectRefs.every((ref) => operableEnvironmentIds.has(ref.environmentId));
 
   const isProjectGroupFenced = (group: FenceableProjectGroup) =>
-    isProjectRefsFencedInSnapshots(snapshotsByEnv, group.memberProjectRefs);
+    getProjectFenceStatus(group) === "all";
 
   const setProjectGroupFenced = (group: FenceableProjectGroup, fenced: boolean) =>
     applyProjectRefsFence(group.memberProjectRefs, fenced);
 
   return {
+    getProjectFenceStatus,
     canFenceProjectGroup,
     isProjectGroupFenced,
     setProjectGroupFenced,

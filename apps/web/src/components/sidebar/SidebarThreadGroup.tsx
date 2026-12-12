@@ -1,3 +1,4 @@
+import { FenceBadge } from "../FenceBadge";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
@@ -436,7 +437,9 @@ export function SidebarThreadGroup(props: {
         >
           {group.name}
         </SharedTooltipTrigger>
-        {fenceSummary.status === "all" ? (
+        {fenceSummary.status === "unknown" ? (
+          <FenceBadge reason="unknown" />
+        ) : fenceSummary.status === "all" ? (
           <Tooltip>
             <TooltipTrigger
               render={<span className="inline-flex shrink-0" data-testid="sidebar-group-fenced" />}
@@ -627,7 +630,7 @@ export function SidebarThreadGroup(props: {
             </MenuSub>
           )}
           <MenuSeparator />
-          {props.onToggleGroupFence ? (
+          {props.onToggleGroupFence && fenceSummary.status !== "unknown" ? (
             <>
               <MenuItem
                 disabled={!props.canEdit}

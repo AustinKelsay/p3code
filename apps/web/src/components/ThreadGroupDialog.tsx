@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { FenceBadge } from "./FenceBadge";
 import { randomUUID } from "../lib/utils";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -351,7 +352,9 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
                         <span className="min-w-0 flex-1 truncate" dir={textDirection(g.name)}>
                           {g.name}
                         </span>
-                        {fenceSummary.status === "all" ? (
+                        {fenceSummary.status === "unknown" ? (
+                          <FenceBadge reason="unknown" />
+                        ) : fenceSummary.status === "all" ? (
                           <Tooltip>
                             <TooltipTrigger render={<span className="inline-flex shrink-0" />}>
                               <LockIcon

@@ -102,10 +102,11 @@ const makeHandler = Effect.gen(function* () {
   const stillAllowed = Effect.fn("McpGatewayHttp.stillAllowed")(
     function* (threadId: ThreadId, upstream: Parameters<typeof gatewayStillAllows>[2]) {
       const thread = yield* projections.getThreadShell(threadId);
+      if (!thread) return false;
       const fencingContext = yield* FencingService.resolveAgentToolsFencingContext({
         fencing,
         thread,
-        projectId: thread?.projectId,
+        projectId: thread.projectId,
       });
       return gatewayStillAllows(yield* settings.getSettings, thread, upstream, fencingContext);
     },
