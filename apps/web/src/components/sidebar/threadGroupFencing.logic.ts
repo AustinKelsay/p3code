@@ -13,6 +13,7 @@ import {
   resolveSelectableProviderInstanceEntry,
 } from "../../providerInstances";
 import {
+  isProjectFencedInSnapshot,
   isProviderPrivateInSnapshot,
   resolveThreadFenceInSnapshot,
   type FencableClientThread,
@@ -184,4 +185,20 @@ export function filterPrivateFanoutSelections(
     isProviderPrivateInSnapshot(snapshot, selection.instanceId),
   );
   return privateOnly.length >= 2 ? privateOnly : null;
+}
+
+// A selection can outlive a project move or a privacy change. Only the current
+// destination and the actual providers about to receive this send determine consent.
+export function fanoutPrivacy(
+  snapshot: FencingSnapshot | null,
+  projectId: string,
+  draftFenced: boolean,
+  ids: readonly string[],
+) {
+  if (!snapshot || snapshot.corrupt || snapshot.unavailable) return null;
+  const protectedSend = draftFenced || isProjectFencedInSnapshot(snapshot, projectId);
+  const cloud = new Set(
+    protectedSend ? ids.filter((id) => !isProviderPrivateInSnapshot(snapshot, id)) : [],
+  );
+  return { protectedSend, cloud };
 }
