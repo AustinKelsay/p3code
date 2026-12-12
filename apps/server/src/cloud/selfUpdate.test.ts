@@ -363,15 +363,20 @@ it.layer(NodeServices.layer)("server self update", (it) => {
       const accepted = yield* Deferred.make<void>();
       const { selfUpdate, order } = yield* makeHarness({
         beforeDownload: Deferred.await(releaseDownload),
-        requestUpdate: () =>
-          Effect.sync(() => {
-            order.push("accept");
-          }).pipe(Effect.andThen(Deferred.succeed(accepted, undefined)), Effect.as("launcher-id")),
       });
 
-      const consumed = yield* ServerSelfUpdate.updateProgressStream(selfUpdate, {
-        targetVersion: "1.1.0",
-      }).pipe(
+      // The launcher returns before the detached update writes its handoff marker.
+      // Wait for that write before the test scope removes the runtime directory.
+      const consumed = yield* ServerSelfUpdate.updateProgressStream(
+        {
+          ...selfUpdate,
+          update: (input, report) =>
+            selfUpdate.update(input, report, () =>
+              Deferred.succeed(accepted, undefined).pipe(Effect.asVoid),
+            ),
+        },
+        { targetVersion: "1.1.0" },
+      ).pipe(
         Stream.tap((event) =>
           event.type === "progress" && event.stage === "downloading"
             ? Deferred.succeed(sawDownloading, undefined)
