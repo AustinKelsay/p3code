@@ -3472,6 +3472,14 @@ export default function ChatView(props: ChatViewProps) {
   useFencingSnapshot(environmentId);
   const onProviderModelSelectWithFenceGuard = useStableCallback(
     (instanceId: ProviderInstanceId, model: string, options?: { focusComposer?: boolean }) => {
+      // Picking a different model on the existing instance never changes the lock.
+      // Only a provider change can need an exception.
+      const currentInstanceId =
+        activeRuntime?.providerInstanceId ?? activeThread?.modelSelection.instanceId;
+      if (!isLocalDraftThread && instanceId === currentInstanceId) {
+        onProviderModelSelectStable(instanceId, model, options);
+        return;
+      }
       const snapshot = readFencingSnapshot(environmentId);
       if (snapshot.unavailable || snapshot.corrupt) {
         toastManager.add({ type: "error", title: gt`Privacy status unavailable` });
@@ -3512,9 +3520,7 @@ export default function ChatView(props: ChatViewProps) {
       }
       if (activeThread && !isLocalDraftThread) {
         const fence = resolveThreadFenceInSnapshot(snapshot, activeThread);
-        const currentInstanceId =
-          activeRuntime?.providerInstanceId ?? activeThread.modelSelection.instanceId;
-        if (fence.fenced && !targetIsPrivate && instanceId !== currentInstanceId) {
+        if (fence.fenced && !targetIsPrivate) {
           const providerLabel = targetEntry?.displayName ?? instanceId;
           const promptText = gt`This thread is fenced. Unfence it and switch to ${{ provider: providerLabel }}? Unfencing allows future turns on this thread to use non-private cloud providers.`;
           const api = readLocalApi();
