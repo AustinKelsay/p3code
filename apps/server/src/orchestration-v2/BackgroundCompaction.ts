@@ -125,6 +125,7 @@ export function backgroundCompactionMatches(
   },
 ): boolean {
   return (
+    current.providerThread.appThreadId === source.appThreadId &&
     current.providerThread.id === source.providerThreadId &&
     current.providerThread.providerSessionId === source.providerSessionId &&
     current.providerThread.nativeThreadRef?.nativeId === source.sourceNativeThreadId &&
