@@ -11,6 +11,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { FencingSnapshot } from "../../state/fencing";
 import {
+  fanoutPrivacy,
   filterPrivateFanoutSelections,
   findMixedThreadGroupChanges,
   resolvePrivateModelSelectionForFencedDraft,
@@ -372,4 +373,17 @@ describe("filterPrivateFanoutSelections", () => {
     const snapshot = makeSnapshot({ privateProviderInstanceIds: ["ollama-a", "ollama-b"] }, true);
     expect(filterPrivateFanoutSelections([privateA, privateB], snapshot)).toBeNull();
   });
+});
+
+it("checks actual fanout recipients after moving a draft or changing its project lock", () => {
+  const ids = ["cloud", "private", "cloud"];
+  const state = makeSnapshot({
+    privateProviderInstanceIds: ["private"],
+    fencedProjectIds: ["destination"],
+  });
+  expect(fanoutPrivacy(null, "destination", false, ids)).toBeNull();
+  expect(fanoutPrivacy({ ...state, corrupt: true }, "destination", false, ids)).toBeNull();
+  expect(fanoutPrivacy(state, "open", false, ids)?.cloud.size).toBe(0);
+  expect(fanoutPrivacy(state, "destination", false, ids)?.cloud).toEqual(new Set(["cloud"]));
+  expect(fanoutPrivacy(state, "open", true, ids)?.cloud).toEqual(new Set(["cloud"]));
 });
