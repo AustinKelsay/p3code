@@ -337,6 +337,7 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
     apps/server/src/cloud/relayTracing.test.ts \
     apps/server/src/cloud/publicConfig.test.ts \
     apps/server/src/cloud/http.test.ts \
+    apps/server/src/cloud/selfUpdate.test.ts \
     apps/server/src/cli/up.test.ts \
     apps/server/src/cli/update.test.ts \
     apps/web/src/cloud/publicConfig.test.ts \
@@ -371,6 +372,7 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
     apps/server/src/mcp/toolkits/environment/handlers.test.ts \
     apps/server/src/relay/AgentAwarenessRelay.test.ts \
     apps/server/src/orchestration-v2/ThreadManagementService.test.ts \
+    apps/server/src/peer/handoff/ThreadHandoff.test.ts \
     apps/server/src/provider/AgentContextBudget.test.ts
 
   echo "==> Building desktop, server, and web bundles..."
