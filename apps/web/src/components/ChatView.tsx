@@ -62,6 +62,7 @@ import {
   isProjectFencedInSnapshot,
   isProviderPrivateInSnapshot,
   readFencingSnapshot,
+  refreshFencingSnapshot,
   resolveThreadFenceInSnapshot,
   setThreadFencedDetailed,
   useFencingSnapshot,
@@ -3651,19 +3652,18 @@ export default function ChatView(props: ChatViewProps) {
     scheduleComposerFocus: scheduleComposerFocusStable,
   });
   useFencingSnapshot(environmentId);
-  const onProviderModelSelectWithFenceGuard = useStableCallback(
+  const providerSelectionRef = useRef(0);
+  const applyProviderSelection = useStableCallback(
     (instanceId: ProviderInstanceId, model: string, options?: { focusComposer?: boolean }) => {
-      // Picking a different model on the existing instance never changes the lock.
-      // Only a provider change can need an exception.
-      const currentInstanceId =
-        activeRuntime?.providerInstanceId ?? activeThread?.modelSelection.instanceId;
-      if (!isLocalDraftThread && instanceId === currentInstanceId) {
-        onProviderModelSelectStable(instanceId, model, options);
-        return;
-      }
       const snapshot = readFencingSnapshot(environmentId);
       if (snapshot.unavailable || snapshot.corrupt) {
-        toastManager.add({ type: "error", title: gt`Privacy status unavailable` });
+        toastManager.add({
+          type: "error",
+          title: gt`Privacy status unavailable`,
+          description: snapshot.corrupt
+            ? gt`Check this environment’s privacy settings before switching accounts.`
+            : gt`Reconnect to this environment and try switching accounts again.`,
+        });
         return;
       }
       const targetEntry = providerStatuses.find((provider) => provider.instanceId === instanceId);
@@ -3725,6 +3725,32 @@ export default function ChatView(props: ChatViewProps) {
         }
       }
       onProviderModelSelectStable(instanceId, model, options);
+    },
+  );
+  const onProviderModelSelectWithFenceGuard = useStableCallback(
+    (instanceId: ProviderInstanceId, model: string, options?: { focusComposer?: boolean }) => {
+      const selection = ++providerSelectionRef.current;
+      const currentInstanceId =
+        activeRuntime?.providerInstanceId ?? activeThread?.modelSelection.instanceId;
+      // Only a change of provider instance can require an exception on an existing thread.
+      if (!isLocalDraftThread && instanceId === currentInstanceId) {
+        onProviderModelSelectStable(instanceId, model, options);
+        return;
+      }
+      if (!readFencingSnapshot(environmentId).unavailable) {
+        applyProviderSelection(instanceId, model, options);
+        return;
+      }
+      // A reconnect can finish before the next automatic retry. Join a pending read or retry now.
+      void refreshFencingSnapshot(environmentId, { userInitiated: true }).then(() => {
+        if (
+          currentRouteThreadKeyRef.current !== routeThreadKey ||
+          providerSelectionRef.current !== selection
+        ) {
+          return;
+        }
+        applyProviderSelection(instanceId, model, options);
+      });
     },
   );
   const { onResume, isResuming } = useComposerResume({

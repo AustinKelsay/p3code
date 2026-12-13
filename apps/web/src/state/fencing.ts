@@ -1,3 +1,9 @@
+import { RemoteEnvironmentAuthorization } from "@t3tools/client-runtime/authorization";
+import {
+  credentialConnectionId,
+  type PreparedConnection,
+} from "@t3tools/client-runtime/connection";
+import { ManagedRelay } from "@t3tools/client-runtime/relay";
 import {
   type FenceRules,
   type ThreadFenceResolution,
@@ -6,11 +12,14 @@ import {
 } from "@t3tools/shared/fencingPolicy";
 export type { ThreadFenceResolution, ThreadFenceReason } from "@t3tools/shared/fencingPolicy";
 import type { EnvironmentId, ModelSelection } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react";
 import { useEffect } from "react";
 import { create } from "zustand";
 
+import { connectionAtomRuntime } from "../connection/runtime";
 import { m } from "../i18n/messages";
 import { readDesktopPrimaryBearerToken } from "../environments/primary/desktopAuth";
 import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary/target";
@@ -136,43 +145,69 @@ function readConnectionForEnvironment(environmentId: EnvironmentId) {
   return Option.isSome(prepared) ? prepared.value : null;
 }
 
-async function resolveAuthorizationForEnvironment(
+async function authorizeFencingRequest(
   environmentId: EnvironmentId,
-  baseUrl: string,
-): Promise<{
-  readonly bearerToken: string | null;
-  readonly credentials: RequestCredentials;
-} | null> {
-  const prepared = readConnectionForEnvironment(environmentId);
+  prepared: PreparedConnection | null,
+  url: string,
+  headers: Headers,
+  init: RequestInit,
+): Promise<RequestCredentials | null> {
   const auth = prepared?.httpAuthorization ?? null;
   if (auth?._tag === "Bearer") {
-    return { bearerToken: auth.token, credentials: "omit" };
+    headers.set("Authorization", `Bearer ${auth.token}`);
+    return "omit";
   }
   if (auth?._tag === "Dpop") {
-    // Raw fetch cannot sign DPoP proofs; never fall back to the primary desktop bearer.
-    return null;
+    // A paired host renews with that host. Never use a relay or the desktop token for this path.
+    const direct = auth.directConnection;
+    const method = init.method;
+    if (
+      !direct ||
+      prepared?.environmentId !== environmentId ||
+      prepared.target._tag !== "BearerConnectionTarget" ||
+      credentialConnectionId(prepared.target.connectionId) !== direct.connectionId ||
+      direct.httpBaseUrl !== prepared.httpBaseUrl ||
+      (method !== "GET" && method !== "POST")
+    )
+      return null;
+    const runtime = appAtomRegistry.get(connectionAtomRuntime);
+    if (!AsyncResult.isSuccess(runtime)) return null;
+    const signed = await Effect.runPromise(
+      Effect.gen(function* () {
+        const remote = yield* RemoteEnvironmentAuthorization;
+        const signer = yield* ManagedRelay.ManagedRelayDpopSigner;
+        const { accessToken } = yield* remote.authorizeDirectDpopHttp(direct);
+        const proof = yield* signer.createProof({ method, url, accessToken });
+        return { accessToken, proof };
+      }).pipe(Effect.provide(runtime.value)),
+      { signal: init.signal ?? undefined },
+    );
+    headers.set("Authorization", `DPoP ${signed.accessToken}`);
+    headers.set("DPoP", signed.proof);
+    return "omit";
   }
   const primaryEnvId = readPrimaryEnvironmentId();
   const isPrimary = primaryEnvId !== null && environmentId === primaryEnvId;
   if (isPrimary) {
-    const requestOrigin = originOf(baseUrl);
+    const requestOrigin = originOf(url);
     const primaryOrigin =
       typeof window !== "undefined" ? originOf(resolvePrimaryEnvironmentHttpUrl("/")) : null;
     if (requestOrigin !== null && primaryOrigin !== null && requestOrigin === primaryOrigin) {
       const primaryToken = await readDesktopPrimaryBearerToken().catch(() => null);
       if (primaryToken) {
-        return { bearerToken: primaryToken, credentials: "omit" };
+        headers.set("Authorization", `Bearer ${primaryToken}`);
+        return "omit";
       }
-      return { bearerToken: null, credentials: "include" };
+      return "include";
     }
   }
   // Same-origin browser fallback only; never send credentials across origins.
   if (
     typeof window !== "undefined" &&
-    originOf(baseUrl) !== null &&
-    originOf(baseUrl) === window.location.origin
+    originOf(url) !== null &&
+    originOf(url) === window.location.origin
   ) {
-    return { bearerToken: null, credentials: "include" };
+    return "include";
   }
   return null;
 }
@@ -200,15 +235,11 @@ async function fencingFetchDetailed(
     return { ok: false, error: m(msg("Environment is not connected.")) };
   }
 
-  const auth = await resolveAuthorizationForEnvironment(environmentId, baseUrl);
-  if (!auth) {
-    return { ok: false, error: m(msg("Missing authorization for this environment.")) };
-  }
-
   const url = `${baseUrl.replace(/\/+$/, "")}/api/fencing`;
   const headers = new Headers(init.headers);
-  if (auth.bearerToken) {
-    headers.set("Authorization", `Bearer ${auth.bearerToken}`);
+  const credentials = await authorizeFencingRequest(environmentId, prepared, url, headers, init);
+  if (!credentials) {
+    return { ok: false, error: m(msg("Missing authorization for this environment.")) };
   }
   if (init.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
@@ -216,7 +247,8 @@ async function fencingFetchDetailed(
   const response = await fetch(url, {
     ...init,
     headers,
-    credentials: auth.credentials,
+    credentials,
+    redirect: "error",
   });
   if (!response.ok) {
     let message = `Server returned HTTP ${response.status}.`;
@@ -275,11 +307,16 @@ const inflightLoads = new Map<EnvironmentId, Promise<FencingSnapshot | null>>();
 
 export function refreshFencingSnapshot(
   environmentId: EnvironmentId,
+  options?: { readonly userInitiated?: boolean },
 ): Promise<FencingSnapshot | null> {
   const pending = inflightLoads.get(environmentId);
   if (pending) return pending;
   const lastFailure = lastFailureAtByEnv.get(environmentId);
-  if (lastFailure !== undefined && Date.now() - lastFailure < FAILED_RETRY_COOLDOWN_MS) {
+  if (
+    !options?.userInitiated &&
+    lastFailure !== undefined &&
+    Date.now() - lastFailure < FAILED_RETRY_COOLDOWN_MS
+  ) {
     return Promise.resolve(null);
   }
   const request = runInOrder(environmentId, async () => {
