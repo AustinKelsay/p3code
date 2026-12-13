@@ -106,7 +106,13 @@ install_local_app() {
     echo "DMG not found: $dmg" >&2
     exit 1
   fi
-  if pgrep -f "/Applications/P3 Code.app/Contents/MacOS/P3 Code" >/dev/null 2>&1; then
+  # On macOS pgrep -f can miss Electron even when ps shows the executable.
+  local executable="/Applications/P3 Code.app/Contents/MacOS/P3 Code" running
+  if ! running="$(ps -axo comm=)"; then
+    echo "==> Could not check running apps. Skipping local install."
+    return 0
+  fi
+  if grep -Fx "$executable" <<<"$running" >/dev/null || pgrep -f "$executable" >/dev/null 2>&1; then
     echo "==> P3 Code.app is currently running locally; skipping live overwrite of /Applications/P3 Code.app."
     echo "    Quit P3 Code.app, then run:"
     echo "      $REPO_ROOT/scripts/sync-fenced-fork.sh --install-local"
