@@ -2960,6 +2960,9 @@ export function makeClaudeQueryOptions(input: {
     delete extraArgs["mcp-config"];
     delete extraArgs["strict-mcp-config"];
     delete extraArgs["agents"];
+    // Claude's browser extension is an unmanaged MCP source even with strict config.
+    delete extraArgs.chrome;
+    extraArgs["no-chrome"] = null;
   }
   // Claude Code overwrites its CLI append text with the SDK's initialize
   // appendSystemPrompt, so launch-argument text has to travel in that value.
@@ -3036,8 +3039,9 @@ export function makeClaudeQueryOptions(input: {
   const browserInstructions =
     input.mcpServers !== undefined && input.browserToolsAvailable === true;
   const deviceInstructions = input.mcpServers !== undefined && input.deviceToolsAvailable === true;
-  const environment =
-    input.claudeInChrome === true && browserInstructions && input.environment !== undefined
+  const environment = input.strictMcpConfig
+    ? { ...input.environment, CLAUDE_CODE_ENABLE_CFC: "0" }
+    : input.claudeInChrome === true && browserInstructions && input.environment !== undefined
       ? { ...input.environment, CLAUDE_CODE_ENABLE_CFC: "1" }
       : input.environment;
   const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
@@ -16503,7 +16507,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 }),
                 resolveStartupSettings(turnInput.runtimePolicy.cwd, launchArgSettings),
                 resolveClaudeInChrome(
-                  mcpSession?.capabilities?.has("preview") === true,
+                  !mcpOverrides.strictMcpConfig &&
+                    mcpSession?.capabilities?.has("preview") === true,
                   turnInput.runtimePolicy.cwd,
                 ),
               ],

@@ -204,7 +204,15 @@ const make = Effect.gen(function* () {
       fencing !== undefined &&
       (yield* fencing.resolveThreadFence(caller)).fenced;
     const launch = toolName === "t3_thread_launch";
-    const requirePrivateProvider = fenced && launch && args.allowCloudFromFenced !== true;
+    // Approval to share a scrubbed brief does not authorize a repository checkout.
+    const strategy = args.workspaceStrategy;
+    const checkout =
+      typeof strategy === "object" &&
+      strategy !== null &&
+      "type" in strategy &&
+      (strategy.type === "worktree" || strategy.type === "existing_worktree");
+    const requirePrivateProvider =
+      fenced && launch && (checkout || args.allowCloudFromFenced !== true);
     if (fenced && launch) {
       if (fencing !== undefined && (yield* fencing.isCorrupt)) {
         return yield* new OrchestratorMcpFailure({
