@@ -1915,6 +1915,31 @@ const make = Effect.gen(function* () {
           Effect.orElseSucceed(() => undefined),
         );
 
+  // A workspace probe can start a provider CLI in the checkout before any turn is approved.
+  const needsPrivateScan = Effect.fn("OrchestratorMcpService.needsPrivateScan")(function* (
+    thread: OrchestrationV2ThreadProjection["thread"],
+  ) {
+    const fencing = yield* withFencing(Effect.serviceOption(FencingService));
+    if (Option.isNone(fencing)) return true;
+    const shell = yield* threadManagement
+      .getThreadShell(thread.id)
+      .pipe(Effect.orElseSucceed(() => null));
+    return (
+      !shell ||
+      shell.projectId !== thread.projectId ||
+      (yield* fencing.value.resolveThreadFence(shell)).fenced ||
+      (yield* fencing.value.isProjectFenced(thread.projectId))
+    );
+  });
+  const privateScanAllowed = (instanceId: ProviderInstanceId) =>
+    withFencing(Effect.serviceOption(FencingService)).pipe(
+      Effect.flatMap((fencing) =>
+        Option.isSome(fencing)
+          ? fencing.value.isProviderPrivate(instanceId)
+          : Effect.succeed(false),
+      ),
+    );
+
   const scanWorkspace = (instanceId: ServerProvider["instanceId"], cwd: string, fresh = false) =>
     projects
       .workspaceScanDirectory(cwd)
@@ -1958,12 +1983,16 @@ const make = Effect.gen(function* () {
       Effect.catchIf(
         (error) => error.code === "provider_unavailable" || error.code === "model_unavailable",
         () =>
-          (input.cwd === undefined
-            ? providerRegistry.refreshInstance(instanceId)
-            : providerRegistry
-                .refreshInstance(instanceId)
-                .pipe(Effect.andThen(scanWorkspace(instanceId, input.cwd)))
-          ).pipe(
+          Effect.gen(function* () {
+            const providers = yield* providerRegistry.refreshInstance(instanceId);
+            if (
+              input.cwd === undefined ||
+              ((yield* needsPrivateScan(input.parent.thread)) &&
+                !(yield* privateScanAllowed(instanceId)))
+            )
+              return providers;
+            return yield* scanWorkspace(instanceId, input.cwd);
+          }).pipe(
             Effect.flatMap((providers) =>
               resolveTarget({ ...input, providers: withWorkspaceModels(providers, input.cwd) }),
             ),
@@ -3308,7 +3337,7 @@ const make = Effect.gen(function* () {
         { concurrency: "unbounded", discard: true },
       );
       const machineProviders = unhealthy.length > 0 ? yield* loadProviders : cachedProviders;
-      const toScan =
+      const candidates =
         cwd === undefined
           ? []
           : machineProviders.filter(
@@ -3317,6 +3346,10 @@ const make = Effect.gen(function* () {
                 (input.refresh === true ||
                   !provider.workspaceSnapshots?.some((snapshot) => snapshot.cwd === cwd)),
             );
+      const toScan =
+        parent && candidates.length > 0 && (yield* needsPrivateScan(parent.thread))
+          ? yield* Effect.filter(candidates, (provider) => privateScanAllowed(provider.instanceId))
+          : candidates;
       if (cwd !== undefined && toScan.length > 0) {
         if (input.refresh === true) {
           // `fresh: true` drops sibling snapshots for `cwd`; run it once first so concurrent scans don't drop each other.

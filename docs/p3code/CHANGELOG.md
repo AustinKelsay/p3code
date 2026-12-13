@@ -7,6 +7,13 @@ For the core rule behind hard blocks vs. user warnings, see [`FENCING_PHILOSOPHY
 
 ---
 
+## 2026-12-13 · based on upstream T3 Code `v0.1.16` (`57761ea1b2`)
+
+- Rebased 67 P3 commits over 263 upstream changes. Kept the thread and group lock indicators, MCP server approvals, session checks and tool isolation. Migrated thread fencing tests to upstream’s in-memory orchestration services.
+- Fenced Claude sessions disable the external browser extension even if the machine or provider enables it. MCP capability refreshes and delegation retries keep fenced workspace paths away from cloud provider probes.
+- A linked worktree launch from a fenced thread requires a verified private destination. Approval to send a scrubbed brief does not grant checkout access.
+- Reviewed fork history, restarts with pending steers, audio attachments, scheduling, background titles, MCP sign-in refresh, guest sharing, relay and update paths. OAuth refresh exchanges grant data with the issuer without sending thread content. Upstream now carries the same Blume MDX pin.
+
 ## 2026-12-12 · based on upstream T3 Code `v0.1.16` (`1809b8df0f`)
 
 - Rebased 62 P3 commits over 297 upstream changes. Kept the lock indicators in pop-outs and project pickers, the fenced guest-share restriction, and the fence status in paged MCP thread reads.
