@@ -2,13 +2,13 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it, vi } from "@effect/vitest";
 import {
+  CheckpointId,
   CommandId,
   ComposerContextId,
   EnvironmentId,
   EventId,
   MessageId,
   type OrchestrationV2Command,
-  type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   ProjectId,
   ProviderDriverKind,
@@ -34,8 +34,6 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as FencingService from "../fencing/FencingService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as ProjectStore from "./ProjectStore.ts";
-import * as Option from "effect/Option";
 import {
   ThreadWorktreeRestore,
   WorktreeRecreateError,
@@ -46,6 +44,7 @@ import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import {
   makeMessage,
@@ -62,12 +61,7 @@ import {
 } from "../../testkit/PersistenceFixtures.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
-import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
-
-const layerReceiptsTest = CommandReceiptStore.layer.pipe(
-  Layer.provide(SqlitePersistence.layerMemory),
-);
 
 const driver = ProviderDriverKind.make("codex");
 const codexInstanceId = ProviderInstanceId.make("codex");
@@ -84,6 +78,7 @@ const makeStubAdapter = (
 });
 
 const makeLayer = (options?: {
+  readonly environmentId?: EnvironmentId;
   readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
   readonly adapters?: ReadonlyArray<ProviderAdapter.ProviderAdapter["Service"]>;
   readonly worktreeRestore?: Layer.Layer<ThreadWorktreeRestore>;
@@ -104,19 +99,26 @@ const makeLayer = (options?: {
     },
   );
   const layerReceipts = CommandReceiptStore.layer.pipe(Layer.provide(layerDb));
-  const layerMgmt = Layer.fresh(ThreadManagementService.layerWithLegacyImporter).pipe(
-    Layer.provide(
-      options?.worktreeRestore === undefined
-        ? Layer.mergeAll(layerCore, layerReceipts, layerSettings)
-        : Layer.mergeAll(
-            layerCore,
-            layerReceipts,
-            layerSettings,
-            LegacyV1ThreadImporter.layer.pipe(Layer.provide(Layer.mergeAll(layerCore, layerDb))),
-            options.worktreeRestore,
+  const layerEnvIdentity = Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+    getEnvironmentId: Effect.succeed(options?.environmentId ?? EnvironmentId.make("env:local")),
+  });
+  const layerMgmt =
+    options?.worktreeRestore === undefined
+      ? Layer.fresh(ThreadManagementService.layerWithLegacyImporter).pipe(
+          Layer.provide(Layer.mergeAll(layerCore, layerReceipts, layerSettings, layerEnvIdentity)),
+        )
+      : Layer.fresh(ThreadManagementService.layerWithLegacyImporter).pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              layerCore,
+              layerReceipts,
+              layerSettings,
+              layerEnvIdentity,
+              LegacyV1ThreadImporter.layer.pipe(Layer.provide(Layer.mergeAll(layerCore, layerDb))),
+              options.worktreeRestore,
+            ),
           ),
-    ),
-  );
+        );
   const base = Layer.mergeAll(layerCore, layerReceipts, layerSettings, layerMgmt).pipe(
     Layer.provideMerge(NodeCrypto.layer),
   );
@@ -255,58 +257,98 @@ it.effect(
   },
 );
 
+const cloudInstanceId = ProviderInstanceId.make("codex_cloud");
+const privateInstanceId = ProviderInstanceId.make("local_private");
+const localEnvId = EnvironmentId.make("env:local");
+
+const fencedLayer = (fencing: Layer.Layer<FencingService.FencingService>) =>
+  Layer.mergeAll(
+    makeLayer({
+      environmentId: localEnvId,
+      adapters: [makeStubAdapter(cloudInstanceId), makeStubAdapter(privateInstanceId)],
+      settings: {
+        providerInstances: {
+          [cloudInstanceId]: { driver: "codex", displayName: "plus", enabled: true },
+          [privateInstanceId]: { driver: "codex", enabled: true },
+        },
+      },
+    }),
+    fencing,
+    ProjectStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+    NodeServices.layer,
+  );
+
+const seedThread = (threadId: ThreadId, projectId: ProjectId, instanceId = cloudInstanceId) =>
+  Orchestrator.OrchestratorV2.use((orchestrator) =>
+    orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make(`${threadId}:create`),
+      threadId,
+      projectId,
+      title: "Source",
+      modelSelection: { instanceId, model: "gpt-5" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    }),
+  );
+
+const seedMessage = (threadId: ThreadId, key: string, instanceId = cloudInstanceId) =>
+  Orchestrator.OrchestratorV2.use((orchestrator) =>
+    orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(key),
+      threadId,
+      messageId: MessageId.make(key),
+      text: key,
+      attachments: [],
+      modelSelection: { instanceId, model: "gpt-5" },
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "user",
+      creationSource: "web",
+    }),
+  );
+
+const seedForkSource = (threadId: ThreadId, projectId: ProjectId, instanceId = cloudInstanceId) =>
+  Effect.gen(function* () {
+    yield* seedThread(threadId, projectId, instanceId);
+    yield* seedMessage(threadId, "first", instanceId);
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+    const now = yield* DateTime.now;
+    yield* (yield* EventSink.EventSinkV2).write({
+      events: [
+        {
+          id: EventId.make("stable"),
+          type: "run.updated",
+          threadId,
+          runId: run.id,
+          occurredAt: now,
+          payload: {
+            ...run,
+            status: "completed",
+            startedAt: now,
+            completedAt: now,
+            checkpointId: CheckpointId.make("checkpoint:stable"),
+          },
+        },
+      ],
+    });
+  });
+
 it.effect(
   "hard-blocks non-private providers on fenced projects and threads until unfenced or using a private/isolated workspace",
   () => {
     const projectId = ProjectId.make("project:thread-management:fenced");
     const threadId = ThreadId.make("thread:thread-management:fenced");
-    const cloudInstanceId = ProviderInstanceId.make("codex_cloud");
-    const privateInstanceId = ProviderInstanceId.make("local_private");
-    const dispatched: Array<string> = [];
     const fencingLayer = FencingService.FencingService.layerTest({
       fencedProjectIds: [projectId],
       privateProviderInstanceIds: [privateInstanceId],
     });
-    const layerTest = ThreadManagementService.layer.pipe(
-      Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
-      Layer.provide(
-        Layer.mock(Orchestrator.OrchestratorV2)({
-          getThreadShell: () =>
-            Effect.succeed({
-              id: threadId,
-              projectId,
-              providerInstanceId: privateInstanceId,
-              modelSelection: { instanceId: privateInstanceId, model: "qwen" },
-              worktreePath: null,
-            } as never),
-          getThreadRecords: () =>
-            Effect.succeed({
-              thread: {
-                id: threadId,
-                projectId,
-                deletedAt: null,
-                worktreePath: null,
-                modelSelection: { instanceId: privateInstanceId, model: "qwen" },
-              },
-            } as unknown as OrchestrationV2ThreadProjection),
-          dispatch: (command) =>
-            Effect.sync(() => {
-              dispatched.push(command.type);
-              return { sequence: 1, storedEvents: [] } as never;
-            }),
-        }),
-      ),
-      Layer.provide(
-        ServerSettings.layerTest({
-          providerInstances: {
-            [cloudInstanceId]: { driver: "codex", displayName: "plus", enabled: true },
-            [privateInstanceId]: { driver: "pi", enabled: true },
-          },
-        }),
-      ),
-      Layer.provideMerge(fencingLayer),
-      Layer.provideMerge(layerReceiptsTest),
-    );
+    const layerTest = fencedLayer(fencingLayer);
 
     return Effect.gen(function* () {
       const threads = yield* ThreadManagementService.ThreadManagementService;
@@ -400,11 +442,9 @@ it.effect(
         creationSource: "web",
       });
 
-      expect(dispatched).toEqual([
-        "thread.create",
-        "thread.model-selection.set",
-        "message.dispatch",
-      ]);
+      const projection = yield* (yield* Orchestrator.OrchestratorV2).getThreadProjection(threadId);
+      expect(projection.thread.modelSelection.instanceId).toBe(cloudInstanceId);
+      expect(projection.runs.map((run) => run.userMessageId)).toEqual(["msg:unfenced-send-cloud"]);
     }).pipe(Effect.provide(layerTest));
   },
 );
@@ -416,100 +456,46 @@ it.effect(
     const fencedProjectId = ProjectId.make("project:thread-management:secret");
     const openThreadId = ThreadId.make("thread:thread-management:open");
     const fencedThreadId = ThreadId.make("thread:thread-management:secret");
-    const localEnvId = EnvironmentId.make("env:local");
-    const cloudInstanceId = ProviderInstanceId.make("codex_cloud");
-    const privateInstanceId = ProviderInstanceId.make("local_private");
-    const dispatched: Array<string> = [];
     const fencingLayer = FencingService.FencingService.layerTest({
       fencedProjectIds: [fencedProjectId],
       fencedThreadIds: [fencedThreadId],
       privateProviderInstanceIds: [privateInstanceId],
     });
-    const layerTest = ThreadManagementService.layer.pipe(
-      Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
-      Layer.provide(
-        Layer.mock(Orchestrator.OrchestratorV2)({
-          getThreadShell: (id) =>
-            Effect.succeed(
-              id === fencedThreadId
-                ? ({
-                    id: fencedThreadId,
-                    projectId: fencedProjectId,
-                    providerInstanceId: privateInstanceId,
-                    modelSelection: { instanceId: privateInstanceId, model: "qwen" },
-                    worktreePath: null,
-                  } as never)
-                : ({
-                    id: openThreadId,
-                    projectId: openProjectId,
-                    providerInstanceId: cloudInstanceId,
-                    modelSelection: { instanceId: cloudInstanceId, model: "gpt-5" },
-                    worktreePath: null,
-                  } as never),
-            ),
-          getThreadRecords: () =>
-            Effect.succeed({
-              thread: {
-                id: openThreadId,
-                projectId: openProjectId,
-                deletedAt: null,
-                worktreePath: null,
-                modelSelection: { instanceId: cloudInstanceId, model: "gpt-5" },
-              },
-            } as unknown as OrchestrationV2ThreadProjection),
-          dispatch: (command) =>
-            Effect.sync(() => {
-              dispatched.push(command.type);
-              return { sequence: 1, storedEvents: [] } as never;
-            }),
-        }),
-      ),
-      Layer.provide(
-        Layer.mock(ProjectStore.ProjectStoreV2)({
-          get: (id) =>
-            Effect.succeed(
-              id === openProjectId
-                ? Option.some({
-                    projectId: openProjectId,
-                    title: "Open Repo",
-                    workspaceRoot: "/workspace/open-repo",
-                    archivedAt: null,
-                    deletedAt: null,
-                  } as never)
-                : Option.none(),
-            ),
-          list: () =>
-            Effect.succeed([
-              {
-                projectId: fencedProjectId,
-                title: "Secret Vault",
-                workspaceRoot: "/workspace/secret-vault",
-                archivedAt: null,
-                deletedAt: null,
-              } as never,
-            ]),
-        }),
-      ),
-      Layer.provide(
-        Layer.mock(ServerEnvironment.ServerEnvironmentIdentity)({
-          getEnvironmentId: Effect.succeed(localEnvId),
-        }),
-      ),
-      Layer.provide(
-        ServerSettings.layerTest({
-          providerInstances: {
-            [cloudInstanceId]: { driver: "codex", displayName: "plus", enabled: true },
-            [privateInstanceId]: { driver: "pi", enabled: true },
-          },
-        }),
-      ),
-      Layer.provide(NodeServices.layer),
-      Layer.provideMerge(fencingLayer),
-      Layer.provideMerge(layerReceiptsTest),
-    );
+    const layerTest = fencedLayer(fencingLayer);
 
     return Effect.gen(function* () {
       const threads = yield* ThreadManagementService.ThreadManagementService;
+
+      const projects = yield* ProjectStore.ProjectStoreV2;
+      const at = DateTime.formatIso(yield* DateTime.now);
+      for (const [projectId, title, workspaceRoot, sequence] of [
+        [openProjectId, "Open Repo", "/workspace/open-repo", 1],
+        [fencedProjectId, "Secret Vault", "/workspace/secret-vault", 2],
+      ] as const) {
+        yield* projects.apply({
+          sequence,
+          eventId: EventId.make(`created:${projectId}`),
+          aggregateKind: "project",
+          aggregateId: projectId,
+          occurredAt: at,
+          commandId: null,
+          causationEventId: null,
+          correlationId: null,
+          metadata: {},
+          type: "project.created",
+          payload: {
+            projectId,
+            title,
+            workspaceRoot,
+            defaultModelSelection: null,
+            scripts: [],
+            createdAt: at,
+            updatedAt: at,
+          },
+        });
+      }
+      yield* seedThread(openThreadId, openProjectId);
+      yield* seedThread(fencedThreadId, fencedProjectId);
 
       // 1. Markdown file/folder link to a fenced project is blocked for cloud providers.
       const linkBlocked = yield* Effect.flip(
@@ -651,12 +637,18 @@ it.effect(
         },
         attachments: [],
         modelSelection: { instanceId: privateInstanceId, model: "qwen" },
-        dispatchMode: { type: "start_immediately" },
+        dispatchMode: { type: "queue_after_active" },
         createdBy: "user",
         creationSource: "web",
       });
 
-      expect(dispatched).toEqual(["message.dispatch", "message.dispatch"]);
+      const projection = yield* (yield* Orchestrator.OrchestratorV2).getThreadProjection(
+        openThreadId,
+      );
+      expect(projection.runs.map((run) => run.userMessageId)).toEqual([
+        "msg:ref-fenced-thread",
+        "msg:ref-fenced-private-ok",
+      ]);
     }).pipe(Effect.provide(layerTest));
   },
 );
@@ -667,49 +659,6 @@ it.effect(
     const openProjectId = ProjectId.make("project:thread-management:fork-open");
     const sourceThreadId = ThreadId.make("thread:thread-management:fork-source");
     const targetThreadId = ThreadId.make("thread:thread-management:fork-target");
-    const cloudInstanceId = ProviderInstanceId.make("codex_cloud");
-    const dispatched: Array<string> = [];
-
-    const makeLayer = (fencingLayer: Layer.Layer<FencingService.FencingService>) =>
-      ThreadManagementService.layer.pipe(
-        Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
-        Layer.provide(
-          Layer.mock(Orchestrator.OrchestratorV2)({
-            getThreadShell: (id) =>
-              Effect.succeed({
-                id,
-                projectId: openProjectId,
-                providerInstanceId: cloudInstanceId,
-                modelSelection: { instanceId: cloudInstanceId, model: "gpt-5" },
-                worktreePath: null,
-              } as never),
-            getThreadRecords: (id) =>
-              Effect.succeed({
-                thread: {
-                  id,
-                  projectId: openProjectId,
-                  deletedAt: null,
-                  worktreePath: null,
-                  modelSelection: { instanceId: cloudInstanceId, model: "gpt-5" },
-                },
-              } as unknown as OrchestrationV2ThreadProjection),
-            dispatch: (command) =>
-              Effect.sync(() => {
-                dispatched.push(command.type);
-                return { sequence: 1, storedEvents: [] } as never;
-              }),
-          }),
-        ),
-        Layer.provide(
-          ServerSettings.layerTest({
-            providerInstances: {
-              [cloudInstanceId]: { driver: "codex", displayName: "plus", enabled: true },
-            },
-          }),
-        ),
-        Layer.provideMerge(fencingLayer),
-        Layer.provideMerge(layerReceiptsTest),
-      );
 
     return Effect.gen(function* () {
       // 1. Forking an explicitly fenced thread in an unfenced project pins fencing on the fork.
@@ -717,6 +666,7 @@ it.effect(
         const threads = yield* ThreadManagementService.ThreadManagementService;
         const fencing = yield* FencingService.FencingService;
 
+        yield* seedForkSource(sourceThreadId, openProjectId);
         yield* threads.dispatch({
           type: "thread.fork",
           commandId: CommandId.make("cmd:fork-fenced-thread"),
@@ -728,7 +678,7 @@ it.effect(
           creationSource: "web",
         });
 
-        expect(dispatched).toEqual(["thread.fork"]);
+        expect((yield* threads.getThreadShell(targetThreadId))?.id).toBe(targetThreadId);
         const targetFence = yield* fencing.resolveThreadFence({
           id: targetThreadId,
           projectId: openProjectId,
@@ -754,7 +704,7 @@ it.effect(
         expect(blocked.message).toContain("fenced");
       }).pipe(
         Effect.provide(
-          makeLayer(
+          fencedLayer(
             FencingService.FencingService.layerTest({
               fencedThreadIds: [sourceThreadId],
             }),
@@ -765,6 +715,7 @@ it.effect(
       // 2. Forking fails closed when fencing state is corrupt.
       yield* Effect.gen(function* () {
         const threads = yield* ThreadManagementService.ThreadManagementService;
+        yield* seedThread(sourceThreadId, openProjectId);
         const rejected = yield* Effect.flip(
           threads.dispatch({
             type: "thread.fork",
@@ -783,7 +734,7 @@ it.effect(
         }
       }).pipe(
         Effect.provide(
-          makeLayer(FencingService.FencingService.layerTest({}, [], { corrupt: true })),
+          fencedLayer(FencingService.FencingService.layerTest({}, [], { corrupt: true })),
         ),
       );
     });
@@ -798,67 +749,26 @@ it.effect(
       const fencedSourceId = ThreadId.make("thread:thread-management:stage1-source");
       const cloudTargetId = ThreadId.make("thread:thread-management:stage1-target");
       const forkTargetId = ThreadId.make("thread:thread-management:stage1-fork-target");
-      const queuedRunId = RunId.make("run:thread-management:stage1-queued");
-      const cloudInstanceId = ProviderInstanceId.make("codex");
-      const privateInstanceId = ProviderInstanceId.make("ollama");
-
-      const makeLayer = (fencingLayer: Layer.Layer<FencingService.FencingService>) =>
-        ThreadManagementService.layer.pipe(
-          Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
-          Layer.provide(
-            Layer.mock(Orchestrator.OrchestratorV2)({
-              getThreadRecords: (threadId) =>
-                Effect.succeed({
-                  thread: {
-                    id: threadId,
-                    projectId,
-                    providerInstanceId: cloudInstanceId,
-                    modelSelection: { instanceId: cloudInstanceId, model: "gpt-5.4" },
-                    worktreePath: null,
-                  },
-                  runs: [
-                    {
-                      id: queuedRunId,
-                      status: "queued",
-                      providerInstanceId: cloudInstanceId,
-                    },
-                  ],
-                } as never),
-              getThreadShell: (threadId) =>
-                Effect.succeed(
-                  threadId === fencedSourceId
-                    ? ({
-                        id: fencedSourceId,
-                        projectId,
-                        providerInstanceId: cloudInstanceId,
-                        modelSelection: { instanceId: cloudInstanceId, model: "gpt-5.4" },
-                        providerInstanceHistory: [privateInstanceId, cloudInstanceId],
-                        worktreePath: null,
-                      } as never)
-                    : null,
-                ),
-              dispatch: () => Effect.succeed({ sequence: 1, storedEvents: [] } as never),
-            }),
-          ),
-          Layer.provide(
-            ServerSettings.layerTest({
-              providerInstances: {
-                [cloudInstanceId]: { driver: "codex", displayName: "plus", enabled: true },
-                [privateInstanceId]: {
-                  driver: "opencode",
-                  displayName: "Local Ollama",
-                  enabled: true,
-                },
-              },
-            }),
-          ),
-          Layer.provideMerge(fencingLayer),
-          Layer.provideMerge(layerReceiptsTest),
-        );
-
       yield* Effect.gen(function* () {
         const threads = yield* ThreadManagementService.ThreadManagementService;
         const fencing = yield* FencingService.FencingService;
+
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* seedForkSource(fencedSourceId, projectId, privateInstanceId);
+        yield* seedThread(cloudTargetId, projectId);
+        yield* orchestrator.dispatch({
+          type: "thread.model-selection.set",
+          commandId: CommandId.make("switch:cloud"),
+          threadId: fencedSourceId,
+          modelSelection: { instanceId: cloudInstanceId, model: "gpt-5" },
+        });
+        yield* seedMessage(fencedSourceId, "active");
+        yield* seedMessage(fencedSourceId, "queued");
+        const projection = yield* orchestrator.getThreadProjection(fencedSourceId);
+        const queuedRunId = projection.runs.find((run) => run.status === "queued")!.id;
+        const shell = yield* threads.getThreadShell(fencedSourceId);
+        expect(shell?.modelSelection.instanceId).toBe(cloudInstanceId);
+        expect(shell?.providerInstanceHistory).toContain(privateInstanceId);
 
         // 1. thread.merge_back from fenced source to cloud target is blocked.
         const mergeBlocked = yield* Effect.flip(
@@ -909,7 +819,7 @@ it.effect(
         expect(forkState.fencedThreadIds).toContain(forkTargetId);
       }).pipe(
         Effect.provide(
-          makeLayer(
+          fencedLayer(
             FencingService.FencingService.layerTest({
               privateProviderInstanceIds: [privateInstanceId],
             }),
