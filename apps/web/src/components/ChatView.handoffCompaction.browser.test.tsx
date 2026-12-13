@@ -17,6 +17,7 @@ import { AppRoot } from "~/AppRoot";
 import "~/components/ChatView";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
+import { refreshFencingSnapshot } from "~/state/fencing";
 import {
   CLAUDE_PROVIDER,
   CODEX_PROVIDER,
@@ -107,7 +108,22 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
   await page.getByRole("button", { name: "Claude Opus 4.6", exact: true }).click();
   // The picker lists only the active provider's models until you search.
   await userEvent.type(page.getByPlaceholder("Search models..."), "GPT-5.4");
+  // A focus refresh failed while the machine was reconnecting. It is back online at selection.
+  const onlineFetch = globalThis.fetch;
+  const outage = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation((input, init) =>
+      String(input).endsWith("/api/fencing")
+        ? Promise.resolve(new Response(null, { status: 503 }))
+        : onlineFetch(input, init),
+    );
+  try {
+    expect(await refreshFencingSnapshot(ENVIRONMENT_ID)).toBeNull();
+  } finally {
+    outage.mockRestore();
+  }
   await page.getByRole("option", { name: "GPT-5.4", exact: false }).click();
+  await expect.element(page.getByText("Privacy status unavailable")).not.toBeInTheDocument();
   await expect.element(page.getByRole("button", { name: "GPT-5.4", exact: true })).toBeVisible();
   await expect.element(compactAndSend).not.toBeInTheDocument();
   // Picking a model leaves the composer's settings menu open.
