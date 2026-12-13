@@ -2600,6 +2600,57 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       }),
   );
 
+  it.effect("refreshes a fenced workspace only through private provider instances", () =>
+    Effect.gen(function* () {
+      const providers = [
+        providerSnapshot({
+          instanceId: antigravityInstanceId,
+          driver: ProviderDriverKind.make("antigravity"),
+        }),
+        providerSnapshot({ instanceId: codexInstanceId, driver: ProviderDriverKind.make("codex") }),
+      ];
+      const scanned: Array<ProviderInstanceId> = [];
+      const parent = parentProjection([]);
+      const dependencies = Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        FencingService.FencingService.layerTest({
+          fencedThreadIds: [parentThreadId],
+          privateProviderInstanceIds: [codexInstanceId],
+        }),
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          getThreadRecords: () =>
+            Effect.succeed({ ...parent, thread: { ...parent.thread, worktreePath: "/private" } }),
+          getThreadShell: (id) => Effect.succeed({ ...liveThreadShell(id), projectId }),
+        }),
+        ServerSettings.layerTest(),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({
+          getProviders: Effect.succeed(providers),
+          invalidateModelCaches: () => Effect.void,
+          refresh: () => Effect.succeed(providers),
+          refreshWorkspaceSnapshot: ({ instanceId }) =>
+            Effect.sync(() => {
+              scanned.push(instanceId);
+              return providers;
+            }),
+        }),
+        adapterRegistryLayer([codexInstanceId, antigravityInstanceId]),
+        Layer.mock(ProjectService.ProjectService)({
+          workspaceScanDirectory: (cwd) => Effect.succeed(cwd),
+        }),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const capabilities = yield* service.capabilities(scope, { refresh: true });
+        assert.deepEqual(scanned, [codexInstanceId]);
+        assert.lengthOf(capabilities.providers, 2);
+      }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
+    }),
+  );
+
   it.effect("re-probes a signed-out provider before reporting it unable to run a child task", () =>
     Effect.gen(function* () {
       const piInstanceId = ProviderInstanceId.make("pi");

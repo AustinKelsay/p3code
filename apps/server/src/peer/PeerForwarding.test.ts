@@ -1138,12 +1138,15 @@ it.effect(
           ),
         ),
       );
-      const launch = (allowCloudFromFenced = false) =>
+      const launch = (allowCloudFromFenced = false, worktree = false) =>
         forwarding.call(scope, ProjectToolkit.tools.t3_thread_launch, box.environmentId, {
           projectId: boxProject,
           title: threadId,
           modelSelection: { instanceId, model: "test" },
           message: allowCloudFromFenced ? "scrubbed" : "secret brief",
+          ...(worktree
+            ? { workspaceStrategy: { type: "worktree" as const, startFromOrigin: true } }
+            : {}),
           allowCloudFromFenced,
           delegatedFrom: { environmentId: laptop.environmentId, threadId, title: threadId },
           clientRequestId: threadId,
@@ -1162,7 +1165,15 @@ it.effect(
         "orchestrator_capabilities",
         "orchestrator_capabilities",
       ]);
+      expect((yield* Effect.flip(launch(true, true))).code).toBe("capability_denied");
+      expect(sent.at(-1)?.tool).toBe("orchestrator_capabilities");
+      expect(sent.at(-1)?.arguments).toEqual({});
       trusted = true;
+      yield* launch(true, true);
+      expect(sent.at(-1)).toMatchObject({
+        requirePrivateProvider: true,
+        arguments: { workspaceStrategy: { type: "worktree", startFromOrigin: true } },
+      });
       yield* launch();
       expect(sent.at(-1)).toMatchObject({
         tool: "t3_thread_launch",

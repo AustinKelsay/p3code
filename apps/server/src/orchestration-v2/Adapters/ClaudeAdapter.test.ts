@@ -2393,6 +2393,7 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
           readonly environment?: NodeJS.ProcessEnv;
           readonly launchArgs?: string;
           readonly browserAccess?: boolean;
+          readonly managedOnly?: boolean;
         }) =>
           Effect.scoped(
             Effect.gen(function* () {
@@ -2409,6 +2410,16 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
               yield* (yield* McpProviderSessions.McpProviderSessions).set(
                 makeMcpSession(h.threadId, {
                   browserToolsAvailable: browserAccess,
+                  ...(opts?.managedOnly
+                    ? {
+                        tools: {
+                          managedOnly: true,
+                          fingerprint: "strict",
+                          disabledSkills: [],
+                          servers: [],
+                        },
+                      }
+                    : {}),
                   capabilities: new Set(
                     browserAccess ? ["orchestration", "preview"] : ["orchestration"],
                   ),
@@ -2458,6 +2469,16 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
         assert.isUndefined(fallback.env?.CLAUDE_CODE_ENABLE_CFC);
 
         assert.isUndefined((yield* opened({ browserAccess: false })).env?.CLAUDE_CODE_ENABLE_CFC);
+        const fenced = yield* opened({ managedOnly: true });
+        assert.isNull(fenced.extraArgs["no-chrome"]);
+        assert.notEqual(fenced.env?.CLAUDE_CODE_ENABLE_CFC, "1");
+        const inherited = yield* opened({
+          managedOnly: true,
+          launchArgs: "--chrome",
+          environment: { CLAUDE_CODE_ENABLE_CFC: "1" },
+        });
+        assert.isNull(inherited.extraArgs["no-chrome"]);
+        assert.notEqual(inherited.env?.CLAUDE_CODE_ENABLE_CFC, "1");
         const optedOut = yield* opened({ launchArgs: "--no-chrome" });
         assert.isUndefined(optedOut.env?.CLAUDE_CODE_ENABLE_CFC);
         assert.isNull(optedOut.extraArgs["no-chrome"]);
