@@ -1,7 +1,13 @@
+import { RemoteEnvironmentAuthorization } from "@t3tools/client-runtime/authorization";
+import { ManagedRelay } from "@t3tools/client-runtime/relay";
 import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import { AsyncResult } from "effect/reactivity";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 import { environmentSession } from "./session";
@@ -202,6 +208,74 @@ describe("web fencing state", () => {
 
     await Promise.all([first, second]);
     expect(readFencingSnapshot(remoteEnv).state.fencedProjectIds).toEqual(["proj-a", "proj-b"]);
+  });
+
+  it("reads and updates privacy over a direct key-bound link with a fresh proof per request", async () => {
+    const id = EnvironmentId.make("env-direct");
+    const base = "https://direct.example.test";
+    const directConnection = { connectionId: "paired", httpBaseUrl: base };
+    const auth = {
+      _tag: "Dpop" as const,
+      accessToken: "old",
+      expiresAtEpochMs: 0,
+      directConnection,
+    };
+    const snapshot = {
+      state: {
+        privateProviderInstanceIds: [],
+        cloudProviderInstanceIds: [],
+        fencedProjectIds: [],
+        fencedThreadIds: [],
+        unfencedThreadIds: [],
+      },
+      defaultPrivateProviderInstanceIds: [],
+    };
+    const fetchMock = vi.fn<typeof fetch>(async () => Response.json(snapshot));
+    vi.stubGlobal("fetch", fetchMock);
+    const unexpected = () => Effect.die("Unexpected connection or relay request");
+    const renew = vi.fn(() => Effect.succeed({ ...auth, accessToken: "fresh" }));
+    const proof = vi.fn(({ method }: { method: string }) => Effect.succeed("proof-" + method));
+    const services = Context.make(RemoteEnvironmentAuthorization, {
+      authorizeDirectDpopHttp: renew,
+      authorizeBearer: unexpected,
+      authorizeDpop: unexpected,
+      authorizeDirectDpop: unexpected,
+      authorizeDpopHttp: unexpected,
+      rememberCheckedDescriptor: unexpected,
+      renewDpopBeforeExpiry: unexpected,
+    }).pipe(
+      Context.add(ManagedRelay.ManagedRelayDpopSigner, {
+        thumbprint: Effect.succeed("thumbprint"),
+        createProof: proof,
+      }),
+    );
+    const prepared = {
+      environmentId: id,
+      httpBaseUrl: base,
+      httpAuthorization: auth,
+      target: { _tag: "BearerConnectionTarget", environmentId: id, connectionId: "paired" },
+    };
+    vi.spyOn(appAtomRegistry, "get").mockImplementation((atom: unknown) => {
+      if (atom === connectionAtomRuntime) return AsyncResult.success(services);
+      if (atom === primaryEnvironmentIdAtom) return primaryEnv;
+      if (atom === environmentSession.preparedConnectionValueAtom(id)) return Option.some(prepared);
+      return Option.none();
+    });
+    expect(await refreshFencingSnapshot(id)).toEqual(snapshot);
+    expect(await setProjectFenced(id, "proj", true)).toEqual(snapshot);
+    expect(renew).toHaveBeenCalledWith(directConnection);
+    for (const [i, method] of ["GET", "POST"].entries()) {
+      const url = base + "/api/fencing";
+      expect(proof).toHaveBeenNthCalledWith(i + 1, { method, url, accessToken: "fresh" });
+      const [target, init] = fetchMock.mock.calls[i]!;
+      expect(target).toBe(url);
+      expect(init).toMatchObject({ method, credentials: "omit", redirect: "error" });
+      expect(new Headers(init?.headers).get("Authorization")).toBe("DPoP fresh");
+      expect(new Headers(init?.headers).get("DPoP")).toBe("proof-" + method);
+    }
+    prepared.httpBaseUrl = "https://unrelated.example.test";
+    expect(await setProjectFenced(id, "proj", true)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("refuses to send the primary desktop bearer to a remote DPoP environment", async () => {
