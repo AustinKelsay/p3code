@@ -25,7 +25,7 @@ For the core rule behind hard blocks vs. user warnings, see [`FENCING_PHILOSOPHY
 
 - The server and web app now use the same privacy rules. Provider sessions, turn starts and background generation require the policy service. A session cannot start without a readable thread. Missing policy blocks external MCP tools.
 - Project locks describe the default across all checkouts. Partial coverage, unavailable status and explicit thread exceptions have distinct indicators. The existing privacy file and individual provider grants remain in place.
-- Confirming a cloud send covers the listed thread references and chosen provider for that message. It cannot clear a protected folder check. Remote thread references require confirmation because the receiving server cannot verify the other machine’s lock. Upgrade clients and server together. Older clients’ blanket approvals are ignored.
+- Confirming a cloud send covers the listed thread references and chosen provider for that message. It cannot clear a protected folder check. The composer rechecks remote threads on send and asks only about fenced or unverified references, including new thread launches, replies, linked subagents, queued message edits and multi-model sends. Upgrade clients and server together. Older clients’ blanket approvals are ignored.
 - Moving a draft keeps its model choices while privacy settings load. Multi-model sends recheck the destination and ask about cloud providers at send time, so an old selection cannot authorize a new exception.
 - Nightly sync checks [privacy coverage](./FENCING_PHILOSOPHY.md#nightly-review) before building or reusing builds. The normal release path runs the guardrails and finishes requested platform builds before pushing.
 

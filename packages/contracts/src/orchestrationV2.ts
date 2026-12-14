@@ -116,8 +116,8 @@ export type OrchestrationV2CreationSource = typeof OrchestrationV2CreationSource
 export const OrchestrationV2ThreadHistoryOrigin = Schema.Literals(["native", "v1_import"]);
 export type OrchestrationV2ThreadHistoryOrigin = typeof OrchestrationV2ThreadHistoryOrigin.Type;
 
-// A user may approve specific thread references for this send. A legacy blanket
-// approval is intentionally ignored and cannot authorize project paths.
+// Scoped to one user send. The composer verifies open remote references and asks
+// before including fenced or unverified ones. This never authorizes project paths.
 export const FencedReferenceApproval = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   references: Schema.Array(Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId })),
@@ -3692,7 +3692,7 @@ export const OrchestrationV2Command = Schema.Union([
         senderThreadId: Schema.optional(ThreadId),
         linkedSender: Schema.optional(OrchestrationV2LinkedSender),
         outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
-        /** Set only after explicit human confirmation in the UI when sharing fenced context to a cloud provider. */
+        /** Covers verified open remote references and explicitly confirmed fenced or unverified references. */
         fencedReferenceApproval: Schema.optional(FencedReferenceApproval),
         workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
       }),
@@ -3978,7 +3978,7 @@ export const OrchestrationV2Command = Schema.Union([
     freshContext: Schema.optional(Schema.Boolean),
     /** Asks the run for a result as data matching this JSON Schema. Never steers. */
     outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
-    /** Set only after explicit human confirmation in the UI when sharing fenced context to a cloud provider. */
+    /** Covers verified open remote references and explicitly confirmed fenced or unverified references. */
     fencedReferenceApproval: Schema.optional(FencedReferenceApproval),
     commandId: CommandId,
     threadId: ThreadId,
@@ -4100,12 +4100,17 @@ export const OrchestrationV2Command = Schema.Union([
     type: Schema.Literal("queued-run.edit"),
     modelSelection: Schema.optional(ModelSelection),
     context: Schema.optional(OrchestrationMessageContext),
+    /** Covers verified open remote references and explicitly confirmed fenced or unverified references. */
+    fencedReferenceApproval: Schema.optional(FencedReferenceApproval),
     commandId: CommandId,
     threadId: ThreadId,
     runId: RunId,
     text: Schema.String,
     // Replaces all attachments; absent preserves them for older clients editing text.
     attachments: Schema.optional(Schema.Array(ChatAttachment)),
+    /** Who edited the queued run, stamped by the server. Absent when the caller is unknown. */
+    createdBy: Schema.optional(OrchestrationV2Actor),
+    creationSource: Schema.optional(OrchestrationV2CreationSource),
   }),
   Schema.Struct({
     type: Schema.Literal("runtime-request.respond"),

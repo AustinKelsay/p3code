@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { RemoteEnvironmentAuthorization } from "@t3tools/client-runtime/authorization";
 import {
   credentialConnectionId,
@@ -25,7 +26,8 @@ import { readDesktopPrimaryBearerToken } from "../environments/primary/desktopAu
 import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary/target";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readPrimaryEnvironmentId, useEnvironmentHttpBaseUrl } from "./environments";
-import { environmentSession } from "./session";
+import { environmentIdsKey } from "./environmentAtomList";
+import { environmentSession, preparedConnectionsAtom } from "./session";
 
 export interface FencingState extends FenceRules {
   /** Dedicated private text generation model override for fenced threads/projects. */
@@ -389,7 +391,23 @@ export function useFencingSnapshots(
   environmentIds: ReadonlyArray<EnvironmentId>,
 ): Readonly<Record<string, FencingSnapshot>> {
   const snapshotsByEnv = useFencingStore((state) => state.snapshotsByEnv);
-  const key = environmentIds.join("\0");
+  const preparedConnections = useAtomValue(
+    preparedConnectionsAtom(environmentIdsKey(environmentIds)),
+  );
+  const readyIds: Array<EnvironmentId> = [];
+  for (let i = 0; i < environmentIds.length; i++) {
+    const id = environmentIds[i]!;
+    const prepared = preparedConnections[i];
+    if (
+      prepared !== undefined &&
+      Option.isSome(prepared) &&
+      prepared.value.httpBaseUrl &&
+      !readyIds.includes(id)
+    ) {
+      readyIds.push(id);
+    }
+  }
+  const key = readyIds.join("\0");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- share server privacy subscriptions across grouped projects
   useEffect(() => {
     if (!key) return;

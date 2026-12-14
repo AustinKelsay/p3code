@@ -111,15 +111,9 @@ import {
   previewAnnotationContextReference,
   responseContextReference,
 } from "../../lib/composerContextRecords";
-import { readLocalApi } from "../../localApi";
-import { readThreadShells } from "../../state/entities";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
-import {
-  isProviderPrivateInSnapshot,
-  readFencingSnapshot,
-  setThreadFencedDetailed,
-} from "../../state/fencing";
-import { findFencedContextReferences } from "./fencedContextReferences.logic";
+import { readFencingSnapshot, setThreadFencedDetailed } from "../../state/fencing";
+import { prepareContextReferenceApprovals } from "./fencedContextReferences.logic";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { startComposerTurn, threadEnvironment } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
@@ -1511,44 +1505,28 @@ export function useComposerSend(input: ComposerSendInput) {
       }
     }
     let fencedReferenceApproval: FencedReferenceApproval | undefined;
-    if (
-      multipleModelSelections === null &&
-      !isProviderPrivateInSnapshot(
-        readFencingSnapshot(environmentId),
-        ctxSelectedModelSelection.instanceId,
-      )
-    ) {
-      const fencedRefs = findFencedContextReferences({
+    if (multipleModelSelections === null && outgoingMessageContext) {
+      const approvals = await prepareContextReferenceApprovals({
         currentEnvironmentId: environmentId,
         currentThreadId: isLocalDraftThread ? null : threadIdForSend,
-        records: outgoingMessageContext?.records ?? [],
-        allShells: readThreadShells(),
-        getSnapshot: readFencingSnapshot,
+        records: outgoingMessageContext.records,
+        providerInstanceIds: [ctxSelectedModelSelection.instanceId],
       });
-      if (fencedRefs.length > 0) {
-        const titles = fencedRefs.map((ref) => ref.title.replace(/[\r\n]+/g, " ")).join(", ");
-        const promptText = m(
-          msg`Share context from these fenced or remote threads with cloud provider "${{ provider: ctxSelectedModelSelection.instanceId }}" for this message only? ${{ titles }}`,
-        );
-        const api = readLocalApi();
-        const confirmed = await (api
-          ? api.dialogs.confirm(promptText)
-          : Promise.resolve(typeof window !== "undefined" ? window.confirm(promptText) : false));
-        if (!confirmed) {
-          sendInFlightRef.current = false;
-          setDockedDraftHeroThreadKey((currentThreadKey) =>
-            currentThreadKey === activeThreadKey ? null : currentThreadKey,
+      const changed = draftChangedDuringPreparation();
+      if (!approvals || changed) {
+        sendInFlightRef.current = false;
+        if (changed) {
+          setThreadError(
+            threadIdForSend,
+            m(msg("Draft changed while preparing this message. Review it and send again.")),
           );
-          return;
         }
-        fencedReferenceApproval = {
-          providerInstanceId: ctxSelectedModelSelection.instanceId,
-          references: fencedRefs.map(({ environmentId, threadId }) => ({
-            environmentId,
-            threadId,
-          })),
-        };
+        setDockedDraftHeroThreadKey((currentThreadKey) =>
+          currentThreadKey === activeThreadKey ? null : currentThreadKey,
+        );
+        return;
       }
+      fencedReferenceApproval = approvals.get(ctxSelectedModelSelection.instanceId);
     }
     if (isLocalDraftThread && multipleModelSelections === null && draftThread?.fenced === true) {
       const fenceOutcome = await setThreadFencedDetailed(environmentId, threadIdForSend, true);
