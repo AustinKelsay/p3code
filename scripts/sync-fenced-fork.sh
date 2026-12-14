@@ -13,6 +13,7 @@ set -euo pipefail
 #   ./scripts/sync-fenced-fork.sh --no-sync --deploy
 #                                                  # skip git rebase; build + deploy current HEAD
 #   ./scripts/sync-fenced-fork.sh --install-local  # install latest built DMG into /Applications/P3 Code.app
+#   ./scripts/sync-fenced-fork.sh --restart-local  # wait, cleanly quit P3 Code, install latest DMG, and reopen
 #   ./scripts/sync-fenced-fork.sh --ultra-desktop  # build & install native Linux P3-Code.AppImage on plebdev-ultra
 #   ./scripts/sync-fenced-fork.sh --skip-ultra-desktop
 #                                                  # skip Ultra desktop AppImage during --deploy
@@ -35,6 +36,8 @@ DO_DEPLOY=0
 INCLUDE_BOTS=0
 SKIP_BUILD=0
 INSTALL_LOCAL_ONLY=0
+RESTART_LOCAL_ONLY=0
+RESTART_DELAY=15
 ULTRA_DESKTOP_ONLY=0
 SKIP_ULTRA_DESKTOP=0
 PUSH_ORIGIN=0
@@ -55,6 +58,15 @@ while [[ $# -gt 0 ]]; do
       BUILD_DMG=1
       ;;
     --install-local) INSTALL_LOCAL_ONLY=1 ;;
+    --restart-local) RESTART_LOCAL_ONLY=1 ;;
+    --delay)
+      shift
+      RESTART_DELAY="${1:-}"
+      if ! [[ "$RESTART_DELAY" =~ ^[0-9]+$ ]]; then
+        echo "--delay requires a non-negative integer (seconds)" >&2
+        exit 1
+      fi
+      ;;
     --ultra-desktop) ULTRA_DESKTOP_ONLY=1 ;;
     --skip-ultra-desktop) SKIP_ULTRA_DESKTOP=1 ;;
     --push) PUSH_ORIGIN=1 ;;
@@ -100,19 +112,31 @@ ensure_sea_node() {
   export PATH="$REPO_ROOT/node_modules/.bin:$NODE_SEA_DIR/bin:$PATH"
 }
 
+is_local_app_running() {
+  # On macOS pgrep -f can miss Electron even when ps shows the executable.
+  local executable="/Applications/P3 Code.app/Contents/MacOS/P3 Code" running
+  if ! running="$(ps -axo comm=)"; then
+    return 2
+  fi
+  if grep -Fx "$executable" <<<"$running" >/dev/null || pgrep -f "$executable" >/dev/null 2>&1; then
+    return 0
+  fi
+  return 1
+}
+
 install_local_app() {
   local dmg="$1"
   if [[ ! -f "$dmg" ]]; then
     echo "DMG not found: $dmg" >&2
     exit 1
   fi
-  # On macOS pgrep -f can miss Electron even when ps shows the executable.
-  local executable="/Applications/P3 Code.app/Contents/MacOS/P3 Code" running
-  if ! running="$(ps -axo comm=)"; then
+  local running_rc=0
+  is_local_app_running || running_rc=$?
+  if [[ "$running_rc" -eq 2 ]]; then
     echo "==> Could not check running apps. Skipping local install."
     return 0
   fi
-  if grep -Fx "$executable" <<<"$running" >/dev/null || pgrep -f "$executable" >/dev/null 2>&1; then
+  if [[ "$running_rc" -eq 0 ]]; then
     echo "==> P3 Code.app is currently running locally; skipping live overwrite of /Applications/P3 Code.app."
     echo "    Quit P3 Code.app, then run:"
     echo "      $REPO_ROOT/scripts/sync-fenced-fork.sh --install-local"
@@ -128,9 +152,54 @@ install_local_app() {
   echo "    Installed /Applications/P3 Code.app"
 }
 
+restart_local_app() {
+  local dmg="$1"
+  if [[ ! -f "$dmg" ]]; then
+    echo "DMG not found: $dmg" >&2
+    exit 1
+  fi
+  if [[ "$RESTART_DELAY" -gt 0 ]]; then
+    echo "==> Waiting ${RESTART_DELAY}s before quitting P3 Code.app..."
+    sleep "$RESTART_DELAY"
+  fi
+  local running_rc=0
+  is_local_app_running || running_rc=$?
+  if [[ "$running_rc" -eq 2 ]]; then
+    echo "==> Could not check running apps. Skipping local restart." >&2
+    exit 1
+  fi
+  if [[ "$running_rc" -eq 0 ]]; then
+    echo "==> Requesting clean quit of P3 Code.app..."
+    osascript -e 'tell application "P3 Code" to quit' >/dev/null 2>&1 || true
+    local waited=0
+    while [[ "$waited" -lt 30 ]]; do
+      running_rc=0
+      is_local_app_running || running_rc=$?
+      if [[ "$running_rc" -eq 1 ]]; then
+        break
+      fi
+      sleep 1
+      waited=$((waited + 1))
+    done
+    if [[ "$running_rc" -ne 1 ]]; then
+      echo "==> P3 Code.app did not exit within 30s; skipping overwrite (never force-killing)." >&2
+      exit 1
+    fi
+  fi
+  install_local_app "$dmg"
+  echo "==> Reopening /Applications/P3 Code.app..."
+  open -a "/Applications/P3 Code.app"
+}
+
 if [[ "$INSTALL_LOCAL_ONLY" -eq 1 ]]; then
   VERSION="$(node -p "require('./apps/server/package.json').version")"
   install_local_app "$REPO_ROOT/release/P3-Code-${VERSION}-arm64.dmg"
+  exit 0
+fi
+
+if [[ "$RESTART_LOCAL_ONLY" -eq 1 ]]; then
+  VERSION="$(node -p "require('./apps/server/package.json').version")"
+  restart_local_app "$REPO_ROOT/release/P3-Code-${VERSION}-arm64.dmg"
   exit 0
 fi
 
@@ -482,12 +551,28 @@ fi
 
 deploy_mac_mini() {
   echo "==> Deploying to mac-mini..."
-  local mnt="/tmp/p3code-dmg-macmini-$$"
-  mkdir -p "$mnt"
-  hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$DMG_PATH" >/dev/null
-  rsync -az --delete "$mnt/P3 Code.app/" "mac-mini:'/Applications/P3 Code.app/'"
-  hdiutil detach "$mnt" -quiet >/dev/null 2>&1 || true
-  rmdir "$mnt" 2>/dev/null || true
+  local remote_app_state="unknown"
+  remote_app_state="$(ssh mac-mini '
+    executable="/Applications/P3 Code.app/Contents/MacOS/P3 Code"
+    running="$(ps -axo comm=)" || exit 2
+    if grep -Fx "$executable" <<<"$running" >/dev/null || pgrep -f "$executable" >/dev/null 2>&1; then
+      echo "running"
+    else
+      echo "stopped"
+    fi
+  ' 2>/dev/null || echo "unknown")"
+  if [[ "$remote_app_state" == "stopped" ]]; then
+    local mnt="/tmp/p3code-dmg-macmini-$$"
+    mkdir -p "$mnt"
+    hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$DMG_PATH" >/dev/null
+    rsync -az --delete "$mnt/P3 Code.app/" "mac-mini:'/Applications/P3 Code.app/'"
+    hdiutil detach "$mnt" -quiet >/dev/null 2>&1 || true
+    rmdir "$mnt" 2>/dev/null || true
+  elif [[ "$remote_app_state" == "running" ]]; then
+    echo "==> P3 Code.app is currently running on mac-mini; skipping live overwrite of /Applications/P3 Code.app."
+  else
+    echo "==> Could not check running apps on mac-mini; skipping live overwrite of /Applications/P3 Code.app."
+  fi
 
   ssh mac-mini "mkdir -p ~/.cache/p3code"
   scp "$MAC_ARCHIVE" "mac-mini:~/.cache/p3code/t3-darwin-arm64.tar.gz"
