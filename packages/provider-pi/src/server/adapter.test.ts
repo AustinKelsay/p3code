@@ -3282,6 +3282,86 @@ describe("PiAdapter", () => {
   );
 
   piTest(
+    "keeps --no-mcp and --no-extensions on both suggestion and bare compaction copies when managedOnly is set",
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped();
+      const sessionFile = `${dir}/live.jsonl`;
+      const live = [
+        JSON.stringify({ type: "session", version: 3, id: "s", cwd: dir }),
+        JSON.stringify(sessionMessage("u1", null, "user", 1)),
+        JSON.stringify(sessionMessage("a1", "u1", "assistant", 2)),
+        "",
+      ].join("\n");
+      yield* fs.writeFileString(sessionFile, live);
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("environment-pi-fenced"),
+        threadId: THREAD_ID,
+        providerSessionId: "mcp-session-pi-fenced",
+        providerInstanceId: PI_INSTANCE_ID,
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer secret-pi-token",
+        browserToolsAvailable: false,
+        tools: { managedOnly: true, servers: [], disabledSkills: [], fingerprint: "strict" },
+      });
+      const model = { provider: "openai", id: "model-a", contextWindow: 200_000 };
+      const fake = yield* makeFakePi({ initialSessionFile: sessionFile });
+      const forkFake = yield* makeFakePi({
+        onPrompt: (_record, emit) =>
+          Effect.forEach([pi.assistantEnd("run tests"), pi.settled()], (event) => emit(event), {
+            discard: true,
+          }),
+        override: (req, res) =>
+          Effect.succeed(
+            req["type"] === "compact"
+              ? {
+                  ...res,
+                  data: {
+                    summary: "Compacted fenced summary",
+                    firstKeptEntryId: "a1",
+                    tokensBefore: 120_000,
+                    estimatedTokensAfter: 30_000,
+                  },
+                }
+              : res,
+          ),
+      });
+      const { harness, thread } = yield* openPi({
+        fake,
+        forkFake,
+        model: "openai/model-a",
+        promptSuggestions: Effect.succeed(true),
+        backgroundCompaction: Effect.succeed(true),
+      });
+
+      // 1. Live-like prompt suggestion copy preserves --no-mcp and --no-extensions.
+      const turn = yield* thread.startTurn("Check privacy boundaries.");
+      yield* fake.takeRequest("prompt");
+      yield* fake.emitTurnEnd();
+      assert.equal((yield* turn.awaitTerminal()).status, "completed");
+      yield* harness.awaitEventOf("prompt_suggestion.updated");
+      const suggestionSpawn = forkFake.lastSpawn();
+      assert.include(suggestionSpawn.args, "--no-mcp");
+      assert.include(suggestionSpawn.args, "--no-extensions");
+
+      // 2. Bare compaction copy keeps --no-mcp/--no-extensions/--no-tools and omits T3 MCP credentials.
+      fake.queueState({ sessionFile, model });
+      fake.queueState({ sessionFile, model });
+      const prepared = yield* harness.session.prepareCompaction!({
+        providerThread: thread.currentProviderThread(),
+        modelSelection: sel("openai/model-a"),
+      });
+      assert.isNotNull(prepared);
+      const compactionSpawn = forkFake.lastSpawn();
+      assert.include(compactionSpawn.args, "--no-mcp");
+      assert.include(compactionSpawn.args, "--no-extensions");
+      assert.include(compactionSpawn.args, "--no-tools");
+      assert.isUndefined(compactionSpawn.env["T3_MCP_BEARER_TOKEN"]);
+      assert.isUndefined(compactionSpawn.env["T3_MCP_URL"]);
+    }),
+  );
+
+  piTest(
     "compacts a copy of the live session in another Pi and hands the result to the live one",
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
