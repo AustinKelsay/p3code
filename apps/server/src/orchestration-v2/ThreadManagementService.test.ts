@@ -583,6 +583,71 @@ it.effect(
         threads.dispatch({ ...approved, text: "See [vault](/workspace/secret-vault/keys.txt)" }),
       );
       expect(pathError.message).toContain('fenced project "Secret Vault"');
+      const remoteRef = { environmentId: EnvironmentId.make("env:remote"), threadId: openThreadId };
+      const remoteApproval = { providerInstanceId: cloudInstanceId, references: [remoteRef] };
+      const remoteRecord = { ...referenceMessage.context.records[0], ...remoteRef };
+      const reply = {
+        version: 1,
+        kind: "response",
+        contextId: ComposerContextId.make("ctx-response"),
+        label: "Reply",
+        itemId: TurnItemId.make("item:reply"),
+        citation: {
+          version: 1,
+          ...remoteRef,
+          messageId: MessageId.make("msg:reply"),
+          text: "Hi",
+          start: 0,
+          end: 2,
+          prefix: "",
+          suffix: "",
+        },
+      } as const;
+      for (const record of [
+        remoteRecord,
+        reply,
+        {
+          ...reply,
+          citation: { ...reply.citation, environmentId: localEnvId },
+          subagents: [{ ...remoteRef, title: "Linked task" }],
+        },
+        { ...remoteRecord, environmentId: localEnvId, threadId: ThreadId.make("missing") },
+      ]) {
+        const unapproved = yield* Effect.flip(
+          threads.dispatch({
+            ...referenceMessage,
+            context: { version: 1, records: [record] },
+          }),
+        );
+        expect(unapproved.message).toContain("Could not verify privacy");
+      }
+      const remoteCreate = {
+        type: "thread.create",
+        commandId: CommandId.make("cmd:remote-create"),
+        threadId: ThreadId.make("thread:remote-create"),
+        projectId: openProjectId,
+        title: "Remote quote",
+        modelSelection: referenceMessage.modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+        initialMessage: {
+          messageId: MessageId.make("msg:remote-create"),
+          text: "See earlier thread.",
+          attachments: [],
+          context: { version: 1, records: [remoteRecord] },
+          fencedReferenceApproval: remoteApproval,
+        },
+      } as const;
+      const agentCreate = yield* Effect.flip(
+        threads.dispatch({ ...remoteCreate, createdBy: "agent" }),
+      );
+      expect(agentCreate.message).toContain("Could not verify privacy");
+      yield* threads.dispatch(remoteCreate);
+
       yield* threads.dispatch(approved);
 
       // 4. Editing a queued run to add a fenced project link is also blocked on cloud providers.
@@ -596,6 +661,45 @@ it.effect(
         }),
       );
       expect(editBlocked.message).toContain('fenced project "Secret Vault"');
+
+      // Queued edits referencing remote threads require user-stamped scoped approval.
+      yield* threads.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("cmd:queue-for-edit"),
+        threadId: openThreadId,
+        messageId: MessageId.make("msg:queue-for-edit"),
+        text: "Queued follow-up",
+        attachments: [],
+        modelSelection: { instanceId: cloudInstanceId, model: "gpt-5" },
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const queuedRunId = (yield* (yield* Orchestrator.OrchestratorV2).getThreadProjection(
+        openThreadId,
+      )).runs.find((run) => run.userMessageId === "msg:queue-for-edit")!.id;
+      const remoteEditBase = {
+        type: "queued-run.edit",
+        commandId: CommandId.make("cmd:edit-ref-remote"),
+        threadId: openThreadId,
+        runId: queuedRunId,
+        text: "See earlier remote thread.",
+        context: { version: 1, records: [remoteRecord] },
+      } as const;
+      for (const blockedEdit of [
+        remoteEditBase,
+        { ...remoteEditBase, fencedReferenceApproval: remoteApproval },
+        { ...remoteEditBase, fencedReferenceApproval: remoteApproval, createdBy: "agent" as const },
+      ]) {
+        const error = yield* Effect.flip(threads.dispatch(blockedEdit));
+        expect(error.message).toContain("Could not verify privacy");
+      }
+      yield* threads.dispatch(
+        ThreadManagementService.withCreationProvenance(
+          { ...remoteEditBase, fencedReferenceApproval: remoteApproval },
+          { createdBy: "user", creationSource: "web" },
+        ),
+      );
 
       // 5. The same fenced project & thread references succeed when targeting a private provider.
       yield* threads.dispatch({
@@ -630,6 +734,7 @@ it.effect(
       );
       expect(projection.runs.map((run) => run.userMessageId)).toEqual([
         "msg:ref-fenced-thread",
+        "msg:queue-for-edit",
         "msg:ref-fenced-private-ok",
       ]);
     }).pipe(Effect.provide(layerTest));
