@@ -3425,7 +3425,9 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
               }
             : {
                 environment: options.environment,
-                mcpSession: undefined,
+                // Keep mcpSession so managedOnly fenced sessions still pass --no-mcp;
+                // disableExtensions/extensionPath: undefined keeps T3 MCP credentials out.
+                mcpSession,
                 extensionPath: undefined,
                 disableExtensions: true,
                 disableTools: true,
