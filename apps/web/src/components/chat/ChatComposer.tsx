@@ -94,6 +94,7 @@ import {
   resolveLocalFilePath,
 } from "./folderDrop";
 import { splitTransferredFiles } from "./workspaceFileDrop";
+import { contextThreadReferences } from "@t3tools/shared/fencingPolicy";
 import { createModelSelection, normalizeModelSlug } from "@t3tools/shared/model";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
 import {
@@ -211,7 +212,7 @@ import {
   useFencingSnapshots,
 } from "../../state/fencing";
 import { useThreadShells } from "../../state/entities";
-import { findFencedContextReferences } from "./fencedContextReferences.logic";
+import { classifyContextReferences } from "./fencedContextReferences.logic";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { shortcutLabelForCommand, type ShortcutMatchContext } from "../../keybindings";
 import {
@@ -2350,26 +2351,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     );
   const fencingSnapshot = useFencingSnapshot(environmentId);
   const allThreadShells = useThreadShells();
-  const referencedEnvIds = [
-    ...new Set([environmentId, ...composerThreadContexts.map((record) => record.environmentId)]),
-  ];
+  const references = contextThreadReferences([
+    ...composerThreadContexts,
+    ...(composerDraft.replyTo ? [composerDraft.replyTo] : []),
+  ]);
+  const referencedEnvIds = [...new Set(references.map((ref) => ref.environmentId))];
   const referencedFencingSnapshots = useFencingSnapshots(referencedEnvIds);
-  const selectedModelIsPrivate = isProviderPrivateInSnapshot(
-    fencingSnapshot,
-    selectedModelSelection.instanceId,
+  const sendsToCloud = (multipleModelSelections ?? [selectedModelSelection]).some(
+    (selection) => !isProviderPrivateInSnapshot(fencingSnapshot, selection.instanceId),
   );
-  const fencedContextReferences = selectedModelIsPrivate
-    ? []
-    : findFencedContextReferences({
+  const fencedContextReferences = sendsToCloud
+    ? classifyContextReferences({
         currentEnvironmentId: environmentId,
-        currentThreadId: activeThreadId,
-        records: [
-          ...composerThreadContexts,
-          ...(composerDraft.replyTo ? [composerDraft.replyTo] : []),
-        ],
+        currentThreadId: routeKind === "draft" ? null : activeThreadId,
+        references,
         allShells: allThreadShells,
         getSnapshot: (envId) => referencedFencingSnapshots[envId],
-      });
+      }).warnings
+    : [];
   const draftFenced = useComposerDraftStore((store) =>
     draftId ? store.getDraftSession(draftId)?.fenced === true : false,
   );
@@ -5171,7 +5170,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 >
                   <ShieldAlertIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
                   <span>
-                    {gt`Includes fenced or remote context (${{ titles: fencedContextReferences.map((ref) => ref.title).join(", ") }}). Sending will share it with a non-private cloud provider.`}
+                    {gt`Includes fenced or unverified context (${{ titles: fencedContextReferences.map((ref) => ref.title).join(", ") }}). Sending will share it with a non-private cloud provider.`}
                   </span>
                 </div>
               ) : null}

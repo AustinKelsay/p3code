@@ -47,6 +47,7 @@ import {
   restoreComposerDraft,
   startFanoutThread,
 } from "./chatViewSend";
+import { prepareContextReferenceApprovals } from "./fencedContextReferences.logic";
 import type { useLocalDispatchState } from "./useLocalDispatchState";
 
 interface MultipleModelSendInput {
@@ -156,6 +157,16 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
         const confirmed = api ? await api.dialogs.confirm(prompt) : window.confirm(prompt);
         if (!confirmed) return;
       }
+      const context = buildOutgoingMessageContext(
+        boundAttachmentIds(attachments, attachmentsSnapshot),
+      );
+      const approvals = await prepareContextReferenceApprovals({
+        currentEnvironmentId: environmentId,
+        currentThreadId: null,
+        records: context?.records ?? [],
+        providerInstanceIds: targets.map((target) => target.selection.instanceId),
+      });
+      if (!approvals) return;
       if (!isCurrentSend() || currentRouteThreadKeyRef.current !== routeThreadKey) return;
       if (draftChangedDuringPreparation())
         throw new Error(
@@ -163,9 +174,6 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
         );
       const fileBlockReason = readFileBlockReason();
       if (fileBlockReason !== null) throw new Error(fileBlockReason);
-      const context = buildOutgoingMessageContext(
-        boundAttachmentIds(attachments, attachmentsSnapshot),
-      );
       const title = deriveComposerSendTitle(sendSnapshot, m);
       clearComposerDraftContent(composerDraftTarget);
       if (currentRouteThreadKeyRef.current === routeThreadKey) {
@@ -206,6 +214,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                 );
                 if (!outcome.ok) throw new Error(`${outcome.environmentLabel}: ${outcome.error}`);
               }
+              const fencedReferenceApproval = approvals.get(target.selection.instanceId);
               return startThreadTurn({
                 environmentId,
                 input: {
@@ -220,6 +229,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                     }),
                   },
                   modelSelection: target.selection,
+                  ...(fencedReferenceApproval ? { fencedReferenceApproval } : {}),
                   titleSeed: title,
                   runtimeMode,
                   interactionMode: DEFAULT_INTERACTION_MODE,

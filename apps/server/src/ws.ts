@@ -3813,6 +3813,12 @@ const layerWsRpc = (
                                 ...(input.initialMessage.context === undefined
                                   ? {}
                                   : { context: input.initialMessage.context }),
+                                ...(input.initialMessage.fencedReferenceApproval === undefined
+                                  ? {}
+                                  : {
+                                      fencedReferenceApproval:
+                                        input.initialMessage.fencedReferenceApproval,
+                                    }),
                               },
                             }),
                         createdBy: "user",

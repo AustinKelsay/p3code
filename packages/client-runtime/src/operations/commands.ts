@@ -239,7 +239,7 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
   readonly dispatchMode?: "auto" | "queue" | "steer" | "restart" | "start";
   /** Start a new provider session; needs the server's `freshContext` capability. */
   readonly freshContext?: boolean;
-  /** Set only after explicit human confirmation when sending fenced thread references to a cloud provider. */
+  /** Covers verified open remote references and explicitly confirmed fenced or unverified references. */
   readonly fencedReferenceApproval?: FencedReferenceApproval;
   /** Defaults to true. Callers with their own retry queue opt out so a dead socket fails fast. */
   readonly resendAfterSocketLoss?: boolean;
@@ -325,6 +325,8 @@ export interface RetryWorkspacePreparationInput extends ThreadCommandInput {
 
 export interface EditQueuedRunInput extends ThreadCommandInput {
   readonly modelSelection?: ModelSelection;
+  /** Covers verified open remote references and explicitly confirmed fenced or unverified references. */
+  readonly fencedReferenceApproval?: FencedReferenceApproval;
   readonly runId: RunId;
   readonly text: string;
   /**
@@ -1367,6 +1369,9 @@ export const editQueuedRun = Effect.fn("EnvironmentCommands.editQueuedRun")(func
     runId: input.runId,
     text: input.text,
     ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
+    ...(input.fencedReferenceApproval
+      ? { fencedReferenceApproval: input.fencedReferenceApproval }
+      : {}),
     ...(attachments === undefined ? {} : { attachments }),
     ...(input.edit?.context && attachments
       ? {
