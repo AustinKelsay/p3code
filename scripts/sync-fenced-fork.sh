@@ -369,6 +369,7 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
     apps/server/src/orchestration-v2/ProviderSessionManager.test.ts \
     apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts \
     packages/provider-pi/src/server/mcpInjection.test.ts \
+    packages/provider-pi/src/server/adapter.test.ts \
     apps/server/src/mcp/McpGateway.test.ts \
     apps/server/src/mcp/McpHttpServer.test.ts \
     apps/server/src/mcp/OrchestratorMcpService.test.ts \
