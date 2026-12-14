@@ -2828,6 +2828,7 @@ it.effect.each([
       const prepare = (source = providerThread) =>
         runtime.prepareCompaction!({ providerThread: source, modelSelection });
       const prepared = yield* prepare();
+      assert.isNotNull(prepared);
       const apply = () =>
         runtime.applyPreparedCompaction!({ providerThread, modelSelection, prepared });
       assert.equal(yield* apply(), providerThread);
