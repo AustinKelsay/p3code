@@ -40,7 +40,9 @@ A closed lock on a thread means P3 requires a private provider. The tooltip expl
 
 A question mark means privacy status could not be verified. Check connectivity or repair unreadable settings. The UI retries failed reads and refreshes on focus. The server decides at execution time.
 
-A user-confirmed reference is limited to the named provider and the listed environment and thread pairs on that send. It cannot authorize a protected path or an agent-generated message. When the destination cannot verify another machine’s state, a cloud send requires confirmation even if the remote thread appears open.
+Before a cloud send, the composer refreshes the privacy settings of each referenced remote machine and checks the thread against its shell. A verified open thread needs no confirmation. A fenced thread, missing shell or unreadable privacy status requires confirmation. This also applies to new thread launches, replies, linked subagents, queued message edits and multi-model sends.
+
+The receiving server cannot check remote locks itself. It requires the user’s client to authorize each remote reference for the named provider, environment and thread on that send. The same approval covers explicitly confirmed local references. It cannot authorize a protected path or an agent-generated message.
 
 ## Nightly review
 

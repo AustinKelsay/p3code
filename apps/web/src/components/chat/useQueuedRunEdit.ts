@@ -44,6 +44,7 @@ import {
   type ComposerThreadTarget,
 } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { prepareContextReferenceApprovals } from "./fencedContextReferences.logic";
 import {
   awaitAttachmentUploads,
   getUploadedAttachments,
@@ -145,6 +146,11 @@ const isOwnedByEditDraft = (
   }
 };
 
+type QueuedRunEditSubmitResult =
+  | { readonly outcome: "saved" }
+  | { readonly outcome: "cancelled" }
+  | { readonly outcome: "error"; readonly message: string };
+
 async function submitQueuedRunEdit(input: {
   readonly environmentId: EnvironmentId;
   readonly draftTarget: ComposerThreadTarget;
@@ -153,7 +159,7 @@ async function submitQueuedRunEdit(input: {
   readonly modelSelection?: ModelSelection;
   readonly editQueuedRun: ReturnType<typeof useEditQueuedRunCommand>;
   readonly draftChanged: () => boolean;
-}): Promise<string | null> {
+}): Promise<QueuedRunEditSubmitResult> {
   const m = await getMessages();
   const { environmentId, draftTarget, editing, content } = input;
   const editText = trimMessageText(content.prompt);
@@ -193,7 +199,10 @@ async function submitQueuedRunEdit(input: {
       uploadFiles,
     });
     if (input.draftChanged())
-      return m(msg("Draft changed while preparing this message. Review it and save again."));
+      return {
+        outcome: "error",
+        message: m(msg("Draft changed while preparing this message. Review it and save again.")),
+      };
     const keptRecords = (editing.context?.records ?? []).filter(
       (record) =>
         !isOwnedByEditDraft(record, editing.originalReplyContextId) &&
@@ -224,6 +233,25 @@ async function submitQueuedRunEdit(input: {
         ? original
         : { ...original, screenshotContextId: known.screenshotContextId };
     });
+    const mergedRecords = withoutRemovedScreenshots([
+      ...new Map(
+        [...keptRecords, ...newRecords].map((record) => [record.contextId, record] as const),
+      ).values(),
+    ]);
+    const targetInstanceId = (input.modelSelection ?? content.modelSelection).instanceId;
+    const approvals = await prepareContextReferenceApprovals({
+      currentEnvironmentId: environmentId,
+      currentThreadId: editing.threadId,
+      records: mergedRecords,
+      providerInstanceIds: [targetInstanceId],
+    });
+    if (!approvals) return { outcome: "cancelled" };
+    if (input.draftChanged())
+      return {
+        outcome: "error",
+        message: m(msg("Draft changed while preparing this message. Review it and save again.")),
+      };
+    const fencedReferenceApproval = approvals.get(targetInstanceId);
     const result = await input.editQueuedRun({
       environmentId,
       input: {
@@ -231,25 +259,25 @@ async function submitQueuedRunEdit(input: {
         runId: editing.runId,
         text: restoreAttachmentOnlyBootstrapPrompt(editText, uploads.length > 0),
         ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
+        ...(fencedReferenceApproval ? { fencedReferenceApproval } : {}),
         edit: {
           messageId: editing.messageId,
           attachments: uploads,
           context: {
             version: 1,
-            records: withoutRemovedScreenshots([
-              ...new Map(
-                [...keptRecords, ...newRecords].map(
-                  (record) => [record.contextId, record] as const,
-                ),
-              ).values(),
-            ]),
+            records: mergedRecords,
           },
         },
       },
     });
-    return result._tag === "Failure" ? m(msg("Could not save the edited queued message.")) : null;
+    return result._tag === "Failure"
+      ? { outcome: "error", message: m(msg("Could not save the edited queued message.")) }
+      : { outcome: "saved" };
   } catch (error) {
-    return thrownErrorMessage(error, m) ?? m(msg("Could not save the edited queued message."));
+    return {
+      outcome: "error",
+      message: thrownErrorMessage(error, m) ?? m(msg("Could not save the edited queued message.")),
+    };
   }
 }
 
@@ -682,7 +710,7 @@ export function useQueuedRunEdit(input: {
         draftBeforeSave,
         useComposerDraftStore.getState().getComposerDraft(draftTarget),
       );
-    const error = await submitQueuedRunEdit({
+    const submitResult = await submitQueuedRunEdit({
       environmentId,
       draftTarget,
       editing,
@@ -693,6 +721,11 @@ export function useQueuedRunEdit(input: {
       editQueuedRun: editQueuedRunCommand,
       draftChanged,
     });
+    if (submitResult.outcome === "cancelled") {
+      finishSave(false);
+      return;
+    }
+    const error = submitResult.outcome === "error" ? submitResult.message : null;
     const changedAfterSave = error === null && draftChanged();
     const current = finishSave(error === null && !changedAfterSave);
     const activeEdit = appAtomRegistry.get(queuedRunEdits.atom)[editKey];
