@@ -51,6 +51,29 @@ describe("pi T3 MCP injection", () => {
       "--extension",
       "/bridge.ts",
     ]);
+
+    const bareCompaction = buildPiRpcLaunch({
+      launchArgs: ["-e", "local.ts"],
+      environment: {},
+      mcpSession: {
+        ...mcpSession,
+        tools: { managedOnly: true, servers: [], disabledSkills: [], fingerprint: "strict" },
+      },
+      extensionPath: undefined,
+      shortLived: true,
+      disableExtensions: true,
+      disableTools: true,
+    });
+    assert.deepEqual(bareCompaction.args, [
+      "--mode",
+      "rpc",
+      "--offline",
+      "--no-mcp",
+      "--no-extensions",
+      "--no-tools",
+    ]);
+    assert.isUndefined(bareCompaction.env[T3_MCP_URL_ENV]);
+    assert.isUndefined(bareCompaction.env[T3_MCP_BEARER_ENV]);
   });
   it("always adds the permission bridge and configures MCP when available", () => {
     const resolvedArgs = resolvePiLaunchArgs(
