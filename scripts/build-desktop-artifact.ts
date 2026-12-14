@@ -3122,8 +3122,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     const path = yield* Path.Path;
     const repoRoot = yield* RepoRoot;
     buildConfig.afterPack = path.join(repoRoot, "scripts/linux-after-pack.ts");
+    const skipLinuxDeb =
+      (yield* Config.String("T3CODE_LINUX_SKIP_DEB").pipe(Config.withDefault(""))) === "1";
     buildConfig.linux = {
-      target: target === "AppImage" ? [target, "deb"] : [target],
+      target: target === "AppImage" && !skipLinuxDeb ? [target, "deb"] : [target],
       executableName: "t3code",
       icon: "icons",
       category: "Development",
