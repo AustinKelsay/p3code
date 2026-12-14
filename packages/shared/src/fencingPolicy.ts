@@ -1,3 +1,31 @@
+import type { ComposerContextRecord, ScopedThreadRef } from "@t3tools/contracts";
+
+export type ContextThreadReference = ScopedThreadRef & { readonly title?: string };
+
+export function contextThreadReferences(records: readonly ComposerContextRecord[]) {
+  const refs = new Map<string, ContextThreadReference>();
+  const add = (ref: ContextThreadReference) => {
+    const key = JSON.stringify([ref.environmentId, ref.threadId]);
+    if (!refs.has(key)) refs.set(key, ref);
+  };
+  for (const record of records) {
+    if (record.kind === "thread" && "threadId" in record) {
+      add({ environmentId: record.environmentId, threadId: record.threadId, title: record.title });
+    } else if (record.kind === "response" && "citation" in record) {
+      const { environmentId, threadId } = record.citation;
+      add({ environmentId, threadId });
+      for (const sub of record.subagents ?? []) {
+        add({
+          environmentId: sub.environmentId ?? environmentId,
+          threadId: sub.threadId,
+          title: sub.title,
+        });
+      }
+    }
+  }
+  return [...refs.values()];
+}
+
 // Decisions are pure. The server owns the state and rechecks at execution time.
 // The same rules drive the UI, including the precedence of an explicit exception.
 export interface FenceRules {

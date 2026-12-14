@@ -16,6 +16,7 @@ import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
 } from "@t3tools/contracts/chatAttachment";
 import type { ComposerContextRecord } from "@t3tools/contracts/composerContext";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   type OrchestrationV2SearchThreadInput,
@@ -60,6 +61,7 @@ import {
 } from "@t3tools/provider-core/server/subagentProjection";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { composerFileLinkPath } from "@t3tools/shared/composerTrigger";
+import { contextThreadReferences } from "@t3tools/shared/fencingPolicy";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { parseMarkdownFileLink } from "@t3tools/shared/markdownLinks";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
@@ -147,6 +149,7 @@ export function withCreationProvenance(
       return { ...rest, ...provenance };
     }
     case "message.dispatch":
+    case "queued-run.edit":
     case "runtime-request.respond":
     case "thread.fork":
     case "thread.merge_back":
@@ -894,11 +897,10 @@ const make = Effect.gen(function* () {
                 if (fencing === undefined) return;
                 if (yield* fencing.isProviderPrivate(input.instanceId)) return;
                 const approval = input.fencedReferenceApproval;
-                const approved = (environmentId: string | undefined, id: ThreadId) =>
-                  environmentId !== undefined &&
+                const approved = ({ environmentId, threadId }: ScopedThreadRef) =>
                   approval?.providerInstanceId === input.instanceId &&
                   approval.references.some(
-                    (ref) => ref.environmentId === environmentId && ref.threadId === id,
+                    (ref) => ref.environmentId === environmentId && ref.threadId === threadId,
                   );
                 const unverified = () =>
                   new ThreadManagementProviderInstanceDisabledError({
@@ -916,51 +918,20 @@ const make = Effect.gen(function* () {
                   return formatFencedProviderDisplayName(currentSettings, input.instanceId);
                 });
 
-                // 1. Block referencing or quoting fenced threads on the local environment in non-private prompts.
-                const referencedThreadIds = new Set<ThreadId>();
                 const localEnvironmentId =
                   makeServerEnvironment === undefined
                     ? undefined
                     : yield* makeServerEnvironment.getEnvironmentId.pipe(
                         Effect.orElseSucceed(() => undefined),
                       );
-                for (const record of input.records ?? []) {
-                  if (
-                    record.kind === "thread" &&
-                    "threadId" in record &&
-                    "environmentId" in record
-                  ) {
-                    if (localEnvironmentId === undefined) return yield* unverified();
-                    if (record.environmentId !== localEnvironmentId) {
-                      // No local shell can attest to a reference from a different environment.
-                      if (!approved(record.environmentId, record.threadId))
-                        return yield* unverified();
-                    } else if (record.threadId !== input.threadId) {
-                      referencedThreadIds.add(record.threadId);
-                    }
-                  } else if (record.kind === "response" && "citation" in record) {
-                    const citation = record.citation as {
-                      readonly threadId?: ThreadId | undefined;
-                    };
-                    if (citation.threadId && citation.threadId !== input.threadId) {
-                      referencedThreadIds.add(citation.threadId);
-                    }
-                    const subagents = (
-                      record as {
-                        readonly subagents?: ReadonlyArray<{ readonly threadId?: ThreadId }>;
-                      }
-                    ).subagents;
-                    for (const sub of subagents ?? []) {
-                      if (sub.threadId && sub.threadId !== input.threadId) {
-                        referencedThreadIds.add(sub.threadId);
-                      }
-                    }
-                  }
-                }
-                for (const refThreadId of referencedThreadIds) {
-                  if (approved(localEnvironmentId, refThreadId)) continue;
+                for (const ref of contextThreadReferences(input.records ?? [])) {
+                  if (localEnvironmentId === undefined) return yield* unverified();
+                  if (approved(ref)) continue;
+                  // A local shell cannot verify another environment's thread, even if the IDs match.
+                  if (ref.environmentId !== localEnvironmentId) return yield* unverified();
+                  if (ref.threadId === input.threadId) continue;
                   const refShell = yield* orchestrator
-                    .getThreadShell(refThreadId)
+                    .getThreadShell(ref.threadId)
                     .pipe(Effect.orElseSucceed(() => null));
                   if (refShell === null) return yield* unverified();
                   if ((yield* fencing.resolveThreadFence(refShell)).fenced) {
@@ -973,7 +944,7 @@ const make = Effect.gen(function* () {
                   }
                 }
 
-                // 2. Block referencing paths/folders inside fenced projects in non-private prompts.
+                // Block referencing paths/folders inside fenced projects in non-private prompts.
                 const referencedPaths = extractReferencedFilePaths(input.text, input.records);
                 if (referencedPaths.length === 0) return;
 
@@ -1331,6 +1302,8 @@ const make = Effect.gen(function* () {
                   worktreePath: projection.thread.worktreePath,
                   text: command.text,
                   records: command.context?.records,
+                  fencedReferenceApproval:
+                    command.createdBy === "user" ? command.fencedReferenceApproval : undefined,
                 }),
               ),
               Effect.andThen(

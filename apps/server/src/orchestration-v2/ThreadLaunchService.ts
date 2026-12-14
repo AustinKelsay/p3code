@@ -125,7 +125,7 @@ export interface ThreadLaunchInitialMessage {
     | undefined;
   /** Ask the first run for a result as data matching this JSON Schema. */
   readonly outputSchema?: Readonly<Record<string, Schema.Json>> | undefined;
-  /** Set only after explicit human confirmation in the UI when sharing fenced context to a cloud provider. */
+  /** Covers verified open remote references and explicitly confirmed fenced or unverified references. */
   readonly fencedReferenceApproval?: FencedReferenceApproval | undefined;
 }
 
