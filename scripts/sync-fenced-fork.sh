@@ -19,14 +19,14 @@ set -euo pipefail
 #   ./scripts/sync-fenced-fork.sh --push           # force-with-lease push feat/fenced-threads to origin
 #   ./scripts/sync-fenced-fork.sh --hosts "mac-mini beelink" --no-sync --deploy
 #                                                  # deploy to a subset of hosts/bots
-#                                                  # valid targets: mac-mini plebdev-ultra pleb-cloud beelink tower frostr
+#                                                  # valid targets: mac-mini plebdev-ultra plebdevthink plebdevpro pleb-cloud beelink tower frostr
 #                                                  #                minibot ultrabot beebot towerbot
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BRANCH="feat/fenced-threads"
 NODE_SEA_VERSION="26.14.0"
 NODE_SEA_DIR="$HOME/.cache/p3code-node/node-v${NODE_SEA_VERSION}-darwin-arm64"
-DEFAULT_HOSTS="mac-mini plebdev-ultra pleb-cloud beelink tower frostr"
+DEFAULT_HOSTS="mac-mini plebdev-ultra plebdevthink plebdevpro pleb-cloud beelink tower frostr"
 DEFAULT_BOTS="minibot ultrabot beebot towerbot"
 
 DO_SYNC=1
@@ -134,12 +134,15 @@ if [[ "$INSTALL_LOCAL_ONLY" -eq 1 ]]; then
   exit 0
 fi
 
-deploy_ultra_desktop() {
-  local version="${1:-$(node -p "require('./apps/server/package.json').version")}"
+deploy_linux_desktop_host() {
+  local host="$1"
+  local arch="$2"
+  local client_only="$3"
+  local version="${4:-$(node -p "require('./apps/server/package.json').version")}"
   local head_sha
   head_sha="$(git rev-parse HEAD)"
   local short_sha="${head_sha:0:10}"
-  echo "==> Building & installing native Linux P3-Code.AppImage on plebdev-ultra (v${version} @ ${short_sha})..."
+  echo "==> Building & installing native Linux P3-Code.AppImage on ${host} (${arch}, v${version} @ ${short_sha})..."
 
   local remote_has_commit=0
   if [[ "$(git rev-parse origin/"$BRANCH" 2>/dev/null || true)" == "$head_sha" ]]; then
@@ -148,14 +151,14 @@ deploy_ultra_desktop() {
 
   local bundle_path=""
   if [[ "$remote_has_commit" -eq 0 ]]; then
-    bundle_path="/tmp/p3code-ultra-head-$$.bundle"
+    bundle_path="/tmp/p3code-${host}-head-$$.bundle"
     git bundle create "$bundle_path" HEAD >/dev/null
-    ssh plebdev-ultra "mkdir -p ~/.cache/p3code-build"
-    scp "$bundle_path" "plebdev-ultra:~/.cache/p3code-build/head.bundle" >/dev/null
+    ssh "$host" "mkdir -p ~/.cache/p3code-build"
+    scp "$bundle_path" "${host}:~/.cache/p3code-build/head.bundle" >/dev/null
     rm -f "$bundle_path"
   fi
 
-  ssh plebdev-ultra "VERSION='$version' HEAD_SHA='$head_sha' BRANCH='$BRANCH' REMOTE_HAS_COMMIT='$remote_has_commit' bash -s" <<'REMOTE'
+  ssh "$host" "HOST_NAME='$host' ARCH='$arch' CLIENT_ONLY='$client_only' VERSION='$version' HEAD_SHA='$head_sha' BRANCH='$BRANCH' REMOTE_HAS_COMMIT='$remote_has_commit' bash -s" <<'REMOTE'
 set -euo pipefail
 BUILD_ROOT="$HOME/.cache/p3code-build"
 REPO_DIR="$BUILD_ROOT/p3code"
@@ -184,7 +187,7 @@ git clean -fd -e node_modules -e native/resource-monitor/target -e native/hyprla
 
 ACTUAL_SHA="$(git rev-parse HEAD)"
 if [ "$ACTUAL_SHA" != "$HEAD_SHA" ]; then
-  echo "Ultra build repo SHA mismatch: got $ACTUAL_SHA, expected $HEAD_SHA" >&2
+  echo "$HOST_NAME build repo SHA mismatch: got $ACTUAL_SHA, expected $HEAD_SHA" >&2
   exit 1
 fi
 
@@ -194,21 +197,29 @@ STAGE_TMP="$BUILD_ROOT/tmp"
 rm -rf "$STAGE_TMP"
 mkdir -p "$STAGE_TMP"
 trap 'rm -rf "$STAGE_TMP"' EXIT
-export PATH="$HOME/.local/share/mise/shims:$HOME/.cargo/bin:$PATH"
-mise exec pnpm@latest rust@stable -- bash -lc "
+export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$HOME/.cargo/bin:$PATH"
+rm -f "$REPO_DIR/release"/P3-Code-*.AppImage
+
+BUILD_CMD="
 set -euo pipefail
-export PATH=\"\$PWD/node_modules/.bin:\$PATH\"
+export PATH=\"\$PWD/node_modules/.bin:\$HOME/.local/bin:\$HOME/.local/share/mise/shims:\$HOME/.cargo/bin:\$PATH\"
 pnpm install --frozen-lockfile
 vp run build:desktop
 rm -rf apps/server/dist/client
 cp -R apps/web/dist apps/server/dist/client
-TMPDIR='$STAGE_TMP' T3CODE_LINUX_GLIBC_CEILING='$HOST_GLIBC' \
-  node scripts/build-desktop-artifact.ts --platform linux --target AppImage --arch x64 --output-dir release --skip-build
+TMPDIR='$STAGE_TMP' T3CODE_LINUX_GLIBC_CEILING='$HOST_GLIBC' T3CODE_LINUX_SKIP_DEB=1 \
+  node scripts/build-desktop-artifact.ts --platform linux --target AppImage --arch '$ARCH' --output-dir release --skip-build
 "
 
-SRC="$REPO_DIR/release/P3-Code-${VERSION}-x86_64.AppImage"
-if [ ! -f "$SRC" ]; then
-  echo "Expected AppImage not found: $SRC" >&2
+if pnpm --version >/dev/null 2>&1 && cargo --version >/dev/null 2>&1; then
+  bash -c "$BUILD_CMD"
+else
+  mise exec pnpm@latest rust@stable -- bash -c "$BUILD_CMD"
+fi
+
+SRC="$(find "$REPO_DIR/release" -maxdepth 1 -name "P3-Code-${VERSION}-*.AppImage" | head -n 1)"
+if [ -z "$SRC" ] || [ ! -f "$SRC" ]; then
+  echo "Expected AppImage not found under $REPO_DIR/release for v${VERSION} (${ARCH})" >&2
   exit 1
 fi
 
@@ -242,9 +253,10 @@ rm -f "$APPS_DIR/P3 Code.desktop"
 update-desktop-database "$APPS_DIR" &>/dev/null || true
 xdg-mime default p3code.desktop x-scheme-handler/t3code-dev 2>/dev/null || true
 
-# Preserve client-only desktop mode so the app never fights t3code.service for ~/.t3.
-mkdir -p "$(dirname "$DESKTOP_SETTINGS")"
-python3 - "$DESKTOP_SETTINGS" <<'PY'
+if [ "$CLIENT_ONLY" = "1" ]; then
+  # Preserve client-only desktop mode so the app never fights t3code.service for ~/.t3.
+  mkdir -p "$(dirname "$DESKTOP_SETTINGS")"
+  python3 - "$DESKTOP_SETTINGS" <<'PY'
 import json, os, sys
 p = sys.argv[1]
 data = {}
@@ -264,13 +276,18 @@ if data.get("localEnvironmentEnabled") is not False:
     os.chmod(tmp, 0o600)
     os.replace(tmp, p)
 PY
+fi
 
-if pgrep -f "/home/plebdev/.local/share/t3code/P3-Code.AppImage" >/dev/null 2>&1; then
-  echo "    plebdev-ultra desktop verified: installed $APPIMAGE (v${VERSION}); P3 Code is currently running — quit and reopen to pick up the new AppImage."
+if pgrep -f "$APPIMAGE" >/dev/null 2>&1; then
+  echo "    $HOST_NAME desktop verified: installed $APPIMAGE (v${VERSION}, ${ARCH}); P3 Code is currently running — quit and reopen to pick up the new AppImage."
 else
-  echo "    plebdev-ultra desktop verified: installed $APPIMAGE (v${VERSION}); ready to launch."
+  echo "    $HOST_NAME desktop verified: installed $APPIMAGE (v${VERSION}, ${ARCH}); ready to launch."
 fi
 REMOTE
+}
+
+deploy_ultra_desktop() {
+  deploy_linux_desktop_host "plebdev-ultra" "x64" "1" "${1:-}"
 }
 
 check_privacy_coverage() {
@@ -411,6 +428,7 @@ if [[ "$DO_DEPLOY" -eq 1 ]]; then
   for h in $HOSTS; do
     case "$h" in
       mac-mini|minibot) NEED_MAC_CLI=1 ;;
+      plebdevthink|plebdevpro) ;; # native Linux desktop AppImage built & installed on host
       *) NEED_LINUX=1 ;;
     esac
   done
@@ -930,6 +948,8 @@ for h in $HOSTS; do
         deploy_ultra_desktop "$VERSION"
       fi
       ;;
+    plebdevthink) deploy_linux_desktop_host "plebdevthink" "x64" "0" "$VERSION" ;;
+    plebdevpro) deploy_linux_desktop_host "plebdevpro" "arm64" "0" "$VERSION" ;;
     pleb-cloud) deploy_linux_user_host "$h" ;;
     beelink|tower) deploy_nixos_host "$h" ;;
     frostr|frostr-edge-1) deploy_frostr ;;
