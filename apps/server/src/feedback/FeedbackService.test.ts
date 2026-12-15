@@ -1101,7 +1101,7 @@ it.effect("refuses agent feedback from fenced threads even when agent feedback i
     Effect.gen(function* () {
       const fencing = yield* Fencing.FencingService;
       const feedback = yield* Feedback.FeedbackService;
-      yield* fencing.setThreadFence(threadId, true);
+      yield* fencing.setThreadFenced(threadId, true);
       yield* setMode("auto");
       expect(yield* Effect.result(feedback.submit(input, fromThread))).toMatchObject({
         _tag: "Failure",

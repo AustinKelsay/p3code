@@ -173,6 +173,7 @@ const baseDependencies = Layer.mergeAll(
     Layer.provide(nodeLayer),
   ),
   TextGeneration.layer.pipe(
+    Layer.provide(FencingService.FencingService.layerTest()),
     Layer.provide(ProviderInstanceRegistry.layerEmpty),
     Layer.provide(sourceControlRegistryLayer),
     Layer.provide(ProviderInstallationGate.layer),
@@ -192,7 +193,9 @@ const makeVoiceRoutes = (options: {
   readonly fencing?: Layer.Layer<FencingService.FencingService>;
 }) => {
   const cloudLayer = makeCloudSpeech(options.cloud);
-  const routes = HttpApiBuilder.layer(HttpApi.make("environment").add(EnvironmentVoiceHttpApi)).pipe(
+  const routes = HttpApiBuilder.layer(
+    HttpApi.make("environment").add(EnvironmentVoiceHttpApi),
+  ).pipe(
     Layer.provide(speechHttpApiLayer),
     Layer.provide(
       OpenRouterSignIn.layer.pipe(
@@ -749,30 +752,16 @@ effectIt.effect(
     Effect.gen(function* () {
       const cloudTranscribe = vi.fn(() => Effect.succeed("should not run"));
       const fencingLayer = FencingService.FencingService.layerTest({});
-      const cloudLayer = Layer.mock(CloudSpeech.CloudSpeech)({
-        transcribe: cloudTranscribe as never,
-      });
       const { handler, dispose } = HttpRouter.toWebHandler(
-        HttpApiBuilder.layer(HttpApi.make("environment").add(EnvironmentVoiceHttpApi)).pipe(
-          Layer.provide(speechHttpApiLayer),
-          Layer.provide(Layer.mock(OpenRouterSignIn.OpenRouterSignIn)({})),
-          Layer.provide(Layer.mock(MathSpeech.MathSpeech)({})),
-          Layer.provide(Layer.mock(ServerEnvironment.ServerEnvironment)({})),
-          Layer.provide(Layer.mock(LocalSpeechSynthesis.LocalSpeechSynthesis)({})),
-          Layer.provide(principal(AuthOrchestrationOperateScope)),
-          Layer.provide(Layer.mock(SpeechService.SpeechService)({})),
-          Layer.provide(cloudLayer),
-          Layer.provide(fencingLayer),
-          Layer.provide(dependencies),
-          Layer.provide(NodeServices.layer),
-          Layer.provide(HttpServer.layerServices),
-        ),
+        makeVoiceRoutes({
+          auth: principal(AuthOrchestrationOperateScope),
+          cloud: { transcribe: cloudTranscribe as never },
+          fencing: fencingLayer,
+        }).pipe(Layer.provide(HttpServer.layerServices), Layer.provide(NodeServices.layer)),
         { disableLogger: true },
       );
       yield* Effect.addFinalizer(() => Effect.promise(dispose));
-      const context = yield* Layer.build(
-        Layer.mergeAll(dependencies, fencingLayer, cloudLayer, NodeServices.layer),
-      );
+      const context = yield* Layer.build(Layer.mergeAll(fencingLayer, NodeServices.layer));
       const body = encodeSpeechPcmRequest(
         new Uint8Array(3200),
         DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,

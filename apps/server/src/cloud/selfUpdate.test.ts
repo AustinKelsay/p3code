@@ -35,6 +35,7 @@ interface HarnessOptions {
   readonly requestUpdate?: ServiceLauncherClient.ServiceLauncherClient["Service"]["requestUpdate"];
   readonly desktopAppUpdate?: DesktopAppUpdate.DesktopAppUpdate["Service"];
   readonly policy?: ManagedPolicyDocument;
+  readonly environment?: Record<string, string | undefined>;
 }
 
 const archiveBytes = new TextEncoder().encode("not really a tarball");
@@ -166,9 +167,12 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
     ),
     Effect.provideService(HostProcess.Platform, "linux"),
     Effect.provideService(HostProcess.Architecture, "x64"),
-    Effect.provideService(HostProcess.Environment, {
-      P3CODE_ALLOW_UPSTREAM_UPDATES: "1",
-    }),
+    Effect.provideService(
+      HostProcess.Environment,
+      options.environment ?? {
+        P3CODE_ALLOW_UPSTREAM_UPDATES: "1",
+      },
+    ),
     Effect.provide(
       Layer.merge(
         ServerConfig.layer({ ...config, mode: options.mode ?? "web" }),
@@ -397,6 +401,26 @@ it.layer(NodeServices.layer)("server self update", (it) => {
         expect((yield* Fiber.join(install)).updateId).toBe("launcher-id");
         expect(transfers).toEqual(["download"]);
         expect(order).toEqual(["extract", "preflight", "preflight", "accept"]);
+      }),
+  );
+
+  it.effect(
+    "does not poll or stage upstream updates in the background when P3 Code guardrails are active",
+    () =>
+      Effect.gen(function* () {
+        const requests: Array<string> = [];
+        yield* makeHarness({
+          environment: {},
+          httpClient: HttpClient.make((request) => {
+            requests.push(request.url);
+            return Effect.succeed(
+              HttpClientResponse.fromWeb(request, new Response("", { status: 500 })),
+            );
+          }),
+        });
+        yield* TestClock.adjust("1 minute");
+        yield* TestClock.adjust("1 hour");
+        expect(requests).toEqual([]);
       }),
   );
 
