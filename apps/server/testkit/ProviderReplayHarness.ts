@@ -436,10 +436,10 @@ export function layerWithRegistry<Error>(
         }),
       ),
     ),
-    Layer.provide(FencingService.layerTest()),
     Layer.provide(ProviderTurnStartServiceTestkit.layer),
     Layer.provide(
       Layer.mergeAll(
+        FencingService.layerTest(),
         options.providerInstances === undefined
           ? ProviderInstanceRegistry.layerEmpty
           : Layer.effect(

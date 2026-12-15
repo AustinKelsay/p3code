@@ -1,6 +1,8 @@
 {
   "a412efdadf33bfca": "Dieses Modell unterstützt Audio. Du kannst Originalaudio in den Spracheinstellungen aktivieren.",
   "86e2b95d33827ca8": "Spracheinstellungen",
+  "80afc2819b9a99a0": "Cloud voice transcription is blocked on fenced threads",
+  "745ecc261e25a5de": "Switch voice transcription to a local model or Apple Speech in Voice settings.",
   "fb3692e31c480e22": "Audio aufnehmen",
   "e5b62c3f63ffccc9": "Wenn das Modell Audio unterstützt, wird die Aufnahme angehängt statt transkribiert.",
   "50b334d6f70f8d11": "Originalaudio",
@@ -6723,6 +6725,25 @@
   "04c97ae61f290b83": "Nebenchats sind nach der ersten Nachricht verfügbar.",
   "48b6684ebd5e0190": "Verfügbar, sobald der Worktree des Threads eingerichtet ist.",
   "f8abce94738017ae": "Kontext konnte nicht komprimiert werden.",
+  "874a501af5261b50": "Privacy status unavailable",
+  "d31174683ca6dfeb": "Check this environment’s privacy settings before switching accounts.",
+  "4783ec84a3d88c85": "Reconnect to this environment and try switching accounts again.",
+  "df1738f7a0a9784d": [
+    "This draft is fenced because it belongs to a fenced thread group. Unfence this draft and switch to ",
+    ["provider"],
+    "?"
+  ],
+  "4ce32b70cad68b5e": [
+    "This project is fenced. Switch this draft to non-private cloud provider ",
+    ["provider"],
+    "? This thread will be unfenced when sent."
+  ],
+  "6bed66de03b44787": [
+    "This thread is fenced. Unfence it and switch to ",
+    ["provider"],
+    "? Unfencing allows future turns on this thread to use non-private cloud providers."
+  ],
+  "654e8d9eb9ef7ee2": "Couldn't unfence thread",
   "b5c3bd0f05b3cde3": "Der Chat kann gerade keine Eingaben annehmen.",
   "a4207f6bc2774754": [
     [
@@ -6810,6 +6831,8 @@
   "534ca1f3a56c84db": "Einstellungen öffnen",
   "61baf378ec5ec79b": "Projekt loslösen",
   "518bcedca1107e81": "Projekt anheften",
+  "b5e5e882f3971859": "Unfence project",
+  "2a8fc65f51af10b2": "Fence project",
   "48ac658eee08010e": "Projekteinstellungen",
   "7bb1f03cc97c271a": "Projekt konnte nicht hinzugefügt werden",
   "49bebc42afdc9546": "Der Ordnername endet mit einem Leerzeichen oder einem anderen Leerraumzeichen. Projektpfade können diese Zeichen am Ende nicht beibehalten. Benenne den Ordner um und wähle ihn erneut aus.",
@@ -7125,6 +7148,12 @@
   "b787aa9ced655c64": "Laptop",
   "1dee05196915a0c0": "Mini-PC",
   "e72aa4c8d6e56a06": "Workstation",
+  "1de5cd881f1ab37b": "Fenced by project default",
+  "2620b94228f4d1ea": "Fenced by private provider history",
+  "7622baaa167f9549": "Fenced thread",
+  "523372b0cb2bbe86": "Explicitly unfenced. Cloud providers allowed.",
+  "3196af3b8125dc9b": "Only some checkouts are fenced",
+  "2342ebd8b5a0212f": "Privacy settings unreadable. Cloud access blocked.",
   "02f954df6654aca8": "Neueste Änderungen werden gepullt...",
   "d200c02e56cb9211": "Versionskontrollaktion wird gestartet...",
   "ee305820609daa52": [
@@ -7401,6 +7430,7 @@
   "63a7449d504a9ef5": "Aktion auf dem Standard-Branch ausführen?",
   "2c9f15303f6643dd": "Anbieter",
   "662ee5f0f9e31760": "Sichtbarkeit",
+  "684a686566a01cc6": "This project is fenced. Publishing as Public will make this repository visible to anyone on the web.",
   "18c4c0ec6803e392": "Erweitert",
   "3c6d1caef66f3135": "Remote",
   "3309a41a16389eaa": "Protokoll",
@@ -8005,6 +8035,8 @@
   ],
   "fda0450ccea561e4": "Dadurch wird der Gesprächsverlauf dieser Threads dauerhaft gelöscht.",
   "2f1902bea5d4da3c": "Threads konnten nicht gelöscht werden",
+  "f914807d5c8efae8": "Failed to fence thread",
+  "1ce1a6330965c41d": "Failed to unfence thread",
   "d8110806b37e275e": "Thread konnte nicht erstellt werden",
   "d83ad0e030e11756": "Projekt erstellt",
   "34a59f5a86403a52": "Thread konnte nicht in ein Projekt umgewandelt werden",
@@ -8029,6 +8061,8 @@
   "90ed733a01d81862": ["Keine aktiven Threads in ", ["project"]],
   "88ebc386a522f422": "Noch keine Threads in diesen Projekten",
   "cbe7b2d6bc34a814": ["Noch keine Threads in ", ["project"]],
+  "1c0fcba6b93b504b": "Failed to fence group",
+  "693e30e975cd39b1": "Failed to unfence group",
   "9d9449dceadb1b2c": [
     [
       "count",
@@ -8080,12 +8114,21 @@
   "4f55be1fe16f685e": "Auf einem anderen Rechner, daher kann der Agent dieses Rechners es nicht lesen. Entferne es oder wechsle zum Senden zurück.",
   "5bbac0e5afeec779": "Aktueller Thread",
   "1f5e04895bb5ed00": ["Thread, ", ["title"]],
+  "4c188d37b339c5c9": [
+    "Mixing fenced and unfenced threads in ",
+    ["groups"],
+    " shares the group name across every thread in the group, including unfenced threads that cloud models can see. Continue?"
+  ],
   "109d9b2e249f0b3b": "Einige Threads konnten nicht aktualisiert werden",
   "44ef83b3044fe629": "Thread-Gruppe konnte nicht aktualisiert werden",
   "69b4919df47f81df": "Prüfe die Verbindung und versuche es erneut.",
   "016a8894ec3445da": "Gruppierung aufheben",
   "3f6d72fd4277b411": "Zur Gruppe hinzufügen",
   "1d712cbfb1c36bc6": "Gruppenname",
+  "fda7ec0160df6d5c": "Fenced group",
+  "4ca27b37d54f74b0": "All threads in this group are fenced",
+  "4f81d52eedabb349": "Mixed fenced and unfenced group",
+  "d68f48570eb61d51": ["Mixed group: ", ["fenced"], " fenced and ", ["unfenced"], " unfenced"],
   "91dd9851247de1ac": "diese Umgebung",
   "02158996aa76f7f1": "Wird gesucht…",
   "4fb8f22ba6bb3b31": "Suche fehlgeschlagen",
@@ -8115,6 +8158,7 @@
   "3cfff9baf0809826": "Gastanfrage",
   "fdfb7966ab932a7c": "Eingabe nötig",
   "c14ef1651db95d7f": "Thread öffnen",
+  "018c476537c9c5bc": ["[Fenced] ", ["title"]],
   "70bdebaa3d291d3b": "Thread nicht verfügbar",
   "f3de0e2fedbaace6": "Dieser Thread konnte nicht geladen werden",
   "a351ebbdcf1a3f7a": "Dieser Thread liegt in einer Umgebung, mit der diese App nicht verbunden ist.",
@@ -8725,6 +8769,8 @@
   "b0ee53f27b5d15c8": ["Neuer Thread auf ", ["branch"]],
   "b57c98da94af259e": "Thread loslösen",
   "2d8ddf92810b7fc5": "Thread anheften",
+  "68b057b37f90829b": "Unfence thread",
+  "c35b7ed43f17aab4": "Fence thread",
   "f3d6329e49155a25": "Erledigt aufheben",
   "62430a10261a50af": "Thread erledigen",
   "b4ed06cfd051c3f4": "Thread wecken",
@@ -8991,6 +9037,9 @@
     " Es erscheint in der Seitenleiste, sobald dieser Client aufgeholt hat."
   ],
   "d2c9a067a5175e4c": "T3 Code konnte das Projekt nicht hinzufügen.",
+  "860a108b768c7c86": ["Updated ", ["succeeded"], ", but failed on ", ["failed"]],
+  "47914d7d6ef7e672": "Failed to fence project",
+  "e97b00ee00a6f3fa": "Failed to unfence project",
   "fb68ae7ea4686b5e": "Verbinde die ausgewählte Umgebung und versuche es erneut.",
   "12c17fc60b42a941": ["Verbinde ", ["environment"], " und versuche es erneut."],
   "03a98c96b3759e56": [["title"], " in der aktuellen Umgebung"],
@@ -9318,6 +9367,8 @@
   "8911e168161fd65e": "Der WSL-Status des Desktops ist nicht verfügbar.",
   "540fd44cfe628730": "Der WSL-Status konnte nicht geladen werden.",
   "857a246a038cdef7": "Das Projekt ist nicht in der Desktop-App erschienen.",
+  "b99dc2b490fba905": "Missing authorization for this environment.",
+  "76e09c01f5f0460b": "Request failed.",
   "408c27891222a45e": [["organization"], " hat Produktnutzungsdaten deaktiviert."],
   "004b2b37fbbf025e": ["Verwaltet von ", ["organization"], "."],
   "32fc030f2962f0cf": "Verbinde dich mit diesem Server, um nach Releases zu suchen.",
@@ -9614,6 +9665,11 @@
   "5f51a8d065816bd0": "Pull Request wird gesucht...",
   "c1f54d3646d691c0": "Skills im Arbeitsbereich werden durchsucht...",
   "162c2231ff3c1679": "Dateien im Arbeitsbereich werden durchsucht...",
+  "008b0927c54c7ddc": [
+    "Includes fenced or unverified context (",
+    ["titles"],
+    "). Sending will share it with a non-private cloud provider."
+  ],
   "e5dfaa50846e9451": ["Nachricht an ", ["title"]],
   "3cb31c997484d8aa": "Nachricht",
   "84f4cf2931251360": "Sende Feedback, um diese Anfrage abzulehnen",
@@ -9960,6 +10016,7 @@
     " zum Starten"
   ],
   "99c183d2407cd36d": "Füge ein Projekt hinzu, um zu starten",
+  "3707c96a2687356f": "Fenced project: private models by default",
   "90f531e74be9f1ea": ["Was sollen wir in ", ["project"], " bauen?"],
   "e89f7d6b263386e0": "Was sollen wir bauen?",
   "2c283e575bd29741": "Medien",
@@ -10022,6 +10079,7 @@
   "8f08cbfce09b2162": ["Nachricht von ", ["guestName"], " senden"],
   "1b8e5125412bfefb": "Mit Gast teilen",
   "356ec2ce33231586": "Der Gast sieht den Thread wie du, einschließlich Befehlsausgabe und Überlegungen des Agenten. Jede Nachricht, die er sendet, wartet auf dich.",
+  "7f4c6006f1670204": "Fenced threads cannot be shared with guests. Unfence this thread first if you want to create a guest link.",
   "abd89e9eefedf11b": "Fertig",
   "18d166056c1ab6ff": "Freigabe beenden",
   "7a2d510eac9e4587": "Gastlink abgelaufen",
@@ -10222,6 +10280,7 @@
   "f43fa890850a3e27": "Deaktiviert",
   "2354a8fa6832f30f": [["server"], " für Agenten in T3 Code wieder aktivieren"],
   "6e033e6754f40bdd": "Aktivieren",
+  "99ae3faf59b698ee": "P3 filters the tools it supplies. Providers you trust to load their own tools can also use servers configured outside P3. Review that trust in Providers.",
   "03266c0790a8be16": ["Bei ", ["server"], " angemeldet"],
   "f52e87345a345e4a": [["server"], " braucht eine Anmeldung in T3 Code"],
   "40444c5493b45927": "Der Agent braucht diese Anmeldung, um den Server zu nutzen. Du schließt sie in deinem Browser ab.",
@@ -10322,6 +10381,7 @@
   "cb675b95853cbb90": [["label"], ": Nicht verfügbar."],
   "81665d075454d4f3": [["label"], ": Eingeschränkt."],
   "c4c0a9a5a182aa6b": [["label"], ": Nicht bereit."],
+  "e7cfa2951d487255": [["label"], " (Private)"],
   "c77fb2068a5a56ec": "Anbieter",
   "3b205a1c17c06fbd": "Favoriten",
   "d567966a45ff32be": "Arbeit der Subagenten",
@@ -10534,6 +10594,7 @@
   "1c6364f171ad0ff0": "Fügt diesen Nebenchat der nächsten Nachricht des Haupt-Threads hinzu.",
   "45c215da3febd92d": "Nebenchat löschen",
   "62f78eb2a68beddf": "Nebenchat schließen",
+  "e9940d18d8a7e4e2": "Fenced subagent",
   "a5e57fdfde50aade": "Zum Chat hinzufügen",
   "492a438bf9dbd45d": "Dieser Nebenchat wurde gelöscht.",
   "255a537ab23ddd2d": "Dieser Thread ist nicht mehr verfügbar.",
@@ -10933,12 +10994,17 @@
   "8b89c0dbe806dc05": ["Verschieben nach ", ["machine"], " fehlgeschlagen"],
   "54aa046892677e0e": "Erneut versuchen",
   "ad21c43bec138cbf": ["Der Thread konnte nicht nach ", ["machine"], " verschoben werden"],
+  "4e67d095b5990cb5": [
+    ["machine"],
+    " has no private providers configured, so moving this fenced thread there will be rejected unless you mark a provider Private on that machine first."
+  ],
   "eb1ec0903b8ed338": "Dieser Rechner hat keine verknüpften Rechner.",
   "36b67972144524cb": "Verknüpfe einen in den Einstellungen",
   "6984eaf8ef935d1e": "Thread verschieben",
   "66e4b3e778f6dc5b": ["Nach ", ["machine"], " verschieben"],
   "5c22704c8f35eb62": "Auf einem anderen Rechner fortsetzen",
   "f174b5d3c91658f9": "Der Thread zieht mit seiner Unterhaltung und seinem Code um, einschließlich nicht gepushter Commits und nicht committeter Änderungen. Diese Kopie wird schreibgeschützt.",
+  "df16fa598488b8e7": "This thread is fenced. It stays fenced on the destination machine, which must have a matching private provider configured.",
   "619892264737e0aa": "Verknüpfte Rechner werden gefragt…",
   "560be3ec0622a04c": "läuft",
   "f854bef94bef8739": "fehlgeschlagen",
@@ -10999,6 +11065,7 @@
   "a5e8accd9ab1ecdd": "Zurückführen fehlgeschlagen",
   "23d9cb78e50a71b5": "Agentensitzung konnte nicht getrennt werden",
   "4366cec76d6e7174": "Subagent konnte nicht gestoppt werden",
+  "dace6c5a0e3542de": "Fenced side chat",
   "82da957e7e4f0b27": "Workflow konnte nicht gestoppt werden",
   "7816664d19416de2": ["In ", ["parentTitle"], " zurückführen"],
   "4573882893fc6858": "In die Quellunterhaltung zurückführen",
@@ -11070,6 +11137,7 @@
   "98221e86b713e652": "Wird geprüft…",
   "82bae19370780d87": "Erneut prüfen",
   "16a8dea865f34121": "Zielprojekt",
+  "e67d5349d6048718": "Fenced project",
   "0ee67c40e79362f8": "Arbeitsordner fehlt",
   "32cfc1bf9dd250a7": "Projektordner ändern",
   "23e7449cfd05fb45": "Ordner auswählen",
@@ -11079,6 +11147,8 @@
   "9ed416604a3e6a5f": "Der Gesprächsverlauf bleibt im Thread. Die Dateien bleiben in ihrem aktuellen Ordner.",
   "6837963e9a802a65": "Aktueller Ordner",
   "cf13d3cec58613fb": "Kein Projekt",
+  "1ed58d7b87518b26": "This thread stays fenced after moving so its history cannot be sent to non-private providers.",
+  "df733778b5c769b1": "This destination project is fenced. Future turns on this thread will require a private provider.",
   "7ac4455553fe632a": "Weiter",
   "dbdefddd97dbdbac": "Thread verschieben",
   "2eb5dc55455e0d27": "(leere Antwort)",
@@ -11512,6 +11582,13 @@
   "65f3b974446a77d7": "Link kopieren",
   "46f3ce2313cc1fbf": "Mit Thread verknüpfen",
   "3891abbe6d922b98": "Verknüpfung mit Thread lösen",
+  "94536feba56be525": [
+    "Share context from fenced or unverified threads (",
+    ["titles"],
+    ") with cloud providers (",
+    ["providers"],
+    ") for this message only?"
+  ],
   "7e82ef7092c343b4": "(Gast)",
   "c1a07f59c7c5db2e": "Wiederhole oder entferne fehlgeschlagene Uploads vor dem Speichern.",
   "bd992b8d589981a8": "Beaufsichtigt",
@@ -11688,6 +11765,8 @@
   "6a9c2e98a1163321": "Wiederhole oder entferne fehlgeschlagene Uploads vor dem Senden.",
   "95954cda3130bded": "Sende Feedback zur Genehmigung ohne Anhänge oder zusätzlichen Kontext.",
   "71ee8b6390cd3633": "Sende erneut, wenn es bereit ist.",
+  "ced7cd9f94a5bfed": "Couldn't fence new thread",
+  "2dfe5cf06418889b": "Couldn't unfence new thread",
   "a5437760533707ed": "Ein neues Eingabefeld konnte nicht geöffnet werden",
   "27b3fb9f9f6222c1": "Im Hintergrund gestartet",
   "8165e9cbb12d15bc": "Öffnen",
@@ -11786,6 +11865,11 @@
         ]
       }
     ]
+  ],
+  "abcb7176a0148a3a": [
+    "This workspace is fenced. Include non-private cloud provider (",
+    ["providers"],
+    ") in this multi-model send?"
   ],
   "ef55c7c0c9d77ed5": [
     [
@@ -13390,6 +13474,7 @@
     ]
   ],
   "7f07dbeb56cf7789": ["Projekte konnten nicht erneut geprüft werden. ", ["error"]],
+  "dc3efd230fd7c520": "Remote access",
   "37594e7aadec2c39": "Smartphone",
   "a561dea696a57dbd": "T3-Code-App für iPhone und Android",
   "d555ef79e7e50037": "T3 Connect prüfen",
@@ -13506,6 +13591,9 @@
     },
     "-Verlauf"
   ],
+  "ddba48646e646803": "Pair your phone or other devices privately",
+  "4d612e30a1ab2d4d": "P3 Code disables the third-party T3 Connect cloud relay by default. Turn on Tailscale HTTPS or create a one-time LAN/Tailnet pairing QR code in Sharing & access.",
+  "997278a56e30dbec": "Open Sharing & access",
   "0070a15f6b693068": "T3 Code auf dem Smartphone nutzen",
   "37c66042ce1906da": "Scanne mit deinem Smartphone, um die App zu holen.",
   "1b4364ef89b07f35": "T3 Connect konnte nicht geprüft werden.",
@@ -13788,7 +13876,17 @@
   "ec4bf0bce12d6b9c": "Wird verknüpft...",
   "3e42814d5a07cf27": "Verknüpfen",
   "2fa87a620c5db1e0": "Pull Request verknüpfen",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " möchte mergen in ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " möchte mergen in ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Maintainer-Zugriff konnte nicht gespeichert werden",
   "0132728080519974": [
     [
@@ -14599,6 +14697,7 @@
   "17d60a07476eb42f": "Reviewer",
   "ab8222ce9132da09": "Beschreibung",
   "6c14b6f2efbf820c": "Prüfe das Modell für den Review-Leitfaden unter Einstellungen → Versionskontrolle & Issues.",
+  "107927fddda1f9e0": "This project is fenced, and the PR review guide model is not marked Private. Continue writing the review guide?",
   "0ca61af04ea4ec60": "Die Änderung wird gelesen...",
   "8ef41b4800721c82": "Review-Leitfaden wird geschrieben",
   "0c73e4c861a65a24": "Noch kein Review-Leitfaden",
@@ -15368,7 +15467,14 @@
   "90084d8fffa782d8": "Von dir verknüpft",
   "d7ed527e069220cf": "Aus diesem Thread erstellt",
   "8f6d43742110dd63": "Vom Agenten verknüpft",
-  "a3d03da7c8b9912e": ["verknüpft", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "verknüpft",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Im Stack gefunden",
   "edd5611a96a67013": "Verworfen",
   "3d6039f3e56f6448": "Warte auf Status des Hosts",
@@ -15397,10 +15503,24 @@
   "5f029a6440de2840": "Verknüpfte Elemente nicht verfügbar",
   "f4c3f09d10b451b3": "Die Umgebung des Threads ist nicht verfügbar.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " verknüpft"], "other": [["count"], " verknüpft"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " verknüpft"],
+        "other": [["count"], " verknüpft"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " offen"], "other": [["count"], " offen"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " offen"],
+        "other": [["count"], " offen"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Beobachtet: Der Agent wird geweckt, wenn Checks fertig sind, jemand kommentiert oder der Branch Konflikte hat",
   "15a560968264b0ed": "Öffnen",
@@ -16100,7 +16220,16 @@
   "e05df18a60c4310e": "Gemeinsame Richtlinie",
   "1a242d5421628927": "Steuert, ob Hintergrundarbeit laufen darf, nachdem ein abonniertes Intervall ausgelöst wurde.",
   "77fdf9a4e5c0285d": "Status der Remote-Branches im Hintergrund aktualisieren.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "Sekunde", "other": "Sekunden" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Sekunde",
+        "other": "Sekunden"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervall für Anbieterzustand",
   "bae66b38e31db722": "Verfügbarkeit, Versionen und Anmeldestatus der Anbieter aktualisieren. Aktualisierungen des Modellkatalogs folgen den Update-Prüfungen der Anbieter.",
   "4105164e21ea3baf": "Energiemonitor des Hosts",
@@ -18033,6 +18162,7 @@
   "da6b32170d640ab8": "Standardmodell für neue Threads. Projekte können es überschreiben.",
   "7e128bf076790e29": "Die automatischen Standards unterscheiden sich. Wähle eine Umgebung oder ein gemeinsames Modell, um den Aufwand zu bearbeiten.",
   "fccf8a01b9edab46": "Die Standards unterscheiden sich. Wähle eine Umgebung oder ein gemeinsames Modell, um den Aufwand zu bearbeiten.",
+  "0d124a741b385c18": "This project is fenced, but this default model is non-private (cloud). New threads will prefer a private provider unless you choose a private default.",
   "e3423ee388bf3849": "Standardmodell auf Standard zurücksetzen",
   "0f9de8001f153304": "Automatisch (gemischt)",
   "3ce0179b0a9e5c69": "Keine Anbieter verfügbar",
@@ -18141,6 +18271,9 @@
   "6776ca527dd2a19f": "Projektsymbol auf Standard zurücksetzen",
   "5529e66f8d55eb10": "Projektsymbol auswählen",
   "93e0eb836924340b": "Datei für Projektsymbol auswählen",
+  "bf2ff579c7d759f6": "Privacy status unavailable. Check the connection and privacy settings.",
+  "9073993a835b035f": "Only some checkouts are fenced. Turn this on to fence all checkouts by default.",
+  "2740a59e9901f6ad": "Use private providers by default. Individually unfenced threads stay open.",
   "107ff5d9c23c6c12": "Anheften",
   "d2c450be66287f70": "Angeheftete Projekte stehen in der Projektauswahl oben.",
   "3da73251e71a30f9": "Archivieren",
@@ -18275,6 +18408,12 @@
   ],
   "a11d2816a2b3106c": "Anmeldeterminal wird geladen…",
   "b2f7638eb3def111": "Falls die abschließende localhost-Seite nicht lädt, füge hier ihre vollständige URL ein.",
+  "19f6ff84f82a70c8": "Trust this provider’s own tools",
+  "47051d410f601212": "Failed to update provider privacy",
+  "ed38fe43d609bacd": "Private provider (fenced)",
+  "bdc86bebd5b4b9be": "Private providers automatically lock conversations. Turning this off keeps existing private conversations locked.",
+  "43b4c563e52aca53": ["Private provider fencing for ", ["provider"]],
+  "4405f4eac223cb3d": "Required for fenced conversations with this provider. Tools loaded by the provider, project or plugins can send data outside P3’s control. P3 still filters the tools it supplies.",
   "c47139011d99f0e2": "Wird aktualisiert",
   "3cc17a9a8be985ae": [["version"], " installieren"],
   "a4678daede86a9b0": "Neu installieren",
@@ -18793,6 +18932,8 @@
   "5f669fd5872b89f4": "Webhook-Anfragen zurückhalten, solange diese Umgebung offline ist",
   "3d1d92c9a884cd2a": "Genehmigung für neue T3-Connect-Geräte verlangen",
   "3bcb3fc1a1c35db7": "Deine Sitzung hat keine Berechtigung, den Zugriff zu verwalten.",
+  "211aab23bbfea7e2": "T3 Connect (third-party cloud relay)",
+  "2b47b44b027df115": "Disabled by default in P3 Code so remote access stays on your own Tailscale HTTPS, LAN, or SSH tunnel. Set P3CODE_ENABLE_T3_CONNECT=1 to opt in.",
   "02e1b594e2acb6ed": "T3 Connect",
   "74e07ef595e2da40": "Um diese Einstellungen zu bearbeiten, kopple diese Verbindung mit den Berechtigungen „Relay anzeigen“ und „Relay verwalten“.",
   "381a8aa201ad37bb": "Klicke auf „Umgebung hinzufügen“, um eine weitere Umgebung zu koppeln, oder verbinde eine über T3 Connect.",
@@ -18801,6 +18942,7 @@
   "4a1e6124e121d54f": "Trace-ID kopieren",
   "ffd3cdd328e21c9d": "Kopieren",
   "8693499e957364d1": "Mehr Tunnel erhalten",
+  "afe95a78bdd65943": "Disabled in P3 Code",
   "903d91cbbe864b52": "Keine gespeicherten Remote-Umgebungen",
   "b7ea7dfbb8ca647c": "So",
   "eaa3e59bdbab5a0c": "Mo",
@@ -18916,6 +19058,7 @@
   "5c0fceefa6b12b2c": "Diese Umgebung verwendet eine ältere Version von T3 Code. Aktualisiere sie, um eine einmalige Aufgabe zu planen, oder wähle einen anderen Zeitplan.",
   "99799e968e7056d2": "Checkout-Pfad ist erforderlich",
   "cab08d42617e77cc": "Gib den Pfad des Checkouts ein, in dem die Aufgabe laufen soll.",
+  "ee86a3e3ce80f2c3": "This scheduled task targets a fenced project or thread, but uses a non-private cloud model. Save it anyway? Background runs on a fenced target require a private provider to execute.",
   "e9cb2528597b7ea5": "Geplante Aufgabe konnte nicht gespeichert werden",
   "9c285087ff3b7120": "Aufgabe bearbeiten",
   "0bb229440fb631b5": "Neue Aufgabe",
@@ -18975,6 +19118,7 @@
   "ce5c81a41b72193a": "Neue Aufgabe",
   "58d9625d53534eab": "Keine Umgebungen verfügbar",
   "5a8eb023f363e0d8": "Verbinde eine Umgebung, um geplante Aufgaben zu verwalten.",
+  "008db008e22b9f8a": "Cloud model on fenced project",
   "8273d53bd6a6f665": [
     "Nächste Ausführung ",
     {
@@ -19007,6 +19151,7 @@
   "5a3f881a6bc1c4ff": "Neuen Worktree erstellen",
   "3b91d2c532294f88": "Projekt-Checkout verwenden",
   "08dfe6dcf5ae8c40": "Bestimmten Checkout verwenden",
+  "74b5d3a51dfe12d8": "This project or thread is fenced. Choose a private provider so scheduled runs are not blocked by the server fence.",
   "038b86fd8ba9a6aa": "Diese Aufgabe verwendet ein veraltetes Intervall unter einer Minute. Beim Speichern wird es auf mindestens eine Minute gesetzt.",
   "2f3f300a16007bd8": "Zeitplan",
   "ce1b005dfc83db03": "Zu einer Uhrzeit",
@@ -19371,6 +19516,9 @@
   "2853fd05d87932f7": "Für Thread-Titel und andere generierte Texte. Die Versionskontrolle hat eine eigene Einstellung. Textgeneratoren aus „Anbieter“ erscheinen ebenfalls hier.",
   "539e8eba01e1978b": "Modell für Textgenerierung auf Standard zurücksetzen",
   "05747a6c1e5a21d8": "Modell für Textgenerierung nicht gespeichert",
+  "6f23a0794acfe8b2": "Used for titles, branch names, commits, PRs, and voice cleanup on fenced threads and projects. Automatic picks an enabled private text generator or private provider.",
+  "824ef127e97fa555": "Reset private text generation model to automatic",
+  "808ad699c2f1c607": "Automatic (private)",
   "cd3bbca43f9ed096": "Die ausgewählten Ziele verwenden unterschiedliche Streaming-Modi.",
   "8875da1dd20012e8": "Antwort-Streaming auf Standard zurücksetzen",
   "474db3fce8eb73f9": "Updates",
@@ -19391,6 +19539,8 @@
     ["organization"],
     " verwaltet. Einige Einstellungen und Funktionen folgen deren Richtlinie."
   ],
+  "853db2c563d5906f": "P3 Code (unofficial fork)",
+  "628079040956d22c": "Plebdev's Practically Private Code: an independent, privacy-fenced fork of T3 Code. Not affiliated with, endorsed by, or maintained by T3 Tools, Inc.",
   "f21837892a7c1322": "Sieh deine Agenten, importiere Projekte und richte dein Smartphone ein.",
   "4caaafb5bd6e5556": "Rechtliches",
   "3f03f3e80b3c8c28": "Wie wir mit deinen Daten umgehen, einschließlich der pseudonymen Produktnutzungsdaten, die T3 Code erfasst.",
@@ -19422,7 +19572,11 @@
   "6dcf585837a9d861": "Eingeklappt",
   "126a28a1ad4b2d57": "Verbinde eine Umgebung, um ihr Modell für Textgenerierung zu wählen.",
   "5fe5a45199fa9c07": "Keine Anbieter für Textgenerierung verfügbar.",
+  "41d5025fec0bc87a": "Connect an environment to choose its private text generation model.",
+  "c257e3d3a30fce97": "No private text generation providers available.",
   "99ceba64591c9257": "Diagnose anzeigen",
+  "c317fa79a76d4963": "Source",
+  "1d4673f90350f4dd": "Upstream",
   "66647e8c8123a51f": "Richtlinie anzeigen",
   "6d59e1e516e53d17": "Lizenzen anzeigen",
   "717fd012104018c8": "Archiviert",
@@ -20457,7 +20611,12 @@
   "59380ed34b3c571f": "Bereinigung von Sprachtranskripten",
   "6cb5f2443c1202cc": "Noch keine Textgeneratoren",
   "797a847b60405422": "Füge eine Modell-API hinzu, um Thread-Titel, Commit-Nachrichten und andere kurze Texte zu schreiben, ohne einen Coding-Agenten zu starten.",
+  "a5162758faefcef9": "Failed to update text generator privacy",
   "6cd8b646b9e46f4f": "Aus · ",
+  "5f5e4161f2efb3bf": "Private · ",
+  "d3a1e1c63c9327d5": "Cloud · ",
+  "2a5bcfba520391b0": ["Toggle private fencing for ", ["name"]],
+  "dc2a6d999d0f1c18": "Cloud",
   "9f06f839d33cb550": ["Weitere Aktionen für ", ["name"]],
   "0faf99576edf98ea": "Textgenerator hinzufügen",
   "cb48e98d00817f82": "Schreibt Thread-Titel, Commit-Nachrichten und andere kurze Texte, ohne einen Coding-Agenten zu starten. Dein API-Schlüssel wird in dieser Umgebung gespeichert.",
@@ -20507,6 +20666,8 @@
     ]
   ],
   "6ea933f0a2f54eea": "Generator hinzufügen",
+  "54b674fd06fcf527": "Mark as cloud (unfenced)",
+  "9baae3597ff967d8": "Mark as private (fenced)",
   "c38a2b82dbc18e94": "Modelle anzeigen",
   "c9ce3a4f828ff265": [
     {
@@ -20830,6 +20991,12 @@
   "c05d6d0dace18dc4": "Nur Agenten, die in diesem Projekt arbeiten, erhalten diese.",
   "a9a28873cfcc18bd": "Diese Server gelten für die gesamte Umgebung. Wähle „Alle Projekte“, um sie zu ändern.",
   "87fb3f6be3f8e816": ["Genehmigung für ", ["tool"], " widerrufen"],
+  "795071ff49546ffc": ["Couldn't mark ", ["server"], " private"],
+  "e8ef8848c088a720": ["Couldn't mark ", ["server"], " cloud"],
+  "cb624ccc9d6bd824": "Private: allowed in fenced threads and projects. Click to mark as cloud.",
+  "cbd9638a6b6aaaf7": "Cloud: withheld automatically in fenced threads and projects. Click to mark as private.",
+  "8a5c274cc61c3604": ["Toggle private fencing for ", ["server"]],
+  "78177b6a14a3ff49": "Use a fixed address, command and arguments. Only credentials can be hidden.",
   "f0636125267e255b": ["Abmelden fehlgeschlagen: ", ["server"]],
   "7f29049c25857579": ["Abgemeldet von ", ["server"]],
   "50c4ca8304c74866": [["server"], " konnte nicht entfernt werden"],
@@ -20872,6 +21039,7 @@
   "df44fd2648fe2216": "Läuft auf diesem Rechner; Agenten starten ihn selbst.",
   "9707bea3eb79cb1a": "Unverschlüsseltes HTTP zu einem anderen Rechner; T3 Code sendet keine Anmeldung dorthin.",
   "87f474254f5564fe": "In den Einstellungen deaktiviert.",
+  "be172d271f2d4e85": "For fenced threads, the MCP Gateway shares only servers marked Private. Changing the address, command or arguments requires a new approval. Renaming a server keeps its approval.",
   "d7bf7c4fdd617190": "MCP-Server werden geprüft …",
   "0b5843cf39b250c2": "MCP-Server konnten nicht geprüft werden",
   "91024f68f8908901": "Keine MCP-Server",
@@ -20883,7 +21051,6 @@
   "ce3e67b64d87bb9c": "Wird abgemeldet …",
   "1982fcdabf3508e7": "T3 Code meldet dich ab, sofern keine andere Konfiguration diese Anmeldung verwendet.",
   "e1c877654d08f0ac": "Agenten erhalten ihn nicht mehr über T3 Code.",
-  "871c4d2ef9412bb1": "Server aus den eigenen Konfigurationen deiner Agenten. Beim Hinzufügen wird ein Eintrag nach T3 Code kopiert, ohne ihre Dateien zu ändern.",
   "7d15dc75ec276b91": "Konfigurationen deiner Agenten werden gelesen …",
   "14f96c8b70800339": "Konfigurationen deiner Agenten konnten nicht gelesen werden",
   "afa0931235ed3081": "Keine MCP-Server gefunden",
@@ -21307,7 +21474,8 @@
   "86ec9e3898be8799": "Projektstandards und Überschreibungen",
   "f16215f14985b810": "modell arbeitsbereich umgebungen projekte vererbung checkout",
   "7044ba9a74911be1": "Projektübersicht",
-  "cb8537abe04821da": "name symbol emoji bild checkout entfernen löschen",
+  "f9e6adf6b2a73c6c": "Threads in this project are fenced automatically and hidden from non-private cloud agents.",
+  "f3f574a4fd6bf72f": "name icon emoji image fence fenced private privacy checkout remove delete",
   "6a8eb002d70c2a5f": "Standardmodell",
   "467875da50db85b7": "neuer thread projekt anbieter reasoning aufwand",
   "7faaa0f1c83fec5b": "ausweich agent anbieter nutzung aufgebraucht neue threads",
@@ -21350,6 +21518,8 @@
   "ad9c3407cab83d7a": "workflow verlauf aufbewahrung löschen alte übersprungene läufe webhook history retention skipped runs",
   "ab8f35e31aabf233": "beta komprimieren komprimierung kontext kontextfenster zusammenfassen pause compact codex claude pi opencode",
   "d2f2aa0fd4e21fc9": "tab complete autovervollständigung vervollständigung nächsten prompt nächste nachricht vorhersagen claude codex ghost text",
+  "3ef4e5e7fda0de59": "Private text generation model",
+  "304311d7af5fc2f1": "fenced private text generation titles branch commit voice cleanup",
   "c6fcc247fc1ddb08": "„Nächsten Prompt vorschlagen“ auf Standard zurücksetzen",
   "68cb5aca87d53d1d": "beta mcp server gateway anmelden oauth token claude codex connector proxy",
   "6c09c8eca7fa5da8": "Simlock-Geräte-Hosts (Alpha)",
@@ -21574,7 +21744,7 @@
   "5d79960ab601b701": "Tastenkürzel wählen",
   "2fbd421139ce3c29": "Zurück",
   "c4828c33d09ed09c": "Vorwärts",
-  "18600b36873c0a35": "T3-Code-Startseite",
+  "49bae4c85b8f678d": "P3 Code home",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -21646,9 +21816,13 @@
   "dd34a9899eea60c4": "Gruppe abschließen",
   "1a6b9a352e22522d": "Gruppe reaktivieren",
   "4f6d4b853f5e7adc": "Gruppe zurückstellen",
+  "01b8c51a7a47b88b": "Unfence group",
+  "69a55f3bf7b820da": "Fence group",
   "67f766e89d72d0c8": "Gruppierung aufheben",
   "fff4e0dabbb7668d": "Neuer Thread in Gruppe",
   "3054a3b9fe618eeb": ["In Gruppe ", ["name"]],
+  "b885fd4e3cdb2d5c": "Fenced draft",
+  "b028892334c8c894": "Fenced draft: stays private in this fenced group",
   "689aaab6a2ebc383": ["Neuer Thread (", ["shortcut"], ")"],
   "ec7b0cdfbad3781b": "Letzte Suchanfragen",
   "864ca44018ff0359": "Suchverlauf löschen",
@@ -23433,7 +23607,7 @@
   "a7ed9f047a895afc": "Codeblöcke beim Vorlesen überspringen",
   "c4bc14284dfb850e": "Vorschau",
   "327315889483ee44": "Spielt ein kurzes Beispiel mit dem ausgewählten Sprachanbieter ab.",
-  "184c28e16922152d": "Das ist T3 Code. Die Antwort Ihres Agenten kann jetzt vorgelesen werden.",
+  "fe0c10dff5ea7711": "This is P3 Code. Your agent’s response is ready to read aloud.",
   "95be9183d2878d55": "Vorschau beenden",
   "92d17671e6a4dff8": "Vorschau abspielen",
   "3b7e02db063aee0c": [
@@ -23496,6 +23670,8 @@
   "9a471246c0b75e69": "Subagenten",
   "87c43dba480dd8e0": "Subagenten beobachten und öffnen, die für diesen Thread laufen.",
   "37369a29116b293b": "Zurück zu Subagenten",
+  "24098e74afe66f94": "Added fenced side chat to an unfenced thread",
+  "df61086348c7a6f1": "Sending it to a cloud model will share context from this fenced side chat.",
   "8d085c9ed0273724": "Gesamten Workflow stoppen",
   "e7f34f4a3a1ad8ad": "Subagent stoppen",
   "dff03ea9a1e7f90c": "Rechtes Panel schließen",
@@ -23674,6 +23850,7 @@
   "6b499328e2821246": "Übersprungene Einträge laden",
   "8e13d7c081a05ceb": "Gruppe bearbeiten",
   "4ee6b4e9f9d6e111": "Ändere Name, Symbol und Farbe der Gruppe.",
+  "80aff05d39f58c8d": "This mixes fenced and unfenced threads. The group name is saved on every member thread and can be seen by cloud models on unfenced threads.",
   "6e2bc642c17e5d14": "Symbol entfernen",
   "69d1141bccec3edb": "Gruppe bearbeiten",
   "59ca3b2b117d0f54": "Arbeit",
