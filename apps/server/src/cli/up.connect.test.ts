@@ -70,7 +70,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
           Effect.provideService(HostProcess.Environment, {}),
           Effect.provide(
             Layer.mergeAll(
-              ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({
+                  env: { T3CODE_DEV_MANAGED_POLICY_PATH: `${baseDir}/no-managed-policy.json` },
+                }),
+              ),
               Layer.fresh(TestConsole.layer),
               FetchHttpClient.layer,
             ),

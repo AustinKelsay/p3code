@@ -410,8 +410,8 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
   vp test run \
     packages/shared/src/fencingPolicy.test.ts \
     apps/server/src/textGeneration/CodexTextGeneration.test.ts \
+    apps/server/src/textGeneration/TextGeneration.test.ts \
     apps/server/src/orchestration-v2/ThreadLaunchService.test.ts \
-    apps/server/src/orchestration-v2/ProjectSettingsUpgrade.integration.test.ts \
     apps/server/src/auth/EnvironmentAuth.test.ts \
     apps/server/src/fencing/FencingService.test.ts \
     apps/web/src/state/fencing.test.ts \
@@ -431,6 +431,7 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
     apps/server/src/cloud/http.test.ts \
     apps/server/src/cloud/selfUpdate.test.ts \
     apps/server/src/cli/up.test.ts \
+    apps/server/src/cli/up.connect.test.ts \
     apps/server/src/cli/update.test.ts \
     apps/web/src/cloud/publicConfig.test.ts \
     apps/web/src/components/settings/SavedEnvironmentRows.browser.test.tsx \
@@ -453,7 +454,7 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
     apps/server/src/orchestration-v2/BackgroundCompaction.test.ts \
     apps/server/src/orchestration-v2/IdleCompaction.test.ts \
     apps/server/src/orchestration-v2/ProviderSessionManager.test.ts \
-    apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts \
+    apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts \
     packages/provider-pi/src/server/mcpInjection.test.ts \
     packages/provider-pi/src/server/adapter.test.ts \
     apps/server/src/mcp/McpGateway.test.ts \

@@ -16,12 +16,11 @@ import type { EnvironmentId, ModelSelection } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 import { useEffect } from "react";
 import { create } from "zustand";
 
 import { connectionAtomRuntime } from "../connection/runtime";
-import { m } from "../i18n/messages";
 import { readDesktopPrimaryBearerToken } from "../environments/primary/desktopAuth";
 import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary/target";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -234,6 +233,7 @@ async function fencingFetchDetailed(
       ? resolvePrimaryEnvironmentHttpUrl("/").replace(/\/+$/, "")
       : null);
   if (!baseUrl) {
+    const m = await getMessages();
     return { ok: false, error: m(msg("Environment is not connected.")) };
   }
 
@@ -241,6 +241,7 @@ async function fencingFetchDetailed(
   const headers = new Headers(init.headers);
   const credentials = await authorizeFencingRequest(environmentId, prepared, url, headers, init);
   if (!credentials) {
+    const m = await getMessages();
     return { ok: false, error: m(msg("Missing authorization for this environment.")) };
   }
   if (init.body && !headers.has("Content-Type")) {
@@ -484,6 +485,7 @@ async function sendFencingMutationDetailed(
     }
     return { ok: false, environmentId, environmentLabel, error: outcome.error };
   } catch (error) {
+    const m = await getMessages();
     return {
       ok: false,
       environmentId,
