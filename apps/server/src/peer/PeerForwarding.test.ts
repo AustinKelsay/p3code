@@ -1,6 +1,5 @@
 import { FencingService } from "../fencing/FencingService.ts";
 import { ProjectToolkit } from "../mcp/toolkits/project/tools.ts";
-import { PeerMcpClient } from "./PeerMcpClient.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -1099,36 +1098,66 @@ it.effect(
       };
       let supported = false;
       let trusted = false;
-      const sent: Array<Parameters<PeerMcpClient["Service"]["call"]>[0]> = [];
+      const sent: Array<Parameters<PeerMcpClient.PeerMcpClient["Service"]["call"]>[0]> = [];
+      const layerBase = McpToolkitSupport.makeMcpTestBaseLayer({
+        prefix: "t3-peer-forwarding-fencing-",
+        name: "peer-forwarding-fencing",
+      });
+      const layerLinks = PeerLinks.layer.pipe(
+        Layer.provide(FetchHttpClient.layer),
+        Layer.provide(layerBase),
+      );
+      const layerClient = Layer.effect(
+        PeerMcpClient.PeerMcpClient,
+        Effect.map(PeerMcpClient.PeerMcpClient, (real) =>
+          PeerMcpClient.PeerMcpClient.of({
+            ...real,
+            call: (input) =>
+              Effect.sync(() => {
+                sent.push(input);
+                return (
+                  input.tool === "orchestrator_capabilities"
+                    ? {
+                        providers: [
+                          {
+                            providerInstanceId: instanceId,
+                            private: trusted,
+                            privateLaunch: supported,
+                          },
+                        ],
+                      }
+                    : {}
+                ) as never;
+              }),
+          }),
+        ),
+      ).pipe(
+        Layer.provide(
+          PeerMcpClient.layer.pipe(
+            Layer.provide(layerLinks),
+            Layer.provide(FetchHttpClient.layer),
+            Layer.provide(layerBase),
+          ),
+        ),
+      );
+      const layerThreads = Layer.effect(
+        ThreadManagement.ThreadManagementService,
+        Effect.map(ThreadManagement.ThreadManagementService, (real) =>
+          ThreadManagement.ThreadManagementService.of({
+            ...real,
+            getThreadShell: (id) => Effect.succeed(liveThreadShell(id)),
+          }),
+        ),
+      ).pipe(Layer.provide(layerBase));
       const forwarding = yield* PeerForwarding.PeerForwarding.pipe(
         Effect.provide(
           PeerForwarding.layer.pipe(
             Layer.provide(
               Layer.mergeAll(
                 NodeCrypto.layer,
-                Layer.mock(PeerMcpClient)({
-                  call: (input) =>
-                    Effect.sync(() => {
-                      sent.push(input);
-                      return (
-                        input.tool === "orchestrator_capabilities"
-                          ? {
-                              providers: [
-                                {
-                                  providerInstanceId: instanceId,
-                                  private: trusted,
-                                  privateLaunch: supported,
-                                },
-                              ],
-                            }
-                          : {}
-                      ) as never;
-                    }),
-                }),
-                Layer.mock(PeerLinks.PeerLinks)({ disabled: undefined }),
-                Layer.mock(ThreadManagement.ThreadManagementService)({
-                  getThreadShell: (id) => Effect.succeed(liveThreadShell(id)),
-                }),
+                layerClient,
+                layerLinks,
+                layerThreads,
                 FencingService.layerTest({
                   privateProviderInstanceIds: [instanceId],
                   fencedThreadIds: [threadId],

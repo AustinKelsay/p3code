@@ -11,9 +11,8 @@ import {
   contextThreadReferences,
   type ContextThreadReference,
 } from "@t3tools/shared/fencingPolicy";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 
-import { m } from "../../i18n/messages";
 import { readLocalApi } from "../../localApi";
 import { readThreadShells } from "../../state/entities";
 import {
@@ -85,6 +84,7 @@ export async function prepareContextReferenceApprovals(input: {
         : (remoteSnapshots.get(id) ?? undefined),
   });
   if (warnings.length) {
+    const m = await getMessages();
     const titles = warnings.map((ref) => ref.title.replace(/[\r\n]+/g, " ")).join(", ");
     const prompt = m(
       msg`Share context from fenced or unverified threads (${{ titles }}) with cloud providers (${{ providers: [...cloud].join(", ") }}) for this message only?`,

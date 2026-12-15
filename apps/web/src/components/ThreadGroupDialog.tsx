@@ -23,12 +23,7 @@ import { create } from "zustand";
 import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readLocalApi } from "../localApi";
-import {
-  readEnvironmentThreadGroupsEnabled,
-  readThreadShells,
-  useThreadShells,
-  useDelegatedUnderParent,
-} from "../state/entities";
+import { readEnvironmentThreadGroupsEnabled, readThreadShells } from "../state/entities";
 import { readFencingSnapshot, useFencingSnapshots } from "../state/fencing";
 import { environmentThreadShells, threadEnvironment, threadFamilies } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -219,10 +214,7 @@ const pendingThreadsAtom = Atom.family((failed: readonly PendingThread[]) =>
 
 function ThreadGroupDialog({ request, close }: { request: Request; close: () => void }) {
   const gt = useGT();
-  const shells = useThreadShells();
-  const all = filterVisibleThreadListThreads(shells, {
-    delegatedUnderParent: useDelegatedUnderParent(),
-  });
+  const all = useAtomValue(visibleThreadsAtom);
   const listedGroups = useAtomValue(
     request.kind === "add" ? searchableGroupsAtom : EMPTY_SEARCHABLE_GROUPS_ATOM,
   );

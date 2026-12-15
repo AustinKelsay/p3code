@@ -3487,8 +3487,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 isRunning: !threadRuntimeCanArchive(thread.runtime),
                 hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
                 canShareWithGuest:
-                  !isFenced &&
-                  appAtomRegistry.get(canShareWithGuestAtom(threadRef.environmentId)),
+                  !isFenced && appAtomRegistry.get(canShareWithGuestAtom(threadRef.environmentId)),
                 canMoveWorkspace: canMoveThreadWorkspace(thread),
                 canContinueElsewhere:
                   threadCanStartHandoff(thread.handoff) &&
@@ -4323,7 +4322,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               }
                             }}
                             onToggleGroupFence={(nextFenced) => {
-                              if (!checkThreadOperations(groupMembers)) return;
+                              if (!checkThreadOperations(groupMembers, undefined, messages)) return;
                               const applyGroupFence = async (targets: typeof groupMembers) => {
                                 const outcomes = await Promise.all(
                                   targets.map(async (member) => ({

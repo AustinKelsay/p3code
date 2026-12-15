@@ -409,6 +409,7 @@ interface McpServiceOverrides {
   readonly wrapScheduledTasks?: (
     real: ScheduledTaskService.ScheduledTaskService["Service"],
   ) => ScheduledTaskService.ScheduledTaskService["Service"];
+  readonly fencing?: Layer.Layer<FencingService.FencingService>;
 }
 
 const layerOrchestratorMcp = (
@@ -492,6 +493,9 @@ const layerOrchestratorMcp = (
         ),
       ),
     );
+  }
+  if (overrides.fencing !== undefined) {
+    layer = layer.pipe(Layer.provide(overrides.fencing));
   }
   return layer;
 };
@@ -2611,43 +2615,47 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       ];
       const scanned: Array<ProviderInstanceId> = [];
       const parent = parentProjection([]);
-      const dependencies = Layer.mergeAll(
-        NodeServices.layer,
-        NodeCrypto.layer,
-        FencingService.FencingService.layerTest({
-          fencedThreadIds: [parentThreadId],
-          privateProviderInstanceIds: [codexInstanceId],
-        }),
-        Layer.mock(ThreadManagementService.ThreadManagementService)({
-          getThreadRecords: () =>
-            Effect.succeed({ ...parent, thread: { ...parent.thread, worktreePath: "/private" } }),
-          getThreadShell: (id) => Effect.succeed({ ...liveThreadShell(id), projectId }),
-        }),
-        ServerSettings.layerTest(),
-        Layer.mock(ProviderRegistry.ProviderRegistry)({
-          getProviders: Effect.succeed(providers),
-          invalidateModelCaches: () => Effect.void,
-          refresh: () => Effect.succeed(providers),
-          refreshWorkspaceSnapshot: ({ instanceId }) =>
-            Effect.sync(() => {
-              scanned.push(instanceId);
-              return providers;
-            }),
-        }),
-        adapterRegistryLayer([codexInstanceId, antigravityInstanceId]),
-        Layer.mock(ProjectService.ProjectService)({
-          workspaceScanDirectory: (cwd) => Effect.succeed(cwd),
-        }),
-        Layer.mock(SecretRequests.SecretRequests)({}),
-        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
-      );
       yield* Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
         const capabilities = yield* service.capabilities(scope, { refresh: true });
         assert.deepEqual(scanned, [codexInstanceId]);
         assert.lengthOf(capabilities.providers, 2);
-      }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
+      }).pipe(
+        Effect.provide(
+          layerOrchestratorMcp({
+            fencing: FencingService.FencingService.layerTest({
+              fencedThreadIds: [parentThreadId],
+              privateProviderInstanceIds: [codexInstanceId],
+            }),
+            providers,
+            wrapProviderRegistry: (real) =>
+              ProviderRegistry.ProviderRegistry.of({
+                ...real,
+                refreshWorkspaceSnapshot: ({ instanceId }) =>
+                  Effect.sync(() => {
+                    scanned.push(instanceId);
+                    return providers;
+                  }),
+              }),
+            adapterInstanceIds: [codexInstanceId, antigravityInstanceId],
+            wrapThreads: (real) =>
+              ThreadManagementService.ThreadManagementService.of({
+                ...real,
+                getThreadRecords: () =>
+                  Effect.succeed({
+                    ...parent,
+                    thread: { ...parent.thread, worktreePath: "/private" },
+                  }),
+                getThreadShell: (id) => Effect.succeed({ ...liveThreadShell(id), projectId }),
+              }),
+            wrapProjects: (real) =>
+              ProjectService.ProjectService.of({
+                ...real,
+                workspaceScanDirectory: (cwd) => Effect.succeed(cwd),
+              }),
+          }),
+        ),
+      );
     }),
   );
 
@@ -3119,79 +3127,17 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     () =>
       Effect.gen(function* () {
         const dispatched = yield* Ref.make<Array<OrchestrationV2ServerCommand>>([]);
-        const task = {
+        const task = makeSubagent({
           id: taskId,
           threadId: parentThreadId,
           runId: parentRunId,
           parentNodeId,
-          origin: "app_owned",
-          createdBy: "agent",
-          driver: ProviderDriverKind.make("codex"),
           providerInstanceId: codexInstanceId,
-          providerThreadId: null,
           childThreadId,
-          nativeTaskRef: null,
           prompt: "Scrubbed summary request.",
-          title: null,
           model: "gpt-5.4",
           status: "running",
-          result: null,
-          startedAt: null,
-          completedAt: null,
-        };
-        const layerDependencies = Layer.mergeAll(
-          NodeServices.layer,
-          NodeCrypto.layer,
-          FencingService.FencingService.layerTest({
-            fencedThreadIds: [parentThreadId],
-          }),
-          Layer.mock(ThreadManagementService.ThreadManagementService)({
-            hasReceipt: () => Effect.succeed(false),
-            getThreadShell: (threadId) =>
-              Effect.succeed(
-                threadId === parentThreadId
-                  ? {
-                      id: parentThreadId,
-                      projectId: ProjectId.make("project-mcp"),
-                      providerInstanceId: codexInstanceId,
-                      modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
-                    }
-                  : null,
-              ) as never,
-            getThreadRecords: (threadId) =>
-              Effect.succeed(
-                threadId === parentThreadId ? parentProjection([task]) : childProjection,
-              ),
-            isProviderInstanceEnabledForProject: () => Effect.succeed(true),
-            assertProviderInstanceEnabled: () => Effect.void,
-            dispatch: (command) =>
-              Ref.update(dispatched, (items) => [...items, command]).pipe(
-                Effect.as({
-                  sequence: 2,
-                  storedEvents: [
-                    {
-                      sequence: 1,
-                      commandId: null,
-                      event: { type: "subagent.updated", payload: task },
-                    },
-                  ],
-                } as never),
-              ),
-          }),
-          providerRegistryLayer([
-            providerSnapshot({
-              instanceId: codexInstanceId,
-              driver: ProviderDriverKind.make("codex"),
-              model: "gpt-5.4",
-            }),
-          ]),
-          adapterRegistryLayer([codexInstanceId]),
-          Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
-          Layer.mock(SecretRequests.SecretRequests)({}),
-          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
-          ServerSettings.layerTest(),
-        );
+        });
         yield* Effect.gen(function* () {
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
           const worktreeBlocked = yield* Effect.exit(
@@ -3229,7 +3175,63 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             ),
             true,
           );
-        }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
+        }).pipe(
+          Effect.provide(
+            layerOrchestratorMcp({
+              fencing: FencingService.FencingService.layerTest({
+                fencedThreadIds: [parentThreadId],
+              }),
+              providers: [
+                providerSnapshot({
+                  instanceId: codexInstanceId,
+                  driver: ProviderDriverKind.make("codex"),
+                  model: "gpt-5.4",
+                }),
+              ],
+              adapterInstanceIds: [codexInstanceId],
+              wrapThreads: (real) =>
+                ThreadManagementService.ThreadManagementService.of({
+                  ...real,
+                  hasReceipt: () => Effect.succeed(false),
+                  getThreadShell: (threadId) =>
+                    Effect.succeed(
+                      threadId === parentThreadId
+                        ? ({
+                            ...liveThreadShell(parentThreadId),
+                            projectId: ProjectId.make("project-mcp"),
+                            providerInstanceId: codexInstanceId,
+                            modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
+                          } as OrchestrationV2ThreadShell)
+                        : null,
+                    ),
+                  getThreadRecords: (threadId) =>
+                    Effect.succeed(
+                      threadId === parentThreadId ? parentProjection([task]) : childProjection,
+                    ),
+                  isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+                  assertProviderInstanceEnabled: () => Effect.void,
+                  dispatch: (command) =>
+                    Ref.update(dispatched, (items) => [...items, command]).pipe(
+                      Effect.as({
+                        sequence: 2,
+                        storedEvents: [
+                          {
+                            sequence: 1,
+                            commandId: null,
+                            event: { type: "subagent.updated", payload: task },
+                          },
+                        ],
+                      } as never),
+                    ),
+                }),
+              wrapProjects: (real) =>
+                ProjectService.ProjectService.of({
+                  ...real,
+                  getById: () => Effect.succeedNone,
+                }),
+            }),
+          ),
+        );
       }),
   );
 
@@ -4850,19 +4852,23 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread lookup", (it) => {
         );
         const encodedShell = liveThreadShell(encoded);
         const sent = yield* Ref.make(0);
-        const overrides: Partial<ThreadManagementService.ThreadManagementService["Service"]> = {
-          getProjectThreadRecords: () => Effect.die("fenced read must not reach projection"),
-          getRunCount: () => Effect.succeed(0),
-          getTimelinePage: () =>
-            Effect.succeed({ items: [], totalItems: 0, hasMore: false, hasEarlier: false }),
-        };
-        const fencedService = service([encodedShell], sent, overrides).pipe(
-          Layer.provideMerge(
-            FencingService.FencingService.layerTest({
-              fencedThreadIds: [encoded],
+        const fencedService = layerOrchestratorMcp({
+          fencing: FencingService.FencingService.layerTest({
+            fencedThreadIds: [encoded],
+          }),
+          wrapThreads: (real) =>
+            ThreadManagementService.ThreadManagementService.of({
+              ...real,
+              getThreadShell: (id) => Effect.succeed(id === encoded ? encodedShell : null),
+              getShellSnapshot: () => Effect.succeed(makeShellSnapshot([encodedShell])),
+              getProjectThreadRecords: () => Effect.die("fenced read must not reach projection"),
+              getRunCount: () => Effect.succeed(0),
+              getTimelinePage: () =>
+                Effect.succeed({ items: [], totalItems: 0, hasMore: false, hasEarlier: false }),
+              sendToThread: () =>
+                Ref.update(sent, (count) => count + 1).pipe(Effect.as({} as never)),
             }),
-          ),
-        );
+        });
         yield* Effect.gen(function* () {
           const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
           const readError = yield* mcp.readThread(client, { threadId: raw }).pipe(Effect.flip);
