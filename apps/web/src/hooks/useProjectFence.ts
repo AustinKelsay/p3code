@@ -1,8 +1,7 @@
 import { AuthOrchestrationOperateScope, type ScopedProjectRef } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 
 import { toastManager } from "../components/ui/toast";
-import { m } from "../i18n/messages";
 import { useProjects } from "../state/entities";
 import {
   projectFenceStatus,
@@ -34,6 +33,7 @@ export async function applyProjectRefsFence(
     )
     .join("; ");
   const succeededNames = succeeded.map((entry) => entry.outcome.environmentLabel);
+  const m = await getMessages();
   const description =
     succeededNames.length > 0
       ? m(

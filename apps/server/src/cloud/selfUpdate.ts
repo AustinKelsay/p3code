@@ -329,7 +329,11 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     launcher.protocol !== undefined &&
     serverConfig.devUrl === undefined &&
     channel !== "preview" &&
-    managedUpdateRefusal(policy.document, channel) === undefined
+    managedUpdateRefusal(policy.document, channel) === undefined &&
+    upstreamUpdateGuardrailRefusal({
+      document: policy.document,
+      allowUpstreamUpdates,
+    }) === undefined
   ) {
     let staged: string | undefined;
     // A refused runtime is deleted, so staging it again would download it every hour.

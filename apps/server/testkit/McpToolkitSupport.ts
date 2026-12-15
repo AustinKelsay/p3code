@@ -17,6 +17,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
@@ -25,6 +26,7 @@ import * as ServerSecretStore from "../src/auth/ServerSecretStore.ts";
 import * as CheckpointStore from "../src/checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../src/config.ts";
 import * as ServerEnvironment from "../src/environment/ServerEnvironment.ts";
+import * as FencingService from "../src/fencing/FencingService.ts";
 import * as GitWorkflow from "../src/git/GitWorkflowService.ts";
 import * as CommandReceiptStore from "../src/orchestration-v2/CommandReceiptStore.ts";
 import * as EventSink from "../src/orchestration-v2/EventSink.ts";
@@ -142,10 +144,19 @@ const layerProjectAndGit = Layer.mergeAll(
   Layer.fresh(HandoffImport.layer),
 ).pipe(Layer.provideMerge(layerVcsDerived));
 
+const layerDefaultFencing = Layer.unwrap(
+  Effect.map(Effect.serviceOption(FencingService.FencingService), (existing) =>
+    Option.match(existing, {
+      onSome: (service) => Layer.succeed(FencingService.FencingService, service),
+      onNone: () => FencingService.FencingService.layerTest(),
+    }),
+  ),
+);
+
 const layerWorkspaceServices = Layer.mergeAll(
   ProjectService.layer,
   SourceControlRepositoryService.layer,
-  TextGeneration.layer,
+  TextGeneration.layer.pipe(Layer.provide(layerDefaultFencing)),
   Layer.fresh(TaskFolders.layer),
 ).pipe(Layer.provideMerge(layerProjectAndGit));
 
