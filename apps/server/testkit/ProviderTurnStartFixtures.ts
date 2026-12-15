@@ -9,6 +9,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../src/config.ts";
+import * as FencingService from "../src/fencing/FencingService.ts";
 import * as GitManager from "../src/git/GitManager.ts";
 import * as GitWorkflow from "../src/git/GitWorkflowService.ts";
 import * as BackgroundCompactionService from "../src/orchestration-v2/BackgroundCompactionService.ts";
@@ -156,6 +157,7 @@ const makeIsolatedSupport = (prefix: string) => {
   const layerTextGeneration = TextGeneration.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        FencingService.FencingService.layerTest(),
         ProviderInstanceRegistry.layerEmpty,
         layerSourceControlRegistry,
         ProviderInstallationGate.layer,

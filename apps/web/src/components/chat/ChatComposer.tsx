@@ -225,7 +225,8 @@ import {
   useFencingSnapshot,
   useFencingSnapshots,
 } from "../../state/fencing";
-import { useThreadShells } from "../../state/entities";
+import { useAtomValue } from "@effect/atom-react";
+import { environmentThreadShells } from "../../state/threads";
 import { classifyContextReferences } from "./fencedContextReferences.logic";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { shortcutLabelForCommand, type ShortcutMatchContext } from "../../keybindings";
@@ -2416,7 +2417,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       (model) => model.slug === selectedModel && model.supportsAudioInput === true,
     );
   const fencingSnapshot = useFencingSnapshot(environmentId);
-  const allThreadShells = useThreadShells();
+  const allThreadShells = useAtomValue(environmentThreadShells.threadShellsAtom);
   const references = contextThreadReferences([
     ...composerThreadContexts,
     ...(composerDraft.replyTo ? [composerDraft.replyTo] : []),
