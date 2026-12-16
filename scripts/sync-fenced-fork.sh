@@ -465,6 +465,7 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
     apps/server/src/mcp/spawnGroup.fencing.test.ts \
     apps/server/src/mcp/toolkits/project/handlers.test.ts \
     apps/server/src/mcp/toolkits/environment/handlers.test.ts \
+    apps/server/src/mcp/toolkits/homeWidgets/handlers.fencing.test.ts \
     apps/server/src/relay/AgentAwarenessRelay.test.ts \
     apps/server/src/orchestration-v2/ThreadManagementService.test.ts \
     apps/server/src/peer/handoff/ThreadHandoff.test.ts \
