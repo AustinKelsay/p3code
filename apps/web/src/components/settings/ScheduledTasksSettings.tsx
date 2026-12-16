@@ -1532,12 +1532,9 @@ function useScheduledTaskThreadFenced(
   fencingSnapshot: ReturnType<typeof useFencingSnapshot>,
 ): boolean {
   const ref = threadId === null ? null : scopeThreadRef(environmentId, threadId);
-  const selectFenced = useCallback(
-    (shell: EnvironmentThreadShell | null) =>
-      shell === null ? null : resolveThreadFenceInSnapshot(fencingSnapshot, shell).fenced,
-    [fencingSnapshot],
+  const shellFenced = useQuietThreadShellSelector(ref, (shell: EnvironmentThreadShell | null) =>
+    shell === null ? null : resolveThreadFenceInSnapshot(fencingSnapshot, shell).fenced,
   );
-  const shellFenced = useQuietThreadShellSelector(ref, selectFenced);
   // The shell can omit older settled threads; their family read still carries the row.
   const family = useEnvironmentQuery(
     ref !== null && shellFenced === null
