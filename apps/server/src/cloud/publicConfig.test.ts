@@ -3,6 +3,10 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 
 import {
+  hasCloudPublicConfig as directHasCloudPublicConfig,
+  isCloudPublicConfigEnabled as directIsCloudPublicConfigEnabled,
+} from "./hasCloudPublicConfig.ts";
+import {
   isCloudPublicConfigEnabled,
   isT3ConnectEnabled,
   makeCloudCliOAuthConfig,
@@ -80,4 +84,18 @@ it("disables T3 Connect by default even when relay and Clerk config are provided
     true,
   );
   assert.equal(isCloudPublicConfigEnabled({ P3CODE_ENABLE_T3_CONNECT: "1" }, {}), false);
+});
+
+it("keeps hasCloudPublicConfig.ts fail-closed for cold-boot CLI callers", () => {
+  const fullEnv = {
+    T3CODE_RELAY_URL: "https://relay.example.test",
+    T3CODE_CLERK_PUBLISHABLE_KEY: "pk_test_example",
+    T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: "oauth_client_example",
+  };
+  assert.equal(directHasCloudPublicConfig, false);
+  assert.equal(directIsCloudPublicConfigEnabled(fullEnv, {}), false);
+  assert.equal(
+    directIsCloudPublicConfigEnabled({ ...fullEnv, P3CODE_ENABLE_T3_CONNECT: "1" }, {}),
+    true,
+  );
 });
