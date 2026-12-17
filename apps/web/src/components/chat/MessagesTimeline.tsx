@@ -861,7 +861,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 readAloudSettings,
                 from === null ? undefined : from,
                 from !== null,
-                false,
+                undefined,
                 readAloudFencing,
               )
               .then(() => toastReadAloudError(id, gt`Could not read aloud`));

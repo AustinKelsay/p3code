@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 // Move this pin only after reviewing the incoming upstream diff, never automatically on rebase.
-const reviewed = "21848c811e3f3efa3a9177edd3251ee9c95ae553";
+const reviewed = "2bb955a9f137a7c5bb2783cfdb2fc8e720ffe404";
 const root = NodePath.resolve(import.meta.dirname, "..");
 const git = (...args) =>
   NodeChildProcess.execFileSync("git", args, { cwd: root, encoding: "utf8" }).trimEnd();
@@ -37,6 +37,11 @@ export function unregisteredTests(paths, script) {
 export function checkWiring(load) {
   const required = [
     ["apps/server/src/server.ts", /Layer\.provideMerge\(FencingService\.layer\)/],
+    [
+      "apps/server/src/cloud/hasCloudPublicConfig.ts",
+      /isT3ConnectEnabled\(/,
+      /isCloudPublicConfigEnabled\(/,
+    ],
     [
       "apps/server/src/orchestration-v2/IdleCompactionService.ts",
       /yield\* FencingService\b/,
