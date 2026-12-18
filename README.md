@@ -113,7 +113,7 @@ Upstream nudges users into **T3 Connect**, routing traffic and pairing through t
 
 ## Build & Sync
 
-Requires Node `26.14.0` and `pnpm@12.26.0` (see [`package.json`](./package.json)).
+Requires Node `26.15.1` and `pnpm@12.26.0` (see [`package.json`](./package.json)).
 
 ```bash
 # Local dev
