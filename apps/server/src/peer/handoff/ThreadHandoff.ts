@@ -761,6 +761,22 @@ const make = Effect.gen(function* () {
         ...(thread.movedSubagentBranches ?? []).map((branch) => ({ branch })),
         ...[...checkouts].map(([cwd, branch]) => ({ cwd, branch })),
       ];
+      const fencing =
+        Option.getOrUndefined(yield* Effect.serviceOption(FencingService)) ?? makeFencing;
+      let sourceFenced = false;
+      if (fencing !== undefined) {
+        if (yield* fencing.isCorrupt) {
+          return yield* new ThreadHandoffError({
+            reason: "refused",
+            message:
+              "Fencing state is unreadable. Repair or recover fencing state before moving threads.",
+          });
+        }
+        const sourceShell = yield* threads
+          .getThreadShell(threadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        sourceFenced = (yield* fencing.resolveThreadFence(sourceShell ?? thread)).fenced;
+      }
       // The saved bundle can outlive its checkout. Only extra branches need commit ids
       // missing from the saved state. Confirm those moves before rebuilding their bundle.
       const saved = replaceBundle || recovery.upload ? undefined : handoff.sentBundle;
@@ -862,22 +878,6 @@ const make = Effect.gen(function* () {
           : extras.some((extra) => extra.commit !== null && extra.lfs)
             ? ` Some moved subagent branches contain Git LFS pointers. ${LFS_DOWNLOAD_GUIDANCE}`
             : "";
-      const fencing =
-        Option.getOrUndefined(yield* Effect.serviceOption(FencingService)) ?? makeFencing;
-      let sourceFenced = false;
-      if (fencing !== undefined) {
-        if (yield* fencing.isCorrupt) {
-          return yield* new ThreadHandoffError({
-            reason: "refused",
-            message:
-              "Fencing state is unreadable. Repair or recover fencing state before moving threads.",
-          });
-        }
-        const sourceShell = yield* threads
-          .getThreadShell(threadId)
-          .pipe(Effect.orElseSucceed(() => null));
-        sourceFenced = (yield* fencing.resolveThreadFence(sourceShell ?? thread)).fenced;
-      }
       const importArgs = {
         source: {
           environmentId: hereId,
