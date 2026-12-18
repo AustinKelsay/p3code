@@ -235,7 +235,7 @@ describe("web fencing state", () => {
     const unexpected = () => Effect.die("Unexpected connection or relay request");
     const renew = vi.fn(() => Effect.succeed({ ...auth, accessToken: "fresh" }));
     const proof = vi.fn(({ method }: { method: string }) => Effect.succeed("proof-" + method));
-    const services = Context.make(RemoteEnvironmentAuthorization, {
+    const services = Context.make(RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization, {
       authorizeDirectDpopHttp: renew,
       authorizeBearer: unexpected,
       authorizeDpop: unexpected,
