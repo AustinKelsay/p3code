@@ -45,6 +45,7 @@ const clientLaunchHarness = (input: {
   readonly runtimeModeCeiling: RuntimeMode;
   readonly pullRequests?: boolean;
   readonly linked?: boolean;
+  readonly callerPrivate?: boolean;
   readonly requirePrivateProvider?: boolean;
   readonly defaultRuntimeMode?: RuntimeMode;
   readonly defaultThreadEnvMode?: "local" | "worktree";
@@ -62,6 +63,10 @@ const clientLaunchHarness = (input: {
   /** A thread making the call, instead of a client. */
   readonly callerThread?: OrchestrationV2ThreadShell;
   readonly isScratchProject?: (projectId: ProjectId) => boolean;
+  readonly ensureScratchProject?: Effect.Effect<{
+    readonly projectId: ProjectId;
+    readonly workspaceRoot: string;
+  }>;
   readonly onDeleteProject?: (projectId: ProjectId) => void;
   readonly onUpdateProject?: (projectId: ProjectId) => void;
   readonly fencing?: Layer.Layer<FencingService.FencingService>;
@@ -241,6 +246,9 @@ const clientLaunchHarness = (input: {
         ...real,
         namedProjectsRoot: "/projects",
         isScratchProject: (id) => Effect.succeed(input.isScratchProject?.(id) ?? false),
+        ...(input.ensureScratchProject === undefined
+          ? {}
+          : { ensureScratchProject: input.ensureScratchProject }),
       }),
     ),
   ).pipe(Layer.provide(layerSupport));
@@ -285,6 +293,7 @@ const clientLaunchHarness = (input: {
               access: input.runtimeModeCeiling,
               ...(input.requirePrivateProvider ? { requirePrivateProvider: true } : {}),
               ...(input.linked ? { linked: true } : {}),
+              ...(input.callerPrivate ? { callerPrivate: true } : {}),
               hostedAppUrl: input.hostedAppUrl,
             }
           : undefined,
@@ -1296,4 +1305,73 @@ it.effect(
         expect((yield* fencing.getState).fencedThreadIds).toContain(launched[0]?.threadId);
       }),
     ),
+);
+
+it.effect("enforces destination project fencing on No-project scratch thread imports", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const scratchProjectId = ProjectId.make("project:client-target");
+      const imported: Array<{ readonly projectId: ProjectId }> = [];
+      const fencing = yield* FencingService.FencingService.pipe(
+        Effect.provide(
+          FencingService.FencingService.layerTest({
+            fencedProjectIds: [scratchProjectId],
+          }),
+        ),
+      );
+      const { modelSelection, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        linked: true,
+        callerPrivate: true,
+        launched: [],
+        fencing: Layer.succeed(FencingService.FencingService, fencing),
+        isScratchProject: (id) => id === scratchProjectId,
+        ensureScratchProject: Effect.succeed({
+          projectId: scratchProjectId,
+          workspaceRoot: "/projects/client-target",
+        }),
+        importThread: (importInput) => {
+          imported.push({ projectId: importInput.projectId });
+          return Effect.succeed({
+            threadId: ThreadId.make("thread:imported-scratch"),
+            projectId: importInput.projectId,
+            created: true,
+            runId: null,
+          });
+        },
+      });
+
+      const denied = yield* call("t3_thread_import", {
+        source: {
+          environmentId: EnvironmentId.make("elsewhere"),
+          threadId: ThreadId.make("thread-scratch-source"),
+          handoffId: "handoff-scratch-1",
+        },
+        scratch: "pending-scratch-archive",
+        title: "Scratch note",
+        modelSelection,
+        messages: [],
+      });
+      expect(denied.at(-1)?.result).toMatchObject({ code: "capability_denied" });
+      expect(imported).toHaveLength(0);
+
+      yield* fencing.setProviderPrivate(modelSelection.instanceId, true);
+      const allowed = yield* call("t3_thread_import", {
+        source: {
+          environmentId: EnvironmentId.make("elsewhere"),
+          threadId: ThreadId.make("thread-scratch-source"),
+          handoffId: "handoff-scratch-2",
+        },
+        scratch: "pending-scratch-archive",
+        title: "Scratch note",
+        modelSelection,
+        messages: [],
+      });
+      expect(allowed.at(-1)?.result).toMatchObject({
+        threadId: ThreadId.make("thread:imported-scratch"),
+        projectId: scratchProjectId,
+      });
+      expect(imported).toEqual([{ projectId: scratchProjectId }]);
+    }),
+  ),
 );
