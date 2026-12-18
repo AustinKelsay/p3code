@@ -175,7 +175,7 @@ async function authorizeFencingRequest(
     if (!AsyncResult.isSuccess(runtime)) return null;
     const signed = await Effect.runPromise(
       Effect.gen(function* () {
-        const remote = yield* RemoteEnvironmentAuthorization;
+        const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
         const signer = yield* ManagedRelay.ManagedRelayDpopSigner;
         const { accessToken } = yield* remote.authorizeDirectDpopHttp(direct);
         const proof = yield* signer.createProof({ method, url, accessToken });
