@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 // Move this pin only after reviewing the incoming upstream diff, never automatically on rebase.
-const reviewed = "2bb955a9f137a7c5bb2783cfdb2fc8e720ffe404";
+const reviewed = "56802e2725d92b1e77bfd7acf31142c201ea0aaa";
 const root = NodePath.resolve(import.meta.dirname, "..");
 const git = (...args) =>
   NodeChildProcess.execFileSync("git", args, { cwd: root, encoding: "utf8" }).trimEnd();
