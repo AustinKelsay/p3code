@@ -25,7 +25,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BRANCH="feat/fenced-threads"
-NODE_SEA_VERSION="26.14.0"
+NODE_SEA_VERSION="26.15.1"
 NODE_SEA_DIR="$HOME/.cache/p3code-node/node-v${NODE_SEA_VERSION}-darwin-arm64"
 DEFAULT_HOSTS="mac-mini plebdev-ultra plebdevthink plebdevpro pleb-cloud beelink tower frostr"
 DEFAULT_BOTS="minibot ultrabot beebot towerbot"
