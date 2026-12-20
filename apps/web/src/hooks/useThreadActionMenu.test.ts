@@ -16,6 +16,7 @@ function deferred<T>() {
 
 const state = vi.hoisted(() => ({
   granted: new Set<string>(),
+  home: false,
   effects: [] as string[],
   latestRun: null as { readonly status: string; readonly completedAt: string | null } | null,
   completed: deferred<void>(),
@@ -53,6 +54,11 @@ vi.mock("../threadPopoutActions", () => ({ popOutThread: vi.fn() }));
 vi.mock("@tanstack/react-router", () => ({
   useRouter: () => ({ navigate: async () => recordEffect("project-settings") }),
 }));
+vi.mock("../state/fencing", () => ({
+  readFencingSnapshot: () => undefined,
+  resolveThreadFenceInSnapshot: () => ({ fenced: false }),
+  threadFenceMenuState: () => ({}),
+}));
 vi.mock("../state/session", () => ({
   readEnvironmentScope: (environmentId: string, scope: string) =>
     scope === AuthOrchestrationOperateScope && state.granted.has(environmentId),
@@ -70,6 +76,7 @@ vi.mock("../state/entities", () => ({
     worktreePath: null,
     lineage: { relationshipToParent: null },
     runtime: null,
+    source: state.home ? { hermesHome: { deliveredAt: "2026-10-01T00:00:00Z" } } : {},
     latestRun: state.latestRun,
   }),
   readProjects: () => [{ id: "project", environmentId: "secondary" }],
@@ -81,7 +88,7 @@ vi.mock("../state/threadWorkspace", () => ({
 }));
 vi.mock("../state/threadHandoff", () => ({
   openThreadHandoffDialog: () => {},
-  readCanMoveThreads: () => false,
+  readCanMoveThreads: () => true,
 }));
 vi.mock("../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
 vi.mock("../state/threads", () => ({ threadEnvironment: { updateMetadata: "metadata" } }));
@@ -180,13 +187,14 @@ const createMenu = (options: { readonly onFind?: (threadRef: typeof target) => v
     projectCwd: "/project",
     onStartRename: () => recordEffect("rename"),
     onFind: options.onFind,
-    canShareWithGuest: false,
+    canShareWithGuest: true,
   });
 
 beforeEach(() => {
   state.granted = new Set(["primary"]);
   state.effects = [];
   state.latestRun = null;
+  state.home = false;
   state.completed = deferred<void>();
   state.show.mockReset().mockResolvedValue(null);
 });
@@ -258,4 +266,18 @@ describe("thread menu snooze", () => {
     await state.completed.promise;
     expect(state.effects).toEqual(["snoozeThread"]);
   });
+});
+
+it("keeps Home private and on its host while allowing a report to be marked unread", () => {
+  state.granted.add("secondary");
+  const ids = () =>
+    createMenu()
+      .readMenu()
+      ?.items.map((item) => item.id);
+  expect(ids()).toEqual(expect.arrayContaining(["share-guest", "continue-elsewhere"]));
+  state.home = true;
+  const home = ids();
+  expect(home).not.toContain("share-guest");
+  expect(home).not.toContain("continue-elsewhere");
+  expect(home).toContain("mark-unread");
 });

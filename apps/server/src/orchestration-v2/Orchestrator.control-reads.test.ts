@@ -13,6 +13,7 @@ import {
   EnvironmentId,
   MessageId,
   EventId,
+  GuestShareId,
   NodeId,
   PlanId,
   ProjectId,
@@ -5140,7 +5141,26 @@ it.effect("Hermes Home commits queued reports once without prompting a provider"
     yield* fs.writeFileString(config, JSON.stringify(binding));
     const inbox = yield* makeInbox(dir);
     assert.ok(inbox);
+    const now = yield* DateTime.now;
+    const share = (id: string) =>
+      orchestrator.dispatch({
+        type: "thread.guest-share.open",
+        commandId: CommandId.make(id),
+        threadId,
+        shareId: GuestShareId.make("guest-home"),
+        host: "env.t3.test",
+        expiresAt: DateTime.formatIso(DateTime.add(now, { hours: 1 })),
+      });
+    yield* share("before-binding");
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(inbox.drain())));
+    assert.isTrue(yield* fs.exists(file));
+    yield* orchestrator.dispatch({
+      type: "thread.guest-share.close",
+      commandId: CommandId.make("close-home-link"),
+      threadId,
+    });
     yield* inbox.drain();
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(share("after-binding"))));
     assert.isFalse(yield* fs.exists(file));
     assert.isTrue(yield* fs.exists(malformed + ".invalid"));
     // Crash after commit, before the gateway file was removed.

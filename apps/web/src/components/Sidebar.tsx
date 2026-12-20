@@ -3472,9 +3472,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 isRunning: !threadRuntimeCanArchive(thread.runtime),
                 hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
                 canShareWithGuest:
-                  !isFenced && appAtomRegistry.get(canShareWithGuestAtom(threadRef.environmentId)),
+                  !thread.source.hermesHome &&
+                  !isFenced &&
+                  appAtomRegistry.get(canShareWithGuestAtom(threadRef.environmentId)),
                 canMoveWorkspace: canMoveThreadWorkspace(thread),
                 canContinueElsewhere:
+                  !thread.source.hermesHome &&
                   threadCanStartHandoff(thread.handoff) &&
                   readCanMoveThreads(threadRef.environmentId),
                 canTurnIntoProject: canTurnThreadIntoProject(threadRef),
