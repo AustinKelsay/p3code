@@ -844,6 +844,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.model-selection.set":
     case "provider-session.detach":
     case "message.dispatch":
+    case "hermes.home":
     case "notification.delivery.accept":
     case "prepared-run.release":
     case "prepared-run.progress":
@@ -19290,6 +19291,95 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* recordSubagentFollowup(dispatched, events).pipe(mapDispatchError(command));
         break;
       }
+      case "hermes.home": {
+        const thread = yield* findThread(command.threadId);
+        const { action, threadId, instanceId } = command;
+        if (
+          !thread ||
+          thread.deletedAt ||
+          thread.projectId !== command.projectId ||
+          (action.type !== "unbind" &&
+            (thread.archivedAt || thread.providerInstanceId !== instanceId)) ||
+          (thread.hermesHome && thread.hermesHome.instanceId !== instanceId) ||
+          (action.type === "deliver" && !thread.hermesHome)
+        ) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "The configured Home is unavailable or belongs to another provider.",
+          });
+        }
+        const now = yield* DateTime.now;
+        const emitEvent = emit(events, command);
+        const common = { threadId, providerInstanceId: instanceId, occurredAt: now };
+        const hermesHome =
+          action.type === "unbind"
+            ? undefined
+            : {
+                instanceId,
+                name: command.name,
+                deliveredAt:
+                  action.type === "deliver"
+                    ? DateTime.formatIso(now)
+                    : (thread.hermesHome?.deliveredAt ?? null),
+              };
+        yield* emitEvent({
+          ...common,
+          type: "thread.metadata-updated",
+          payload: {
+            ...thread,
+            hermesHome,
+            updatedAt: now,
+            ...(action.type === "deliver"
+              ? { settledAt: null, settledOverride: null, unsettledAt: now }
+              : {}),
+          },
+        });
+        if (action.type !== "deliver") break;
+        // A report is already an answer. It must neither create a run nor finish an active one.
+        const messageId = MessageId.make(command.commandId);
+        const body = {
+          threadId,
+          runId: null,
+          nodeId: null,
+          text: action.text,
+          streaming: false,
+          updatedAt: now,
+        };
+        yield* emitEvent({
+          ...common,
+          type: "message.updated",
+          payload: {
+            ...body,
+            id: messageId,
+            createdBy: "agent",
+            creationSource: "server",
+            role: "assistant",
+            createdAt: now,
+            attachments: [],
+          },
+        });
+        yield* emitEvent({
+          ...common,
+          type: "turn-item.updated",
+          payload: {
+            ...body,
+            type: "assistant_message",
+            messageId,
+            id: TurnItemId.make(command.commandId),
+            status: "completed",
+            startedAt: now,
+            completedAt: now,
+            title: null,
+            ordinal: yield* nextTurnItemOrdinal({ thread }),
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+          },
+        });
+        break;
+      }
       case "notification.delivery.accept":
         updateDelegatedCompletionOnlyRunId = yield* dispatchNotificationAccepted(command, events);
         break;
@@ -19806,6 +19896,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           if (command.type === "message.dispatch" && command.steerFollowUpOfRunId !== undefined) {
             return yield* cause;
           }
+          // The local gateway retries the same file after a transient failure
+          // or unarchive. Only an accepted receipt should consume that key.
+          if (command.type === "hermes.home") return yield* cause;
           const rejectedAt = yield* DateTime.now;
           const receipt = yield* eventSink
             .commitRejectedCommand({

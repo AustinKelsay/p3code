@@ -1,3 +1,7 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import { makeInbox } from "./HermesHome.ts";
 import * as NodeSqlite from "node:sqlite";
 
 import { assert, it } from "@effect/vitest";
@@ -4374,4 +4378,113 @@ it.effect("keeps a used side chat without reading its history", () =>
     });
     assert.isNull((yield* projections.getThread(threadId)).deletedAt);
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("Hermes Home commits queued reports once without prompting a provider", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:home");
+    const projectId = ProjectId.make("project:home");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-home"),
+      threadId,
+      projectId,
+      title: "Home",
+      modelSelection,
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const dir = yield* fs.makeTempDirectoryScoped();
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("home-question"),
+      threadId,
+      messageId: MessageId.make("question"),
+      text: "Send the report here",
+      attachments: [],
+      dispatchMode: { type: "defer_start" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const before = yield* projections.getThreadProjection(threadId);
+    const id = "10000000-1111-4111-8111-111111111111";
+    const binding = { id, name: "Example", projectId, threadId, instanceId, enabled: true };
+    const config = path.join(dir, "binding.json");
+    yield* fs.makeDirectory(path.join(dir, id));
+    const file = path.join(dir, id, "100-11111111111111111111111111111111.json");
+    const report = JSON.stringify({ text: "Daily report", threadId: "somewhere-else" });
+    const malformed = path.join(dir, id, "099-11111111111111111111111111111111.json");
+    yield* fs.writeFileString(malformed, "{");
+    yield* fs.writeFileString(file, report);
+    yield* fs.writeFileString(config, JSON.stringify({ ...binding, instanceId: "wrong" }));
+    const wrong = yield* makeInbox(dir);
+    assert.ok(wrong);
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(wrong.drain())));
+    assert.isTrue(yield* fs.exists(file));
+    yield* fs.writeFileString(config, JSON.stringify(binding));
+    const inbox = yield* makeInbox(dir);
+    assert.ok(inbox);
+    yield* inbox.drain();
+    assert.isFalse(yield* fs.exists(file));
+    assert.isTrue(yield* fs.exists(malformed + ".invalid"));
+    // Crash after commit, before the gateway file was removed.
+    yield* fs.writeFileString(file, report);
+    const restart = yield* makeInbox(dir);
+    assert.ok(restart);
+    yield* restart.drain();
+    assert.isFalse(yield* fs.exists(file));
+    const projection = yield* projections.getThreadProjection(threadId);
+    assert.deepEqual(
+      projection.messages.filter((m) => m.role === "assistant").map((m) => m.text),
+      ["Daily report"],
+    );
+    assert.deepEqual(
+      projection.turnItems.map((item) => item.type),
+      [...before.turnItems.map((item) => item.type), "assistant_message"],
+    );
+    assert.deepEqual(projection.runs, before.runs);
+    yield* orchestrator.dispatch({
+      type: "run.interrupt",
+      commandId: CommandId.make("interrupt-home"),
+      threadId,
+      runId: before.runs[0]!.id,
+    });
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("home-reply"),
+      threadId,
+      messageId: MessageId.make("reply"),
+      text: "What changed?",
+      attachments: [],
+      dispatchMode: { type: "defer_start" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const transcript = yield* projections.getThreadProjection(threadId);
+    const reply = transcript.turnItems.find(
+      (item) => item.type === "user_message" && item.messageId === "reply",
+    );
+    assert.ok(reply);
+    const reports = yield* projections.getThreadRecords(threadId, ["turnItems"], {
+      homeReportsBefore: reply.id,
+    });
+    assert.deepEqual(
+      reports.turnItems.map((item) => item.id),
+      [projection.turnItems.at(-1)!.id],
+    );
+    assert.ok((yield* projections.getThreadShell(threadId))?.hermesHome?.deliveredAt);
+    yield* fs.writeFileString(config, JSON.stringify({ ...binding, enabled: false }));
+    const disabled = yield* makeInbox(dir);
+    assert.ok(disabled);
+    yield* disabled.drain();
+    assert.isUndefined((yield* projections.getThreadShell(threadId))?.hermesHome);
+  }).pipe(Effect.provide(Layer.merge(layerTest, NodeServices.layer))),
 );

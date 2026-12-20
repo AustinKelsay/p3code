@@ -1,0 +1,10 @@
+name: hermes-p3
+label: P3 Code
+kind: platform
+version: 1.0.0
+description: Deliver Hermes messages and scheduled reports to this bot's P3 Home thread.
+requires_env:
+  - name: P3_HOME_DIR
+    description: Private hermes-home directory inside this server's P3 state directory
+  - name: P3_HOME_CHANNEL
+    description: Local P3 Home thread ID
