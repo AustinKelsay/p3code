@@ -400,6 +400,7 @@ const make = Effect.gen(function* () {
     if (
       !(yield* sharingEnabled) ||
       (yield* isThreadFencedForGuest(claims.value.threadId)) ||
+      thread.hermesHome !== undefined ||
       !share ||
       share.id !== claims.value.shareId ||
       thread.archivedAt !== null ||
@@ -562,7 +563,9 @@ const make = Effect.gen(function* () {
   const endsShareFor = (shareId: GuestShareId) => (event: OrchestrationV2DomainEvent) => {
     if (event.type === "thread.archived" || event.type === "thread.deleted") return true;
     const updated = threadOf(event);
-    return updated !== null && updated.guestShare?.id !== shareId;
+    return (
+      updated !== null && (updated.hermesHome !== undefined || updated.guestShare?.id !== shareId)
+    );
   };
 
   /** Completes once the session no longer opens its share, so open reads end with it. */
@@ -635,6 +638,8 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(() => inactive));
     // The share can end between authorize and this read; the live tail starts after it.
     if (
+      snapshot.projection.thread.hermesHome !== undefined ||
+      DateTime.toEpochMillis(yield* DateTime.now) >= Date.parse(share.expiresAt) ||
       snapshot.projection.thread.guestShare?.id !== share.id ||
       snapshot.projection.thread.archivedAt !== null ||
       snapshot.projection.thread.deletedAt !== null
@@ -793,6 +798,8 @@ const make = Effect.gen(function* () {
             Effect.map((page) => page.items[0]?.item ?? null),
             Effect.mapError(() => unavailable),
           ));
+    // A link can close or expire and the owner can bind Home while a read is in flight.
+    yield* check(session);
     return item === null ? yield* unavailable : { thread, share, item };
   });
 
@@ -825,6 +832,7 @@ const make = Effect.gen(function* () {
     const page = yield* orchestrator
       .getThreadHistoryPage(thread.id, cursor)
       .pipe(Effect.mapError(() => unavailable));
+    yield* check(session);
     rememberSent(
       share.id,
       page.items.map((row) => row.item),
@@ -898,6 +906,7 @@ const make = Effect.gen(function* () {
       found === undefined ? null : resolveAttachmentPath({ attachmentsDir, attachment: found });
     if (found === undefined || path === null) return yield* unavailable;
     const exists = yield* fileSystem.exists(path).pipe(Effect.orElseSucceed(() => false));
+    yield* check(session);
     return exists ? { path, attachment: found } : yield* unavailable;
   });
 

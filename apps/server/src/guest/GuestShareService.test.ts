@@ -1555,3 +1555,37 @@ it.effect(
       Effect.provide(Layer.mergeAll(layerTest, FencingService.FencingService.layerTest({}))),
     ),
 );
+
+it.effect("rejects a guest snapshot when the link expires and Home binds during the read", () =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<void>();
+    const resume = yield* Deferred.make<void>();
+    let pause = false;
+    const hostname = Effect.gen(function* () {
+      if (pause) {
+        yield* Deferred.succeed(started, undefined);
+        yield* Deferred.await(resume);
+      }
+      return "env.t3.test";
+    });
+    yield* Effect.gen(function* () {
+      const { orchestrator, guestShares, credential } = yield* shareThread;
+      const { token } = yield* guestShares.redeem({ credential, name: "Sam" });
+      pause = true;
+      const opening = yield* Effect.forkChild(Effect.exit(guestShares.stream(token)));
+      yield* Deferred.await(started);
+      yield* TestClock.adjust("25 hours");
+      yield* orchestrator.dispatch({
+        type: "hermes.home",
+        commandId: CommandId.make("bind-after-expiry"),
+        threadId,
+        projectId: ProjectId.make("project:guest-share-service"),
+        instanceId,
+        name: "Home",
+        action: { type: "bind" },
+      });
+      yield* Deferred.succeed(resume, undefined);
+      assert.isTrue(Exit.isFailure(yield* Fiber.join(opening)));
+    }).pipe(Effect.provide(makeLayerTest(hostname)));
+  }),
+);
