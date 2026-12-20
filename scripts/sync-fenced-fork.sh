@@ -454,6 +454,7 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
     apps/server/src/orchestration-v2/BackgroundCompaction.test.ts \
     apps/server/src/orchestration-v2/IdleCompaction.test.ts \
     apps/server/src/orchestration-v2/ProviderSessionManager.test.ts \
+    apps/server/src/provider/ProviderInstanceRegistry.test.ts \
     apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts \
     packages/provider-pi/src/server/mcpInjection.test.ts \
     packages/provider-pi/src/server/adapter.test.ts \
