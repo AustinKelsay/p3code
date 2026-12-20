@@ -12697,6 +12697,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         );
       }
       const next = command.handoff?.state ?? null;
+      if (thread.hermesHome && next !== null && next !== "failed") {
+        return yield* reject("Disable Hermes Home before moving this thread to another machine.");
+      }
       if (next === "departing" && projection.runs.length > 0) {
         return yield* reject("A thread moves only while no turn runs or waits on it.");
       }
@@ -19832,12 +19835,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "hermes.home": {
         const thread = yield* findThread(command.threadId);
         const { action, threadId, instanceId } = command;
+        const now = yield* DateTime.now;
         if (
           !thread ||
           thread.deletedAt ||
           thread.projectId !== command.projectId ||
           (action.type !== "unbind" &&
-            (thread.archivedAt || thread.providerInstanceId !== instanceId)) ||
+            (thread.archivedAt ||
+              thread.providerInstanceId !== instanceId ||
+              (thread.guestShare &&
+                Date.parse(thread.guestShare.expiresAt) > DateTime.toEpochMillis(now)) ||
+              (thread.handoff && thread.handoff.state !== "failed"))) ||
           (thread.hermesHome && thread.hermesHome.instanceId !== instanceId) ||
           (action.type === "deliver" && !thread.hermesHome)
         ) {
@@ -19847,7 +19855,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             cause: "The configured Home is unavailable or belongs to another provider.",
           });
         }
-        const now = yield* DateTime.now;
         const emitEvent = emit(events, command);
         const common = { threadId, providerInstanceId: instanceId, occurredAt: now };
         const hermesHome =
