@@ -1482,6 +1482,7 @@ export default function ChatView(props: ChatViewProps) {
             canOperateThread &&
             activeThreadShell?.archivedAt === null &&
             activeThreadShell.lineage.relationshipToParent !== "subagent" &&
+            !activeThreadShell.source.hermesHome &&
             threadCanStartHandoff(activeThreadShell.handoff),
         }
       : null;
