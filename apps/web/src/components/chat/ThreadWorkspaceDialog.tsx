@@ -18,7 +18,6 @@ import {
   useFencingSnapshot,
 } from "../../state/fencing";
 import { projectEnvironment } from "../../state/projects";
-import { environmentThreadShells } from "../../state/threads";
 import {
   closeThreadWorkspaceDialog,
   openThreadWorkspaceDialog,

@@ -378,16 +378,9 @@ it.effect("blocks cloud callers from reading or modifying MCP servers on a fence
     expect(updateDenied.at(-1)?.result).toMatchObject({ code: "capability_denied" });
   }).pipe(
     Effect.provide(
-      McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
+      layerEnvironment().pipe(
         Layer.provideMerge(
-          Layer.merge(
-            layerEnvironment({
-              getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
-            }),
-            FencingService.FencingService.layerTest({ fencedProjectIds: [projectId] }, [
-              { instanceId: "codex", driver: "codex" },
-            ]),
-          ),
+          FencingService.FencingService.layerTest({ fencedProjectIds: [projectId] }),
         ),
       ),
     ),
