@@ -18,6 +18,7 @@ import type { ClaudeSettings, CodexSettings } from "@t3tools/contracts/settings"
 import { SettingsSecretValue } from "@t3tools/contracts/settingsSecretValue";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { PiDriver, type PiDriverEnv } from "@t3tools/provider-pi/server/driver";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -36,6 +37,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../config.ts";
+import { FencingService } from "../fencing/FencingService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ClaudeDriver, type ClaudeDriverEnv } from "./Drivers/ClaudeDriver.ts";
 import { CodexDriver, type CodexDriverEnv } from "./Drivers/CodexDriver.ts";
@@ -322,6 +324,37 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       yield* PubSub.take(changes);
       expect(yield* instance!.snapshot.getSnapshot).toMatchObject({ displayName: "Renamed" });
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect.each([
+    { driver: PiDriver, mode: "managed" },
+    { driver: ClaudeDriver, mode: "managed" },
+    { driver: CodexDriver, mode: null },
+  ])(
+    "checks fenced tool isolation before the first $driver.driverKind session",
+    ({ driver, mode }) =>
+      Effect.gen(function* () {
+        const id = ProviderInstanceId.make("private-instance");
+        const { registry } = yield* makeProviderInstanceRegistry<
+          PiDriverEnv | ClaudeDriverEnv | CodexDriverEnv
+        >({
+          drivers: [driver],
+          configMap: {
+            [id]: { driver: driver.driverKind, enabled: true, config: driver.defaultConfig() },
+          },
+        });
+        const instance = yield* registry.getInstance(id);
+        const fencing = yield* FencingService.pipe(
+          Effect.provide(FencingService.layerTest({ privateProviderInstanceIds: [id] })),
+        );
+        const adapter = instance!.orchestrationAdapter;
+        expect(
+          yield* fencing.fencedToolMode(
+            adapter.instanceId,
+            adapter.supportsManagedMcpOnly === true,
+          ),
+        ).toBe(mode);
+      }).pipe(Effect.provide(layerTest)),
   );
 
   it.effect("tells clients which instances can investigate a checkout", () =>
