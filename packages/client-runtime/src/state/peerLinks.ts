@@ -317,6 +317,7 @@ export const threadCanMoveNow = (
   >,
 ): boolean =>
   thread.archivedAt === null &&
+  !thread.source.hermesHome &&
   (thread.source.linkOrigin === undefined || !linkOriginIsFenced(thread.source.linkOrigin)) &&
   threadCanStartHandoff(thread.handoff) &&
   !threadRuntimeIsActive(thread.runtime) &&
