@@ -1668,3 +1668,36 @@ describe("sidebar thread project name", () => {
       .toBeInTheDocument();
   });
 });
+
+it("shows a remote Hermes Home shortcut and shows a report before the first run", async () => {
+  using stack = new DisposableStack();
+  const remote = { ...project("studio"), environmentId: EnvironmentId.make("remote") };
+  const thread = threadShell(remote.id, 1);
+  vi.mocked(useProjects).mockReturnValue([remote]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    {
+      ...thread,
+      environmentId: remote.environmentId,
+      lastVisitedAt: null,
+      latestRun: null,
+      source: {
+        ...thread.source,
+        hermesHome: {
+          name: "Studio bot",
+          instanceId: thread.providerInstanceId,
+          deliveredAt: "2026-01-02T00:00:00Z",
+        },
+      },
+    },
+  ]);
+  stack.defer(() => vi.mocked(useProjects).mockRestore());
+  stack.defer(() => vi.mocked(useQuietThreadShells).mockRestore());
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+  const agents = screen.getByRole("region", { name: "Agents" });
+  await expect.element(agents.getByTestId("home-unread")).toBeInTheDocument();
+  await expect.element(agents.getByText("Studio bot")).toBeInTheDocument();
+});

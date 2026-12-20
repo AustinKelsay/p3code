@@ -607,7 +607,14 @@ export const sameThreadGroup = (
   b: ThreadGroup | null | undefined,
 ) => a?.id === b?.id && a?.name === b?.name && iconKey(a?.icon) === iconKey(b?.icon);
 
+const HermesHome = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  instanceId: ProviderInstanceId,
+  deliveredAt: Schema.NullOr(Schema.String),
+});
+
 export const OrchestrationV2AppThread = Schema.Struct({
+  hermesHome: Schema.optional(HermesHome),
   ...OrchestrationV2CreationFields,
   id: ThreadId,
   projectId: ProjectId,
@@ -2733,6 +2740,7 @@ export type OrchestrationV2LatestVisibleMessageSummary =
   typeof OrchestrationV2LatestVisibleMessageSummary.Type;
 
 export const OrchestrationV2ThreadShell = Schema.Struct({
+  hermesHome: Schema.optional(HermesHome),
   ...OrchestrationV2CreationFields,
   id: ThreadId,
   projectId: ProjectId,
@@ -2832,6 +2840,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
 export type OrchestrationV2ThreadShell = typeof OrchestrationV2ThreadShell.Type;
 
 export const OrchestrationV2ThreadShellPatch = Schema.Struct({
+  hermesHome: OrchestrationV2ThreadShell.fields.hermesHome,
   createdBy: Schema.optionalKey(OrchestrationV2ThreadShell.fields.createdBy),
   creationSource: Schema.optionalKey(OrchestrationV2ThreadShell.fields.creationSource),
   projectId: Schema.optionalKey(OrchestrationV2ThreadShell.fields.projectId),
@@ -4144,6 +4153,19 @@ export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
 // Excluded from dispatchCommand so only the server can send these.
 const OrchestrationV2InternalCommand = Schema.Union([
+  // Only the bot host binds a Home and accepts its gateway's deliveries.
+  Schema.Struct({
+    type: Schema.Literal("hermes.home"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    projectId: ProjectId,
+    instanceId: ProviderInstanceId,
+    name: TrimmedNonEmptyString,
+    action: Schema.Union([
+      Schema.Struct({ type: Schema.Literals(["bind", "unbind"]) }),
+      Schema.Struct({ type: Schema.Literal("deliver"), text: TrimmedNonEmptyString }),
+    ]),
+  }),
   // The server issues this after checking the value against the run's declared schema.
   Schema.Struct({
     type: Schema.Literal("run.output.submit"),
