@@ -1,0 +1,127 @@
+import {
+  CommandId,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
+import { ServerConfig } from "../config.ts";
+import { OrchestratorV2 } from "./Orchestrator.ts";
+import { ProjectionStoreV2 } from "./ProjectionStore.ts";
+
+const Binding = Schema.Struct({
+  id: Schema.String.check(Schema.isUUID()),
+  threadId: ThreadId,
+  projectId: ProjectId,
+  instanceId: ProviderInstanceId,
+  name: TrimmedNonEmptyString,
+  enabled: Schema.Boolean,
+});
+const decodeBinding = Schema.decodeUnknownEffect(Schema.fromJsonString(Binding));
+const decodeReport = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      text: TrimmedNonEmptyString,
+    }),
+  ),
+);
+
+// Both processes run as the bot user. Only the local binding, never a report,
+// chooses the destination. A home has its own spool so rebinding cannot route
+// pending mail to a different conversation.
+export const makeInbox = Effect.fn("HermesHome.makeInbox")(function* (directory: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const orchestrator = yield* OrchestratorV2;
+  const store = yield* ProjectionStoreV2;
+  const file = path.join(directory, "binding.json");
+  if (!(yield* fs.exists(file))) return;
+  const binding = yield* decodeBinding(yield* fs.readFileString(file));
+  const { threadId, projectId, instanceId, name, id } = binding;
+  const destination = { type: "hermes.home" as const, threadId, projectId, instanceId, name };
+  const outbox = path.join(directory, id);
+  let bound = false;
+  const drain = Effect.fn("HermesHome.drain")(function* () {
+    const files = binding.enabled
+      ? (yield* fs.readDirectory(outbox))
+          .filter((entry) => /^\d+-[a-f0-9]{32}\.json$/.test(entry))
+          .sort()
+      : [];
+    if (bound && files.length === 0) return;
+    const thread = yield* store.findThread(threadId);
+    if (
+      !thread ||
+      thread.deletedAt ||
+      thread.projectId !== projectId ||
+      (binding.enabled && (thread.archivedAt || thread.providerInstanceId !== instanceId))
+    ) {
+      return yield* Effect.fail("Home unavailable" as const);
+    }
+    if (!binding.enabled) {
+      if (thread.hermesHome)
+        yield* orchestrator.dispatch({
+          ...destination,
+          commandId: CommandId.make(`home:unbind:${id}`),
+          action: { type: "unbind" },
+        });
+      return;
+    }
+    if (!thread.hermesHome) {
+      yield* orchestrator.dispatch({
+        ...destination,
+        commandId: CommandId.make(`home:bind:${id}`),
+        action: { type: "bind" },
+      });
+    }
+    bound = true;
+    for (const entry of files) {
+      const report = path.join(outbox, entry);
+      const decoded = yield* Effect.result(decodeReport(yield* fs.readFileString(report)));
+      if (decoded._tag === "Failure") {
+        // Retain a damaged report for recovery without blocking later mail.
+        yield* fs.rename(report, report + ".invalid");
+        yield* Effect.logWarning("Set aside an invalid Hermes Home report", { entry });
+        continue;
+      }
+      const { text } = decoded.success;
+      // The command receipt and transcript commit together. A restart after
+      // commit but before removal replays the receipt without a second message.
+      yield* orchestrator.dispatch({
+        ...destination,
+        commandId: CommandId.make(`home:report:${id}:${entry}`),
+        action: { type: "deliver", text },
+      });
+      yield* fs.remove(report);
+    }
+  });
+  return { drain, enabled: binding.enabled };
+});
+
+export const start = Effect.gen(function* () {
+  const { stateDir } = yield* ServerConfig;
+  const path = yield* Path.Path;
+  const inbox = yield* makeInbox(path.join(stateDir, "hermes-home"));
+  if (!inbox) return;
+  let warned = false;
+  const check = inbox.drain().pipe(
+    Effect.tap(() =>
+      Effect.sync(() => {
+        warned = false;
+      }),
+    ),
+    Effect.catch(() => {
+      if (warned) return Effect.void;
+      warned = true;
+      return Effect.logWarning(
+        "Hermes Home delivery paused. Check the binding, thread and outbox.",
+      );
+    }),
+  );
+  if (!inbox.enabled) return yield* check;
+  yield* check.pipe(Effect.repeat(Schedule.spaced("3 seconds")), Effect.forkScoped);
+}).pipe(Effect.catch(() => Effect.logWarning("Unable to load Hermes Home binding.")));

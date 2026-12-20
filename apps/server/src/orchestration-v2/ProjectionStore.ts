@@ -651,6 +651,7 @@ const PROMPT_NARROWING_BLOCKING_FILTERS = [
   "forkSource",
   "delegatedDeliveriesOnly",
   "mailboxDelivery",
+  "homeReportsBefore",
   "turnItemRunId",
   "turnItemRunIds",
   "turnItemNodeIds",
@@ -679,8 +680,12 @@ export interface ProjectionRecordFilter {
   readonly delegatedTaskMessagesOnly?: true;
   readonly delegatedDeliveriesOnly?: true;
   readonly mailboxDelivery?: { readonly messageId: MessageId; readonly parentRunId: RunId };
+<<<<<<< HEAD
   readonly fullHandoffOmittingItemId?: TurnItemId;
   readonly turnItemId?: TurnItemId;
+=======
+  readonly homeReportsBefore?: TurnItemId;
+>>>>>>> bc72f2516e (feat(p3): share a Hermes Home thread from each bot's own server)
   readonly turnItemRunId?: RunId;
   readonly messageIds?: ReadonlyArray<MessageId>;
   readonly messageRunIds?: ReadonlyArray<RunId>;
@@ -853,6 +858,7 @@ export interface ActiveShellIndexEntry extends Pick<
 > {
   /** False only when no run, request, work item, or watch can make the shell live. */
   readonly mayBeLive: boolean;
+  readonly hasHermesHome?: boolean;
   /** Whether it delegated a task to a linked environment, whose clients nest that task under it. */
   readonly hasRemoteTasks: boolean;
 }
@@ -2671,6 +2677,7 @@ export function threadShellFromProjection(
     runs,
   });
   return {
+    hermesHome: projection.thread.hermesHome,
     createdBy: projection.thread.createdBy,
     creationSource: projection.thread.creationSource,
     id: projection.thread.id,
@@ -2982,6 +2989,7 @@ function shellFromState(input: {
   readonly visibleItemCount: number;
 }): OrchestrationV2ThreadShell {
   return {
+    hermesHome: input.state.thread.hermesHome,
     createdBy: input.state.thread.createdBy,
     creationSource: input.state.thread.creationSource,
     id: input.state.thread.id,
@@ -5401,6 +5409,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             : sql``
         }
         ${filter?.turnItemId === undefined ? sql`` : sql`AND turn_item_id = ${filter.turnItemId}`}
+        ${
+          filter?.homeReportsBefore === undefined
+            ? sql``
+            : sql`
+          AND run_id IS NULL AND type = 'assistant_message' AND turn_item_id GLOB 'home:report:*'
+          AND ordinal < (SELECT ordinal FROM orchestration_v2_projection_turn_items
+            WHERE thread_id = ${threadId} AND turn_item_id = ${filter.homeReportsBefore})
+          AND ordinal > COALESCE((
+            SELECT MAX(ordinal) FROM orchestration_v2_projection_turn_items
+            WHERE thread_id = ${threadId} AND type = 'user_message'
+              AND ordinal < (SELECT ordinal FROM orchestration_v2_projection_turn_items
+                WHERE thread_id = ${threadId} AND turn_item_id = ${filter.homeReportsBefore})
+          ), -1)`
+        }
         ${filter?.turnItemRequestIds === undefined ? sql`` : sql`AND json_extract(payload_json, '$.requestId') IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemRequestIds)}))`}
         ${filter?.turnItemTypes === undefined ? sql`` : sql`AND ${sql.literal(typeColumn)} IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemTypes)}))`}
         ${filter?.turnItemStatuses === undefined ? sql`` : sql`AND status IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemStatuses)}))`}
@@ -7304,6 +7326,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           filter?.turnItemRunId === undefined &&
           filter?.turnItemRunIds === undefined &&
           filter?.turnItemNodeIds === undefined &&
+          filter?.homeReportsBefore === undefined &&
           filter?.firstUserMessageItemForMessageId === undefined &&
           (filter?.turnItemTypes === undefined || filter.turnItemTypes.includes(type));
         if (
@@ -13891,6 +13914,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 )
               )
               AND ${indexedField("$.pinnedAt")} IS NULL
+              AND ${indexedField("$.hermesHome")} IS NULL
               AND json_extract(t.payload_json, '$.autoSettleDisabledAt') IS NULL
               AND (
                 ${indexedField("$.lineage.relationshipToParent")} IS NOT 'subagent'
@@ -14845,6 +14869,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         readonly pinned_at: string | null;
         readonly pin_order_key: string | null;
         readonly snoozed_until: string | null;
+        readonly has_hermes_home: number;
         readonly may_be_live: number;
         readonly has_remote_tasks: number;
       }>`
@@ -14864,6 +14889,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ${indexedField("$.pinnedAt")} AS pinned_at,
           ${indexedField("$.pinOrderKey")} AS pin_order_key,
           ${indexedField("$.snoozedUntil")} AS snoozed_until,
+          ${indexedField("$.hermesHome")} IS NOT NULL AS has_hermes_home,
           -- A superset of isLiveSubagentShell: the sources of its run status, pending request,
           -- and pending background work. Each source is one list for the whole read, found
           -- through its partial index, so finished threads cost no lookups.
@@ -14903,6 +14929,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         pinnedAt: row.pinned_at === null ? null : DateTime.makeUnsafe(row.pinned_at),
         pinOrderKey: row.pin_order_key,
         snoozedUntil: row.snoozed_until === null ? null : DateTime.makeUnsafe(row.snoozed_until),
+        ...(row.has_hermes_home === 1 ? { hasHermesHome: true } : {}),
         mayBeLive: row.may_be_live === 1,
         hasRemoteTasks: row.has_remote_tasks === 1,
       }));

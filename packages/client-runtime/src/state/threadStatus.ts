@@ -34,13 +34,20 @@ export type ThreadListStatusInput = Pick<
 export type ThreadUnseenCompletionInput = Pick<EnvironmentThreadShell, "latestRun"> & {
   readonly lastVisitedAt?: string | null | undefined;
   readonly source?:
-    | Pick<EnvironmentThreadShell["source"], "latestRunQuiet" | "lastResultAt">
+    | Pick<EnvironmentThreadShell["source"], "latestRunQuiet" | "lastResultAt" | "hermesHome">
     | undefined;
 };
 
 export type ThreadListRowStatusInput = ThreadListStatusInput & ThreadUnseenCompletionInput;
 
 export function hasUnseenCompletion(thread: ThreadUnseenCompletionInput): boolean {
+  const delivery = thread.source?.hermesHome?.deliveredAt;
+  if (
+    delivery &&
+    (!thread.lastVisitedAt || Date.parse(delivery) > Date.parse(thread.lastVisitedAt))
+  ) {
+    return true;
+  }
   // A scheduled check that said nothing has no result to mark Done, but the one before it may.
   const completedAtMs =
     thread.source?.latestRunQuiet === true
