@@ -5045,7 +5045,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             JOIN orchestration_v2_projection_messages AS message
               ON message.message_id = json_extract(prompt.payload_json, '$.messageId')
             WHERE reply.thread_id = ${threadId} AND reply.turn_item_id = ${filter.homeReportsBefore}
-              AND (prior.ordinal = ${filter.homeContextBoundary ?? 0} OR (
+              -- Only the opening prompt resets context. Steering can add prompts to that same run.
+              AND ((prior.ordinal = ${filter.homeContextBoundary ?? 0} AND prompt.ordinal = (
+                SELECT MIN(initial.ordinal) FROM orchestration_v2_projection_turn_items AS initial
+                WHERE initial.thread_id = reply.thread_id AND initial.run_id = prior.run_id AND initial.type = 'user_message'
+              )) OR (
                 prior.status <> 'rolled_back' AND json_extract(prior.payload_json, '$.freshContext') IS NOT 1
                 AND json_extract(message.payload_json, '$.createdBy') = 'user'
                 AND message.message_id NOT IN (SELECT value FROM json_each(${encodeIdList(filter.homeSlashCommands ?? [])}))
