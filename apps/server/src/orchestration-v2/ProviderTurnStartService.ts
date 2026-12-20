@@ -2098,7 +2098,7 @@ export const layer: Layer.Layer<
             compactionMessageIds: compactionMessageIds(),
           });
       // Gateway reports are already in P3 but not in the ACP transcript. Only
-      // carry reports between the previous user message and this reply.
+      // advance past a prompt the session received or a fresh-context boundary.
       let homeContext = "";
       if (
         projection.thread.hermesHome?.instanceId === run.providerInstanceId &&
@@ -2108,6 +2108,7 @@ export const layer: Layer.Layer<
       ) {
         const { turnItems } = yield* projectionStore.getThreadRecords(threadId, ["turnItems"], {
           homeReportsBefore: idAllocator.derive.userTurnItem({ messageId: providerMessage.id }),
+          homeSlashCommands: [...slashCommandMessageIds],
         });
         const reports = turnItems.flatMap((item) =>
           item.type === "assistant_message" ? [item.text] : [],

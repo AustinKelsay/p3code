@@ -6207,15 +6207,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
           ),
         );
-      const latestRunCompletedAt = shell?.latestRunCompletedAt ?? null;
-      if (latestRunCompletedAt === null) {
+      const delivery = shell?.hermesHome?.deliveredAt;
+      let latest = shell?.latestRunCompletedAt ?? null;
+      if (delivery) {
+        const report = DateTime.makeUnsafe(delivery);
+        latest =
+          latest &&
+          !shell.latestRunQuiet &&
+          shell.status !== "interrupted" &&
+          shell.status !== "cancelled"
+            ? DateTime.max(latest, report)
+            : report;
+      }
+      if (latest === null) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
           cause: `Thread ${command.threadId} has no completed run to mark unread.`,
         });
       }
-      markUnreadVisitedAt = DateTime.subtract(latestRunCompletedAt, { milliseconds: 1 });
+      markUnreadVisitedAt = DateTime.subtract(latest, { milliseconds: 1 });
     }
     const updatedThread: OrchestrationV2AppThread = (() => {
       switch (command.type) {
