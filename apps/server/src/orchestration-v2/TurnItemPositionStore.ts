@@ -62,6 +62,10 @@ export function preparePosition(
       : placement === "newest_run"
         ? sql`(SELECT MAX(ordinal) FROM orchestration_v2_projection_runs
     WHERE thread_id = ${threadId} AND status <> 'queued')`
+        : // Reports arrive between turns. Append to the latest range without
+          // making them part of that run (runless imports normally precede it).
+          runId === null && turnItemId.startsWith("home:report:")
+          ? sql`(SELECT MAX(ordinal) FROM orchestration_v2_projection_runs WHERE thread_id = ${threadId})`
         : sql`(SELECT ordinal FROM orchestration_v2_projection_runs
     WHERE thread_id = ${threadId} AND run_id = ${runId})`;
   const bounds = sql`WITH bounds AS (SELECT ${run} * 1000000 AS base)`;

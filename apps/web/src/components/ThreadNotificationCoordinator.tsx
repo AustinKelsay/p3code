@@ -248,6 +248,7 @@ export function startThreadNotifications(
     state: NotificationState,
     kind: ThreadNotificationKind,
     m: MessageResolver,
+    homeName?: string,
   ) => {
     const { thread, status } = state;
     if (
@@ -266,17 +267,19 @@ export function startThreadNotifications(
         ? "off"
         : notificationMode;
     const title =
-      kind === "completion"
-        ? m(msg("Thread completed"))
-        : status === "approval"
-          ? m(msg("Approval needed"))
-          : status === "limited"
-            ? m(msg("Usage limit reached"))
-            : status === "failed"
-              ? m(msg("Thread failed"))
-              : status === "request"
-                ? m(msg("Guest request"))
-                : m(msg("Input needed"));
+      homeName !== undefined
+        ? homeName
+        : kind === "completion"
+          ? m(msg("Thread completed"))
+          : status === "approval"
+            ? m(msg("Approval needed"))
+            : status === "limited"
+              ? m(msg("Usage limit reached"))
+              : status === "failed"
+                ? m(msg("Thread failed"))
+                : status === "request"
+                  ? m(msg("Guest request"))
+                  : m(msg("Input needed"));
     if (hasNotificationSound(mode)) {
       void playNotificationSound(kind, () =>
         hasNotificationSound(getClientSettings().notificationMode),
@@ -443,6 +446,27 @@ export function startThreadNotifications(
     entry.gate.retain(new Set(next.keys()));
     const now = Date.now();
     for (const [prior, state] of changed) {
+      const home = state.raw.hermesHome;
+      if (
+        prior &&
+        home?.deliveredAt &&
+        prior.raw.hermesHome?.deliveredAt !== home.deliveredAt &&
+        !state.thread.archivedAt &&
+        Date.parse(home.deliveredAt) > visitedAtMs(state.thread) &&
+        !isSnoozedForNotification(state.thread, Date.parse(home.deliveredAt), now)
+      ) {
+        const at = home.deliveredAt;
+        void getMessages().then((m) => {
+          const current = entry.previous.get(state.thread.id);
+          if (
+            watched.get(environmentId) === entry &&
+            current?.raw.hermesHome?.deliveredAt === at &&
+            visitedAtMs(current.thread) < Date.parse(at)
+          ) {
+            present(environmentId, current, "completion", m, home.name);
+          }
+        });
+      }
       entry.gate.observe(state.thread.id, prior, state, {
         archived: state.thread.archivedAt !== null,
         quiet:
