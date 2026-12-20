@@ -6,6 +6,7 @@ import { expect, it } from "@effect/vitest";
 import {
   type AgentFeedbackMode,
   CommandId,
+  DEFAULT_SERVER_SETTINGS,
   EventId,
   MessageId,
   NodeId,
@@ -1093,6 +1094,11 @@ it.effect("Send refuses while Off and closes the card; When I ask and Automatic 
       expect(yield* Ref.get(events)).toHaveLength(1);
     }),
   ),
+);
+it.effect("defaults agent feedback mode to off in P3 Code", () =>
+  Effect.sync(() => {
+    expect(DEFAULT_SERVER_SETTINGS.agentFeedback.mode).toBe("off");
+  }),
 );
 it.effect("refuses agent feedback from fenced threads even when agent feedback is enabled", () =>
   withHarness(({ setMode, events }) =>
