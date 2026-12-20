@@ -19037,7 +19037,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         if (
           !thread ||
           thread.deletedAt ||
-          thread.projectId !== command.projectId ||
+          (action.type === "bind" && thread.projectId !== command.projectId) ||
           (action.type !== "unbind" &&
             (thread.archivedAt ||
               thread.providerInstanceId !== instanceId ||
