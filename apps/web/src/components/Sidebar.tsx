@@ -3109,7 +3109,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         },
         messages,
       );
-      // Same rule as the single-thread menu: only a settled, completed run can be marked unread.
       const markUnreadThreads = selectedThreads.filter(
         (thread) =>
           canMarkLatestRunUnread(thread.latestRun, thread.source) &&
