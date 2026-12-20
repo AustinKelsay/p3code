@@ -2108,6 +2108,7 @@ export const layer: Layer.Layer<
       ) {
         const { turnItems } = yield* projectionStore.getThreadRecords(threadId, ["turnItems"], {
           homeReportsBefore: idAllocator.derive.userTurnItem({ messageId: providerMessage.id }),
+          homeContextBoundary: contextBoundary,
           homeSlashCommands: [...slashCommandMessageIds],
         });
         const reports = turnItems.flatMap((item) =>

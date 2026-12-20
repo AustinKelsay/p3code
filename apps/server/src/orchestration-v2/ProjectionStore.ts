@@ -680,6 +680,7 @@ export interface ProjectionRecordFilter {
   readonly fullHandoffOmittingItemId?: TurnItemId;
   readonly turnItemId?: TurnItemId;
   readonly homeReportsBefore?: TurnItemId;
+  readonly homeContextBoundary?: number;
   readonly homeSlashCommands?: ReadonlyArray<MessageId>;
   readonly turnItemRunId?: RunId;
   readonly messageIds?: ReadonlyArray<MessageId>;
@@ -5344,13 +5345,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             JOIN orchestration_v2_projection_messages AS message
               ON message.message_id = json_extract(prompt.payload_json, '$.messageId')
             WHERE reply.thread_id = ${threadId} AND reply.turn_item_id = ${filter.homeReportsBefore}
-              AND prior.status <> 'rolled_back' AND json_extract(message.payload_json, '$.createdBy') = 'user'
-              AND message.message_id NOT IN (SELECT value FROM json_each(${encodeIdList(filter.homeSlashCommands ?? [])}))
-              AND (json_extract(prior.payload_json, '$.freshContext') = 1 OR EXISTS (
-                SELECT 1 FROM orchestration_v2_projection_run_attempts AS attempt
-                JOIN orchestration_v2_projection_provider_turns AS turn ON turn.run_attempt_id = attempt.attempt_id
-                WHERE attempt.run_id = prior.run_id AND turn.provider_thread_id = current.provider_thread_id
-                  AND json_extract(turn.payload_json, '$.promptDropped') IS NOT 1
+              AND (prior.ordinal = ${filter.homeContextBoundary ?? 0} OR (
+                prior.status <> 'rolled_back' AND json_extract(prior.payload_json, '$.freshContext') IS NOT 1
+                AND json_extract(message.payload_json, '$.createdBy') = 'user'
+                AND message.message_id NOT IN (SELECT value FROM json_each(${encodeIdList(filter.homeSlashCommands ?? [])}))
+                AND EXISTS (
+                  SELECT 1 FROM orchestration_v2_projection_run_attempts AS attempt
+                  JOIN orchestration_v2_projection_provider_turns AS turn ON turn.run_attempt_id = attempt.attempt_id
+                  WHERE attempt.run_id = prior.run_id AND turn.provider_thread_id = current.provider_thread_id
+                    AND json_extract(turn.payload_json, '$.promptDropped') IS NOT 1
+                )
               ))
           ), -1)`
         }
