@@ -186,12 +186,19 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
 
 /**
  * A stopped run and a scheduled check that said nothing have no result of their own to mark
- * unread, so the menus leave the action out after one.
+ * unread, so the menus leave the action out after one. A Home report can still be marked unread
+ * even if no run has completed.
  */
 export function canMarkLatestRunUnread(
   run: { readonly status: string; readonly completedAt?: string | null } | null | undefined,
-  source?: { readonly latestRunQuiet?: boolean | undefined } | undefined,
+  source?:
+    | {
+        readonly latestRunQuiet?: boolean | undefined;
+        readonly hermesHome?: { readonly deliveredAt: string | null } | undefined;
+      }
+    | undefined,
 ): boolean {
+  if (source?.hermesHome?.deliveredAt) return true;
   return (
     run?.completedAt != null &&
     run.status !== "interrupted" &&
