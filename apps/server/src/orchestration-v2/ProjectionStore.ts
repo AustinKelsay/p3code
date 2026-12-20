@@ -5436,7 +5436,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 AND EXISTS (
                   SELECT 1 FROM orchestration_v2_projection_run_attempts AS attempt
                   JOIN orchestration_v2_projection_provider_turns AS turn ON turn.run_attempt_id = attempt.attempt_id
-                  WHERE attempt.run_id = prior.run_id AND turn.provider_thread_id = current.provider_thread_id
+                  WHERE attempt.run_id = prior.run_id AND attempt.root_node_id = prompt.node_id
+                    AND turn.provider_thread_id = current.provider_thread_id
                     AND json_extract(turn.payload_json, '$.promptDropped') IS NOT 1
                 )
               ))

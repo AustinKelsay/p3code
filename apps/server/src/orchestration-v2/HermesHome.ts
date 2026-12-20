@@ -57,7 +57,6 @@ export const makeInbox = Effect.fn("HermesHome.makeInbox")(function* (directory:
     if (
       !thread ||
       thread.deletedAt ||
-      thread.projectId !== projectId ||
       (binding.enabled && (thread.archivedAt || thread.providerInstanceId !== instanceId))
     ) {
       return yield* Effect.fail("Home unavailable" as const);
