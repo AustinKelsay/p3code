@@ -677,3 +677,28 @@ it.each(["macOS notification", "toast"])(
     else expect(TestNotification.sent[0]!.close).toHaveBeenCalledOnce();
   },
 );
+
+it("announces a new Home report once without a completed run", async () => {
+  await using app = setup();
+  app.start();
+  const source = toV2ThreadShell(thread);
+  const update = (deliveredAt: string | null) =>
+    state.shells.set("one", {
+      status: "live",
+      snapshot: Option.some({
+        threads: [
+          {
+            ...source,
+            hermesHome: { instanceId: source.providerInstanceId, name: "Studio bot", deliveredAt },
+          },
+        ],
+      }),
+    });
+  update(null);
+  update("2026-09-13T07:05:00.000Z");
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(TestNotification.sent[0]!.title).toBe("Studio bot");
+  update("2026-09-13T07:05:00.000Z");
+  await Promise.resolve();
+  expect(TestNotification.sent).toHaveLength(1);
+});

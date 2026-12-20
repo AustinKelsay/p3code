@@ -388,6 +388,7 @@ function omitOlderSettledShellsWith(
     (thread) =>
       !isOlderSettledThreadShell(thread, beforeMs) ||
       thread.pinnedAt != null ||
+      thread.hermesHome !== undefined ||
       // Clients hide the copy a move left in the linked environment only while they hold this row.
       isMovedThreadId(thread.id) ||
       (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs) ||
@@ -491,6 +492,7 @@ function selectSubscriberThreads(
       : !options.omitOlderSettled ||
           !isOlderSettled(entry) ||
           entry.pinnedAt != null ||
+          entry.hasHermesHome ||
           isMovedThreadId(entry.id) ||
           entry.snoozedUntil != null ||
           entry.mayBeLive ||
