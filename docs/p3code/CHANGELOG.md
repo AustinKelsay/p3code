@@ -23,6 +23,7 @@ For the core rule behind hard blocks vs. user warnings, see [`FENCING_PHILOSOPHY
 
 ## Unreleased · Fenced conversations and tools
 
+- Fixed a startup error that blocked fenced conversations with private Pi and Claude providers. P3 now recognizes their tool isolation before opening the session.
 - The server and web app now use the same privacy rules. Provider sessions, turn starts and background generation require the policy service. A session cannot start without a readable thread. Missing policy blocks external MCP tools.
 - Project locks describe the default across all checkouts. Partial coverage, unavailable status and explicit thread exceptions have distinct indicators. The existing privacy file and individual provider grants remain in place.
 - Confirming a cloud send covers the listed thread references and chosen provider for that message. It cannot clear a protected folder check. The composer rechecks remote threads on send and asks only about fenced or unverified references, including new thread launches, replies, linked subagents, queued message edits and multi-model sends. Upgrade clients and server together. Older clients’ blanket approvals are ignored.
