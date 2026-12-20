@@ -181,10 +181,12 @@ export function useThreadActionMenu(input: {
         hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
         supports,
         snoozePresets,
-        canShareWithGuest: canShareWithGuest && !isFenced,
+        canShareWithGuest: canShareWithGuest && !isFenced && !thread.source.hermesHome,
         canMoveWorkspace: canMoveThreadWorkspace(thread),
         canContinueElsewhere:
-          threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
+          !thread.source.hermesHome &&
+          threadCanStartHandoff(thread.handoff) &&
+          readCanMoveThreads(threadRef.environmentId),
         canTurnIntoProject: canTurnThreadIntoProject(threadRef),
         ...(shortcutLabel ? { shortcutLabel } : {}),
       },

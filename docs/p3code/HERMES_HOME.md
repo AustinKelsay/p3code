@@ -7,7 +7,7 @@ A message you type still goes through that thread's Hermes ACP provider. Other p
 ## Set up one bot
 
 1. Run this P3 build on the bot host. Its P3 service and Hermes profile must share a private local filesystem directory. Run the following commands as their common service account. Use the bot's own P3 data directory, especially on a host that also runs a personal P3 server.
-2. Pair each laptop with that P3 environment using the existing environment picker. In the bot environment, start a dedicated ordinary thread with the bot's ACP provider. Give it a clear title. Use a project and thread whose readers and provider are appropriate for all incoming reports. Do not share this thread with guests. Keep using the same provider for replies.
+2. Pair each laptop with that P3 environment using the existing environment picker. In the bot environment, start a dedicated ordinary thread with the bot's ACP provider. Give it a clear title. Use a project and thread whose readers and provider are appropriate for all incoming reports. Close any guest link and cancel pending moves before binding. While Home is enabled, P3 blocks guest links and moves to another machine. Paired clients still have access. Keep using the same provider for replies.
 3. Get the thread, project and provider instance IDs from `t3 thread show "$THREAD" --json --base-dir "$P3_BASE"` (fields `threadId`, `projectId`, `providerInstanceId` under `thread`). From the checkout root, bind the thread once. The first argument is the directory containing the bot's `statev2.sqlite`.
 
 ```sh
@@ -32,7 +32,7 @@ The plugin accepts text for the configured Home only. A successful send means th
 
 Reports do not run a model. On an ordinary user reply P3 includes the intervening reports as quoted context for Hermes. The original ACP session, tool policy and normal conversation controls apply. Existing jobs addressed to other platforms keep their destinations. The plugin does not import old chats, forward attachments or relay commands to other chat platforms.
 
-If delivery pauses, check the server warning, permissions, and the bound project, thread and provider IDs. Unarchive the thread or restore the configured provider to resume. Malformed JSON reports are retained with an `.invalid` suffix. Repair those files before restoring their original names.
+If delivery pauses, check the server warning, permissions, and the bound project, thread and provider IDs. Unarchive the thread, close any active guest link, cancel a pending move or restore the configured provider to resume. Reports stay queued while the thread is unavailable. Malformed JSON reports are retained with an `.invalid` suffix. Repair those files before restoring their original names.
 
 To retire Home, stop sending to `p3`, let outstanding reports drain, run `python3 integrations/hermes-p3/bind.py "$P3_BASE/userdata" --disable`, and restart the bot's P3 server. Verify the shortcut disappears. Disable the plugin with `hermes plugins disable hermes-p3` and restart the gateway. History stays in the project. Before rebinding, move the disabled `hermes-home` directory to a private backup. Each binding gets a separate outbox.
 
