@@ -680,12 +680,10 @@ export interface ProjectionRecordFilter {
   readonly delegatedTaskMessagesOnly?: true;
   readonly delegatedDeliveriesOnly?: true;
   readonly mailboxDelivery?: { readonly messageId: MessageId; readonly parentRunId: RunId };
-<<<<<<< HEAD
   readonly fullHandoffOmittingItemId?: TurnItemId;
   readonly turnItemId?: TurnItemId;
-=======
   readonly homeReportsBefore?: TurnItemId;
->>>>>>> bc72f2516e (feat(p3): share a Hermes Home thread from each bot's own server)
+  readonly homeSlashCommands?: ReadonlyArray<MessageId>;
   readonly turnItemRunId?: RunId;
   readonly messageIds?: ReadonlyArray<MessageId>;
   readonly messageRunIds?: ReadonlyArray<RunId>;
@@ -5417,10 +5415,23 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           AND ordinal < (SELECT ordinal FROM orchestration_v2_projection_turn_items
             WHERE thread_id = ${threadId} AND turn_item_id = ${filter.homeReportsBefore})
           AND ordinal > COALESCE((
-            SELECT MAX(ordinal) FROM orchestration_v2_projection_turn_items
-            WHERE thread_id = ${threadId} AND type = 'user_message'
-              AND ordinal < (SELECT ordinal FROM orchestration_v2_projection_turn_items
-                WHERE thread_id = ${threadId} AND turn_item_id = ${filter.homeReportsBefore})
+            SELECT MAX(prompt.ordinal)
+            FROM orchestration_v2_projection_turn_items AS reply
+            JOIN orchestration_v2_projection_runs AS current ON current.run_id = reply.run_id
+            JOIN orchestration_v2_projection_turn_items AS prompt
+              ON prompt.thread_id = reply.thread_id AND prompt.type = 'user_message' AND prompt.ordinal < reply.ordinal
+            JOIN orchestration_v2_projection_runs AS prior ON prior.run_id = prompt.run_id
+            JOIN orchestration_v2_projection_messages AS message
+              ON message.message_id = json_extract(prompt.payload_json, '$.messageId')
+            WHERE reply.thread_id = ${threadId} AND reply.turn_item_id = ${filter.homeReportsBefore}
+              AND prior.status <> 'rolled_back' AND json_extract(message.payload_json, '$.createdBy') = 'user'
+              AND message.message_id NOT IN (SELECT value FROM json_each(${encodeIdList(filter.homeSlashCommands ?? [])}))
+              AND (json_extract(prior.payload_json, '$.freshContext') = 1 OR EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_run_attempts AS attempt
+                JOIN orchestration_v2_projection_provider_turns AS turn ON turn.run_attempt_id = attempt.attempt_id
+                WHERE attempt.run_id = prior.run_id AND turn.provider_thread_id = current.provider_thread_id
+                  AND json_extract(turn.payload_json, '$.promptDropped') IS NOT 1
+              ))
           ), -1)`
         }
         ${filter?.turnItemRequestIds === undefined ? sql`` : sql`AND json_extract(payload_json, '$.requestId') IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemRequestIds)}))`}
