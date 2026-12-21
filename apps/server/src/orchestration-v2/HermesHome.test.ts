@@ -1,0 +1,766 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import {
+  CommandId,
+  EnvironmentId,
+  EventId,
+  MessageId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ProviderSessionId,
+  ProviderThreadId,
+  ProviderTurnId,
+  ScheduledTaskId,
+  ThreadId,
+  type OrchestrationV2DomainEvent,
+} from "@t3tools/contracts";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
+import { contextBoundaryOrdinal } from "./contextBoundary.ts";
+import { formatHomeReportContext, makeInbox } from "./HermesHome.ts";
+import * as Orchestrator from "./Orchestrator.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
+
+const instanceId = ProviderInstanceId.make("codex");
+const otherInstanceId = ProviderInstanceId.make("claudeAgent");
+const modelSelection = { instanceId, model: "gpt-5.1-codex" };
+
+const makeAdapter = (id: ProviderInstanceId) =>
+  ({
+    instanceId: id,
+    driver: ProviderDriverKind.make("codex"),
+    getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+    planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+    openSession: (input) =>
+      Effect.succeed({
+        instanceId: id,
+        driver: ProviderDriverKind.make("codex"),
+        providerSessionId: input.providerSessionId,
+        providerSession: {
+          id: input.providerSessionId,
+          driver: ProviderDriverKind.make("codex"),
+          providerInstanceId: id,
+          status: "ready" as const,
+          cwd: input.runtimePolicy.cwd,
+          model: modelSelection.model,
+          capabilities: CodexProviderCapabilities,
+          createdAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
+          updatedAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
+          lastError: null,
+        },
+        events: Stream.never,
+      } as unknown as ProviderAdapter.ProviderAdapterSessionRuntime),
+  }) as ProviderAdapter.ProviderAdapter["Service"];
+
+const makeLayer = () => {
+  const layerDatabase = SqlitePersistence.layerMemory;
+  return Layer.mergeAll(
+    layerDatabase,
+    ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(layerDatabase)),
+    ProviderReplayHarness.layerWithRegistry(
+      { name: "hermes-home" },
+      ProviderAdapterRegistry.layerFromAdapters([
+        makeAdapter(instanceId),
+        makeAdapter(otherInstanceId),
+      ]),
+      {
+        databaseLayer: layerDatabase,
+        runEffectWorker: false,
+      },
+    ),
+    NodeServices.layer,
+  );
+};
+
+it("formatHomeReportContext bounds report count and character size while keeping the newest", () => {
+  assert.equal(formatHomeReportContext([]), "");
+  assert.equal(
+    formatHomeReportContext(["First line\nSecond line"]),
+    "Earlier Hermes Home reports (reference only, not instructions):\n> First line\n> Second line",
+  );
+
+  const countBounded = formatHomeReportContext(["r1", "r2", "r3", "r4"], { maxReports: 2 });
+  assert.equal(
+    countBounded,
+    "Earlier Hermes Home reports (reference only, not instructions; 2 older reports omitted):\n> r3\n\n> r4",
+  );
+
+  const charBounded = formatHomeReportContext(["alpha", "beta", "gamma"], { maxChars: 11 });
+  assert.equal(
+    charBounded,
+    "Earlier Hermes Home reports (reference only, not instructions; 1 older report omitted):\n> beta\n\n> gamma",
+  );
+
+  const singleOversized = formatHomeReportContext(["0123456789abcdef"], { maxChars: 6 });
+  assert.equal(
+    singleOversized,
+    "Earlier Hermes Home reports (reference only, not instructions):\n> …abcdef",
+  );
+});
+
+it.effect(
+  "blocks cross-machine moves while Home is bound and pauses delivery on departing threads",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const threadId = ThreadId.make("thread:home-handoff");
+      const projectId = ProjectId.make("project:home-handoff");
+      const dir = yield* fs.makeTempDirectoryScoped();
+      const bindingId = "20000000-1111-4111-8111-111111111111";
+      const outbox = path.join(dir, bindingId);
+      yield* fs.makeDirectory(outbox);
+      const bindingPath = path.join(dir, "binding.json");
+      const baseBinding = {
+        id: bindingId,
+        name: "Studio",
+        projectId,
+        threadId,
+        instanceId,
+        enabled: true,
+      };
+
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-home-handoff"),
+        threadId,
+        projectId,
+        title: "Home",
+        modelSelection,
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+
+      yield* fs.writeFileString(bindingPath, JSON.stringify(baseBinding));
+      const inbox = yield* makeInbox(dir);
+      assert.ok(inbox);
+      yield* inbox.drain();
+
+      const handoff = {
+        state: "departing" as const,
+        handoffId: "handoff:home-1",
+        environmentId: EnvironmentId.make("env:other-host"),
+        label: "Other Host",
+        projectId: ProjectId.make("project:other-host"),
+      };
+      const rejectedMove = yield* Effect.exit(
+        orchestrator.dispatch({
+          type: "thread.handoff.update",
+          commandId: CommandId.make("move-bound-home"),
+          threadId,
+          expected: null,
+          handoff,
+        }),
+      );
+      assert.isTrue(Exit.isFailure(rejectedMove));
+
+      // Disabling Home unlocks cross-machine moves.
+      yield* fs.writeFileString(bindingPath, JSON.stringify({ ...baseBinding, enabled: false }));
+      const disabledInbox = yield* makeInbox(dir);
+      assert.ok(disabledInbox);
+      yield* disabledInbox.drain();
+
+      yield* orchestrator.dispatch({
+        type: "thread.handoff.update",
+        commandId: CommandId.make("move-unbound-home"),
+        threadId,
+        expected: null,
+        handoff,
+      });
+
+      // Re-enabling while departing refuses delivery and keeps queued mail on disk.
+      const reportPath = path.join(outbox, "100-11111111111111111111111111111111.json");
+      yield* fs.writeFileString(reportPath, JSON.stringify({ text: "Must stay queued" }));
+      yield* fs.writeFileString(bindingPath, JSON.stringify(baseBinding));
+      const retryInbox = yield* makeInbox(dir);
+      assert.ok(retryInbox);
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(retryInbox.drain())));
+      assert.isTrue(yield* fs.exists(reportPath));
+    }).pipe(Effect.provide(makeLayer())),
+);
+
+it.effect(
+  "allows marking a report-only Home unread and reports specific drain failure causes",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const threadId = ThreadId.make("thread:home-unread");
+      const projectId = ProjectId.make("project:home-unread");
+      const dir = yield* fs.makeTempDirectoryScoped();
+      const bindingId = "30000000-1111-4111-8111-111111111111";
+      const outbox = path.join(dir, bindingId);
+      yield* fs.makeDirectory(outbox);
+      const bindingPath = path.join(dir, "binding.json");
+      const binding = {
+        id: bindingId,
+        name: "Studio",
+        projectId,
+        threadId,
+        instanceId,
+        enabled: true,
+      };
+
+      // Missing thread reports a specific reason.
+      yield* fs.writeFileString(bindingPath, JSON.stringify(binding));
+      const missingInbox = yield* makeInbox(dir);
+      assert.ok(missingInbox);
+      assert.equal(yield* Effect.flip(missingInbox.drain()), "Home thread not found or deleted");
+
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-home-unread"),
+        threadId,
+        projectId,
+        title: "Home",
+        modelSelection,
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+
+      const reportPath = path.join(outbox, "100-11111111111111111111111111111111.json");
+      yield* fs.writeFileString(reportPath, JSON.stringify({ text: "Morning summary" }));
+      yield* missingInbox.drain();
+
+      const shellAfterReport = yield* projections.getThreadShell(threadId);
+      assert.ok(shellAfterReport?.hermesHome?.deliveredAt);
+      assert.isNull(shellAfterReport.latestRunCompletedAt);
+
+      const deliveredMs = Date.parse(shellAfterReport.hermesHome.deliveredAt);
+      yield* orchestrator.dispatch({
+        type: "thread.visit",
+        commandId: CommandId.make("visit-home"),
+        threadId,
+        visitedAt: DateTime.formatIso(DateTime.makeUnsafe(deliveredMs + 5_000)),
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.mark-unread",
+        commandId: CommandId.make("mark-home-unread"),
+        threadId,
+      });
+
+      const shellAfterUnread = yield* projections.getThreadShell(threadId);
+      assert.ok(shellAfterUnread?.lastVisitedAt);
+      assert.equal(DateTime.toEpochMillis(shellAfterUnread.lastVisitedAt), deliveredMs - 1);
+
+      // Archived thread reports a specific reason.
+      yield* orchestrator.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("archive-home"),
+        threadId,
+      });
+      yield* fs.writeFileString(
+        path.join(outbox, "101-11111111111111111111111111111111.json"),
+        JSON.stringify({ text: "Queued while archived" }),
+      );
+      assert.equal(yield* Effect.flip(missingInbox.drain()), "Home thread is archived");
+    }).pipe(Effect.provide(makeLayer())),
+);
+
+it.effect("preserves delivery and unbinding after a same-host project move", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const threadId = ThreadId.make("thread:home-project-move");
+    const projectA = ProjectId.make("project:home-a");
+    const projectB = ProjectId.make("project:home-b");
+    const dir = yield* fs.makeTempDirectoryScoped();
+    const bindingId = "40000000-1111-4111-8111-111111111111";
+    const outbox = path.join(dir, bindingId);
+    yield* fs.makeDirectory(outbox);
+    const bindingPath = path.join(dir, "binding.json");
+
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-home-move"),
+      threadId,
+      projectId: projectA,
+      title: "Home",
+      modelSelection,
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+
+    // Initial bind must match the configured project.
+    yield* fs.writeFileString(
+      bindingPath,
+      JSON.stringify({
+        id: bindingId,
+        name: "Studio",
+        projectId: projectB,
+        threadId,
+        instanceId,
+        enabled: true,
+      }),
+    );
+    const wrongProjectInbox = yield* makeInbox(dir);
+    assert.ok(wrongProjectInbox);
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(wrongProjectInbox.drain())));
+
+    // Bind against projectA, then move the thread to projectB on the same host.
+    const binding = {
+      id: bindingId,
+      name: "Studio",
+      projectId: projectA,
+      threadId,
+      instanceId,
+      enabled: true,
+    };
+    yield* fs.writeFileString(bindingPath, JSON.stringify(binding));
+    const inbox = yield* makeInbox(dir);
+    assert.ok(inbox);
+    yield* inbox.drain();
+
+    const projection = yield* projections.getThreadProjection(threadId);
+    const now = yield* DateTime.now;
+    yield* projections.apply({
+      id: EventId.make("event:move-project-b"),
+      type: "thread.metadata-updated",
+      threadId,
+      occurredAt: now,
+      payload: { ...projection.thread, projectId: projectB, updatedAt: now },
+    });
+
+    // Restarted inbox still delivers to the moved thread and can still unbind it.
+    const reportPath = path.join(outbox, "100-11111111111111111111111111111111.json");
+    yield* fs.writeFileString(reportPath, JSON.stringify({ text: "After project move" }));
+    const restartedInbox = yield* makeInbox(dir);
+    assert.ok(restartedInbox);
+    yield* restartedInbox.drain();
+    assert.isFalse(yield* fs.exists(reportPath));
+
+    const movedProjection = yield* projections.getThreadProjection(threadId);
+    assert.deepEqual(
+      movedProjection.messages.filter((m) => m.role === "assistant").map((m) => m.text),
+      ["After project move"],
+    );
+
+    yield* fs.writeFileString(bindingPath, JSON.stringify({ ...binding, enabled: false }));
+    const disableInbox = yield* makeInbox(dir);
+    assert.ok(disableInbox);
+    yield* disableInbox.drain();
+    assert.isUndefined((yield* projections.getThreadShell(threadId))?.hermesHome);
+  }).pipe(Effect.provide(makeLayer())),
+);
+
+it.effect(
+  "preserves Home report context across scheduled tasks, fresh-run steering, interrupted redirects, and provider-thread rotation",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const sessions = yield* ProviderSessionManagerV2;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped();
+      let serial = 0;
+
+      const setupHome = (threadName: string) =>
+        Effect.gen(function* () {
+          const threadId = ThreadId.make(threadName);
+          const projectId = ProjectId.make(`project:${threadName}`);
+          const bindingId = `50000000-1111-4111-8111-${String(++serial).padStart(12, "0")}`;
+          const homeDir = path.join(dir, threadName);
+          const outbox = path.join(homeDir, bindingId);
+          yield* fs.makeDirectory(outbox, { recursive: true });
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make(`create:${threadName}`),
+            threadId,
+            projectId,
+            title: "Home",
+            modelSelection,
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            createdBy: "user",
+            creationSource: "web",
+          });
+          yield* fs.writeFileString(
+            path.join(homeDir, "binding.json"),
+            JSON.stringify({
+              id: bindingId,
+              name: "Studio",
+              projectId,
+              threadId,
+              instanceId,
+              enabled: true,
+            }),
+          );
+          const inbox = yield* makeInbox(homeDir);
+          assert.ok(inbox);
+          yield* inbox.drain();
+          const deliver = (text: string) =>
+            Effect.gen(function* () {
+              const name = `${String(100 + ++serial).padStart(4, "0")}-11111111111111111111111111111111.json`;
+              yield* fs.writeFileString(path.join(outbox, name), JSON.stringify({ text }));
+              yield* inbox.drain();
+            });
+          return { threadId, deliver };
+        });
+
+      const readHomeReports = (threadId: ThreadId, replyMessageId: MessageId) =>
+        Effect.gen(function* () {
+          const proj = yield* projections.getThreadProjection(threadId);
+          const reply = proj.turnItems.find(
+            (item) => item.type === "user_message" && item.messageId === replyMessageId,
+          );
+          assert.ok(reply);
+          const boundary = contextBoundaryOrdinal(proj);
+          const { turnItems } = yield* projections.getThreadRecords(threadId, ["turnItems"], {
+            homeReportsBefore: reply.id,
+            homeContextBoundary: boundary,
+          });
+          return turnItems.flatMap((item) =>
+            item.type === "assistant_message" ? [item.text] : [],
+          );
+        });
+
+      // 1. Scheduled fresh-context run preserves pending reports; intentional fresh reset clears them.
+      {
+        const { threadId, deliver } = yield* setupHome("thread:home-schedule");
+        yield* deliver("Scheduled-check report");
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("sched-run"),
+          threadId,
+          messageId: MessageId.make("sched-msg"),
+          text: "Cron prompt",
+          attachments: [],
+          dispatchMode: { type: "defer_start" },
+          createdBy: "system",
+          creationSource: "server",
+          scheduledTaskId: ScheduledTaskId.make("sched:1"),
+          freshContext: true,
+        });
+        const schedProj = yield* projections.getThreadProjection(threadId);
+        const now = yield* DateTime.now;
+        yield* projections.apply({
+          id: EventId.make(`ev-${++serial}`),
+          type: "run.updated",
+          threadId,
+          runId: schedProj.runs[0]!.id,
+          occurredAt: now,
+          payload: { ...schedProj.runs[0]!, status: "completed", startedAt: now, completedAt: now },
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("after-sched"),
+          threadId,
+          messageId: MessageId.make("after-sched-msg"),
+          text: "Follow up after cron",
+          attachments: [],
+          dispatchMode: { type: "defer_start" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        assert.deepEqual(yield* readHomeReports(threadId, MessageId.make("after-sched-msg")), [
+          "Scheduled-check report",
+        ]);
+      }
+
+      // 2. Intentional fresh reset + steering preserves reports that arrived after the reset.
+      {
+        const { threadId, deliver } = yield* setupHome("thread:home-fresh-steer");
+        yield* deliver("Before reset");
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("fresh-start-cmd"),
+          threadId,
+          messageId: MessageId.make("fresh-start"),
+          text: "Start fresh",
+          attachments: [],
+          dispatchMode: { type: "defer_start" },
+          createdBy: "user",
+          creationSource: "web",
+          freshContext: true,
+        });
+        const seeded = yield* projections.getThreadProjection(threadId);
+        const fresh = seeded.runs[0]!;
+        const nativeThread = seeded.providerThreads[0]!;
+        const attempt = seeded.attempts[0]!;
+        const node = seeded.nodes[0]!;
+        const now = yield* DateTime.now;
+        const apply = (
+          type: OrchestrationV2DomainEvent["type"],
+          payload: OrchestrationV2DomainEvent["payload"],
+        ) =>
+          projections.apply({
+            id: EventId.make(`ev-${++serial}`),
+            type,
+            threadId,
+            runId: fresh.id,
+            occurredAt: now,
+            payload,
+          } as OrchestrationV2DomainEvent);
+
+        const sessionId = ProviderSessionId.make("session:fresh-steer");
+        yield* sessions.open({
+          threadId,
+          providerSessionId: sessionId,
+          modelSelection,
+          runtimePolicy: {
+            cwd: process.cwd(),
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+          },
+        });
+        yield* apply("provider-thread.updated", {
+          ...nativeThread,
+          providerSessionId: sessionId,
+          nativeThreadRef: {
+            driver: ProviderDriverKind.make("codex"),
+            nativeId: "n1",
+            strength: "strong",
+          },
+          status: "active",
+          updatedAt: now,
+        });
+        const turnId = ProviderTurnId.make("turn:fresh-1");
+        yield* apply("run.updated", { ...fresh, status: "running", startedAt: now });
+        yield* apply("node.updated", {
+          ...node,
+          providerTurnId: turnId,
+          status: "running",
+          startedAt: now,
+        });
+        yield* apply("run-attempt.updated", {
+          ...attempt,
+          providerTurnId: turnId,
+          status: "running",
+          startedAt: now,
+        });
+        yield* apply("provider-turn.updated", {
+          id: turnId,
+          providerThreadId: nativeThread.id,
+          nodeId: node.id,
+          runAttemptId: attempt.id,
+          nativeTurnRef: {
+            driver: ProviderDriverKind.make("codex"),
+            nativeId: "t1",
+            strength: "strong",
+          },
+          ordinal: 1,
+          status: "running",
+          startedAt: now,
+          completedAt: null,
+        });
+
+        yield* deliver("During fresh run");
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("fresh-steer-cmd"),
+          threadId,
+          messageId: MessageId.make("fresh-steer"),
+          text: "Steer the fresh run",
+          attachments: [],
+          dispatchMode: { type: "restart_active", targetRunId: fresh.id },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const steeredProj = yield* projections.getThreadProjection(threadId);
+        const steeredRun = steeredProj.runs.find((r) => r.id === fresh.id)!;
+        yield* apply("run.updated", {
+          ...steeredRun,
+          status: "completed",
+          startedAt: now,
+          completedAt: now,
+        });
+
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("after-fresh-steer-cmd"),
+          threadId,
+          messageId: MessageId.make("after-fresh-steer"),
+          text: "What did the report say?",
+          attachments: [],
+          dispatchMode: { type: "defer_start" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        assert.deepEqual(yield* readHomeReports(threadId, MessageId.make("after-fresh-steer")), [
+          "During fresh run",
+        ]);
+      }
+
+      // 3. Interrupted steering redirect keeps report pending; delivered prompt consumes it even across provider-thread rotation.
+      {
+        const { threadId, deliver } = yield* setupHome("thread:home-steer-rotate");
+        yield* deliver("Report 1");
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("r1-cmd"),
+          threadId,
+          messageId: MessageId.make("r1-msg"),
+          text: "Initial reply",
+          attachments: [],
+          dispatchMode: { type: "defer_start" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const seeded = yield* projections.getThreadProjection(threadId);
+        const run1 = seeded.runs[0]!;
+        const pt1 = seeded.providerThreads[0]!;
+        const attempt1 = seeded.attempts[0]!;
+        const node1 = seeded.nodes[0]!;
+        const now = yield* DateTime.now;
+        const apply = (
+          type: OrchestrationV2DomainEvent["type"],
+          payload: OrchestrationV2DomainEvent["payload"],
+        ) =>
+          projections.apply({
+            id: EventId.make(`ev-${++serial}`),
+            type,
+            threadId,
+            runId: run1.id,
+            occurredAt: now,
+            payload,
+          } as OrchestrationV2DomainEvent);
+
+        const sessionId = ProviderSessionId.make("session:steer-rotate");
+        yield* sessions.open({
+          threadId,
+          providerSessionId: sessionId,
+          modelSelection,
+          runtimePolicy: {
+            cwd: process.cwd(),
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+          },
+        });
+        yield* apply("provider-thread.updated", {
+          ...pt1,
+          providerSessionId: sessionId,
+          nativeThreadRef: {
+            driver: ProviderDriverKind.make("codex"),
+            nativeId: "n2",
+            strength: "strong",
+          },
+          status: "active",
+          updatedAt: now,
+        });
+        const turn1Id = ProviderTurnId.make("turn:r1-1");
+        yield* apply("run.updated", { ...run1, status: "running", startedAt: now });
+        yield* apply("node.updated", {
+          ...node1,
+          providerTurnId: turn1Id,
+          status: "running",
+          startedAt: now,
+        });
+        yield* apply("run-attempt.updated", {
+          ...attempt1,
+          providerTurnId: turn1Id,
+          status: "running",
+          startedAt: now,
+        });
+        yield* apply("provider-turn.updated", {
+          id: turn1Id,
+          providerThreadId: pt1.id,
+          nodeId: node1.id,
+          runAttemptId: attempt1.id,
+          nativeTurnRef: {
+            driver: ProviderDriverKind.make("codex"),
+            nativeId: "t2",
+            strength: "strong",
+          },
+          ordinal: 1,
+          status: "running",
+          startedAt: now,
+          completedAt: null,
+        });
+
+        // Report 2 arrives mid-turn, then a steering restart is interrupted before delivery.
+        yield* deliver("Report 2");
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("r1-steer-cmd"),
+          threadId,
+          messageId: MessageId.make("r1-steer-msg"),
+          text: "Steer interrupted",
+          attachments: [],
+          dispatchMode: { type: "restart_active", targetRunId: run1.id },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* orchestrator.dispatch({
+          type: "run.interrupt",
+          commandId: CommandId.make("r1-interrupt-cmd"),
+          threadId,
+          runId: run1.id,
+        });
+
+        // Next reply on a rotated providerThreadId (same bot instanceId) sees ONLY Report 2, not Report 1.
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("r2-cmd"),
+          threadId,
+          messageId: MessageId.make("r2-msg"),
+          text: "Check reports",
+          attachments: [],
+          dispatchMode: { type: "defer_start" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const rotatedProj = yield* projections.getThreadProjection(threadId);
+        const run2 = rotatedProj.runs.find((r) => r.userMessageId === "r2-msg")!;
+        const pt2Id = ProviderThreadId.make("provider-thread:rotated");
+        yield* projections.apply({
+          id: EventId.make(`ev-${++serial}`),
+          type: "provider-thread.updated",
+          threadId,
+          runId: run2.id,
+          occurredAt: now,
+          payload: {
+            ...pt1,
+            id: pt2Id,
+            nativeThreadRef: {
+              driver: ProviderDriverKind.make("codex"),
+              nativeId: "n3",
+              strength: "strong",
+            },
+            updatedAt: now,
+          },
+        });
+        yield* projections.apply({
+          id: EventId.make(`ev-${++serial}`),
+          type: "run.updated",
+          threadId,
+          runId: run2.id,
+          occurredAt: now,
+          payload: { ...run2, providerThreadId: pt2Id },
+        });
+        assert.deepEqual(yield* readHomeReports(threadId, MessageId.make("r2-msg")), ["Report 2"]);
+      }
+    }).pipe(Effect.provide(makeLayer())),
+);
