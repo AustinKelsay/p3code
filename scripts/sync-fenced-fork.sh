@@ -434,7 +434,9 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
     apps/server/src/cli/up.connect.test.ts \
     apps/server/src/cli/update.test.ts \
     apps/web/src/cloud/publicConfig.test.ts \
+    apps/web/src/components/cloud/HostRequests.fencing.browser.test.tsx \
     apps/web/src/components/settings/SavedEnvironmentRows.browser.test.tsx \
+    apps/web/src/components/settings/settingsSearch.test.ts \
     apps/desktop/src/ipc/methods/window.test.ts \
     apps/server/src/feedback/FeedbackService.test.ts \
     apps/web/src/components/sidebar/threadGroupFencing.logic.test.ts \
