@@ -9,7 +9,7 @@ set -euo pipefail
 #   ./scripts/sync-fenced-fork.sh                  # rebase, test, build desktop bundle
 #   ./scripts/sync-fenced-fork.sh --dmg            # also build macOS arm64 DMG
 #   ./scripts/sync-fenced-fork.sh --deploy         # rebase, test, build macOS+Linux, deploy fleet
-#   ./scripts/sync-fenced-fork.sh --deploy --bots  # also deploy the 4 fleet Hermes bot servers
+#   ./scripts/sync-fenced-fork.sh --deploy --bots  # also deploy the 5 fleet Hermes bot servers
 #   ./scripts/sync-fenced-fork.sh --no-sync --deploy
 #                                                  # skip git rebase; build + deploy current HEAD
 #   ./scripts/sync-fenced-fork.sh --install-local  # install latest built DMG into /Applications/P3 Code.app
@@ -22,7 +22,7 @@ set -euo pipefail
 #   ./scripts/sync-fenced-fork.sh --hosts "mac-mini beelink" --no-sync --deploy
 #                                                  # deploy to a subset of hosts/bots
 #                                                  # valid targets: mac-mini plebdev-ultra plebdevthink plebdevpro pleb-cloud beelink tower frostr
-#                                                  #                minibot ultrabot beebot towerbot
+#                                                  #                minibot ultrabot beebot towerbot maxbot
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BRANCH="feat/fenced-threads"
@@ -30,7 +30,7 @@ NODE_SEA_VERSION="26.15.1"
 NODE_SEA_DIR="$HOME/.cache/p3code-node/node-v${NODE_SEA_VERSION}-darwin-arm64"
 DEFAULT_NON_SUDO_HOSTS="mac-mini plebdev-ultra plebdevthink plebdevpro pleb-cloud beelink tower"
 DEFAULT_HOSTS="$DEFAULT_NON_SUDO_HOSTS frostr"
-DEFAULT_BOTS="minibot ultrabot beebot towerbot"
+DEFAULT_BOTS="minibot ultrabot beebot towerbot maxbot"
 
 DO_SYNC=1
 BUILD_DMG=0
@@ -593,14 +593,14 @@ NEED_LINUX=0
 if [[ "$DO_DEPLOY" -eq 1 ]]; then
   for h in $HOSTS; do
     case "$h" in
-      mac-mini|minibot) NEED_MAC_CLI=1 ;;
+      mac-mini|minibot|maxbot) NEED_MAC_CLI=1 ;;
       plebdevthink|plebdevpro) ;; # native Linux desktop AppImage built & installed on host
       *) NEED_LINUX=1 ;;
     esac
   done
 fi
 
-# Build macOS arm64 standalone CLI archive (for mac-mini and minibot)
+# Build macOS arm64 standalone CLI archive (for mac-mini, minibot, and maxbot)
 MAC_ARCHIVE="$REPO_ROOT/release/t3-${VERSION}-p3code-darwin-arm64.tar.gz"
 if [[ "$NEED_MAC_CLI" -eq 1 && ( "$SKIP_BUILD" -eq 0 || ! -f "$MAC_ARCHIVE" ) ]]; then
   echo "==> Building macOS arm64 standalone executable + CLI archive ($MAC_ARCHIVE)..."
@@ -991,6 +991,64 @@ REMOTE
   ssh -t mac-mini "sudo bash /Users/plebdev/.cache/p3code/deploy-minibot.sh"
 }
 
+deploy_maxbot() {
+  echo "==> Deploying to maxbot (local MacBook LaunchAgent ai.plebdevs.maxbot-t3)..."
+  local base_dir="$HOME/.t3-maxbot"
+  local dest="$base_dir/server"
+  local prev="$base_dir/server.prev"
+  local plist="$HOME/Library/LaunchAgents/ai.plebdevs.maxbot-t3.plist"
+  local stage="$base_dir/.staging-${VERSION}-${SHORT_SHA}-$$"
+  local uid_num
+  uid_num="$(id -u)"
+
+  if [[ ! -f "$plist" ]]; then
+    echo "Maxbot LaunchAgent plist not found at $plist" >&2
+    return 1
+  fi
+
+  rm -rf "$stage"
+  mkdir -p "$stage"
+  tar -xzf "$MAC_ARCHIVE" --strip-components=1 -C "$stage"
+  if [[ ! -x "$stage/t3" || ! -f "$stage/client/index.html" ]]; then
+    rm -rf "$stage"
+    echo "Staged Maxbot archive missing t3 or client/index.html" >&2
+    return 1
+  fi
+  rm -rf "$stage"/._* "$stage/client"/._*
+  xattr -cr "$stage/t3" 2>/dev/null || true
+  chmod 755 "$stage/t3"
+  codesign --force --sign - "$stage/t3" >/dev/null 2>&1
+  "$stage/t3" --version
+
+  launchctl bootout "gui/$uid_num/ai.plebdevs.maxbot-t3" 2>/dev/null || true
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    launchctl print "gui/$uid_num/ai.plebdevs.maxbot-t3" >/dev/null 2>&1 || break
+    sleep 1
+  done
+
+  rm -rf "$prev"
+  if [[ -d "$dest" ]]; then
+    mv "$dest" "$prev"
+  fi
+  mv "$stage" "$dest"
+
+  launchctl bootstrap "gui/$uid_num" "$plist" 2>/dev/null || true
+  launchctl kickstart -k "gui/$uid_num/ai.plebdevs.maxbot-t3"
+
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    if [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://100.93.167.23:3210/api/fencing || true)" == "401" ]]; then
+      break
+    fi
+    sleep 1
+  done
+
+  local code title
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://100.93.167.23:3210/api/fencing)"
+  title="$(curl -s --max-time 5 http://100.93.167.23:3210/ | grep -o '<title>[^<]*</title>' | head -n 1 || true)"
+  echo "    maxbot verified: fencing_http=$code web_title=$title"
+  [[ "$code" == "401" ]]
+}
+
 deploy_ultrabot() {
   echo "==> Deploying to ultrabot (plebdev-ultra systemd ultrabot-t3.service)..."
   ssh plebdev-ultra "mkdir -p ~/.cache/p3code"
@@ -1136,6 +1194,7 @@ for h in $HOSTS; do
     beelink|tower) deploy_nixos_host "$h" ;;
     frostr|frostr-edge-1) deploy_frostr ;;
     minibot) deploy_minibot ;;
+    maxbot) deploy_maxbot ;;
     ultrabot) deploy_ultrabot ;;
     beebot) deploy_nixos_bot "beelink" "beebot" "beebot-t3.service" "100.73.248.46" ;;
     towerbot) deploy_nixos_bot "tower" "towerbot" "towerbot-t3.service" "100.103.138.119" ;;
