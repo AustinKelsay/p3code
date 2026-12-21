@@ -4951,6 +4951,94 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread list", (it) => {
     }).pipe(Effect.provide(service)),
   );
 
+  it.effect(
+    "hides fenced archived threads from non-private callers when listing archived threads",
+    () =>
+      Effect.gen(function* () {
+        const callerThreadId = ThreadId.make("thread:a-open");
+        const callerProjection = makeThreadProjection(callerThreadId, {
+          thread: { projectId: ProjectId.make("project:a") },
+        });
+        const fencedService = layerOrchestratorMcp({
+          fencing: FencingService.FencingService.layerTest({
+            fencedThreadIds: [ThreadId.make("thread:a-archived")],
+            privateProviderInstanceIds: [ProviderInstanceId.make("private-local")],
+          }),
+          wrapThreads: (real) =>
+            ThreadManagementService.ThreadManagementService.of({
+              ...real,
+              getThreadRecords: () => Effect.succeed(callerProjection),
+              listProjectThreads: (input) =>
+                Effect.succeed(
+                  shells.filter(
+                    (thread) =>
+                      (input.projectId === undefined || thread.projectId === input.projectId) &&
+                      (thread.archivedAt !== null) === (input.archived === true) &&
+                      (!input.liveCandidatesOnly || isLiveSubagentShell(thread)),
+                  ),
+                ),
+              getShellSnapshot: (options) => {
+                const threadIds = options?.threadIds ?? shells.map((thread) => thread.id);
+                const requested = shells.filter((thread) => threadIds.includes(thread.id));
+                return Effect.succeed({
+                  ...makeShellSnapshot(requested.filter((thread) => thread.archivedAt === null)),
+                  archivedThreads:
+                    options?.location === "active"
+                      ? []
+                      : requested.filter((thread) => thread.archivedAt !== null),
+                });
+              },
+            }),
+          wrapProjects: (real) =>
+            ProjectService.ProjectService.of({
+              ...real,
+              getById: (id) =>
+                shells.some((thread) => thread.projectId === id)
+                  ? Effect.succeedSome(
+                      makeProject({ id, title: id, workspaceRoot: `/projects/${id}` }),
+                    )
+                  : Effect.succeedNone,
+            }),
+        });
+
+        yield* Effect.gen(function* () {
+          const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const nonPrivateScope: McpInvocationScope = {
+            ...client,
+            thread: {
+              threadId: callerThreadId,
+              providerSessionId: "session:cloud",
+              providerInstanceId: ProviderInstanceId.make("cloud-provider"),
+            },
+          };
+          const privateScope: McpInvocationScope = {
+            ...client,
+            thread: {
+              threadId: callerThreadId,
+              providerSessionId: "session:private",
+              providerInstanceId: ProviderInstanceId.make("private-local"),
+            },
+          };
+          const hidden = yield* mcp.listThreads(nonPrivateScope, {
+            allProjects: true,
+            archived: true,
+          });
+          assert.equal(hidden.total, 0);
+          assert.deepStrictEqual(hidden.threads, []);
+
+          const visible = yield* mcp.listThreads(privateScope, {
+            allProjects: true,
+            archived: true,
+          });
+          assert.equal(visible.total, 1);
+          assert.deepStrictEqual(
+            visible.threads.map((thread) => [thread.threadId, thread.fenced]),
+            [[ThreadId.make("thread:a-archived"), true]],
+          );
+        }).pipe(Effect.provide(fencedService));
+      }),
+  );
+
   it.effect("counts a thread holding awaited background work as live in the status filter", () =>
     Effect.gen(function* () {
       const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;

@@ -190,6 +190,9 @@ it.layer(
           yield* analytics.record("test.opted-out");
           yield* analytics.flush;
           delete env.T3CODE_TELEMETRY_ENABLED;
+          yield* analytics.record("test.default-off");
+          yield* analytics.flush;
+          env.T3CODE_TELEMETRY_ENABLED = "true";
           yield* analytics.record("test.allowed");
           yield* analytics.flush;
         }),

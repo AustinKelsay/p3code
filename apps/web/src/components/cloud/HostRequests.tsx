@@ -20,6 +20,7 @@ import {
   useManagedRelayHostRequests,
   useHostRequestNotice,
 } from "../../cloud/managedRelayState";
+import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { relayFailureReason } from "../../cloud/relayFailureReason";
 import { useClientSettings, useClientSettingsHydrated } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -88,7 +89,7 @@ export function DesktopHostRequestNotice() {
   const enabled = useClientSettings((settings) => settings.hostRequestNotificationsEnabled);
   const hydrated = useClientSettingsHydrated();
   const accountId = useAtomValue(managedRelaySessionAtom)?.accountId;
-  return hydrated && enabled && accountId ? (
+  return hasCloudPublicConfig() && hydrated && enabled && accountId ? (
     <HostRequestWatcher key={accountId} accountId={accountId} />
   ) : null;
 }
