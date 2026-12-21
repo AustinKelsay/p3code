@@ -1805,8 +1805,13 @@ describe("sidebar thread project name", () => {
   });
 });
 
-it("shows a remote Hermes Home shortcut and shows a report before the first run", async () => {
+it("keeps Agents visible while scrolling and remembers collapsed Homes with unread reports", async () => {
   using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+  stack.defer(() => localStorage.removeItem("t3code:sidebar:agents-expanded"));
   const remote = { ...project("studio"), environmentId: EnvironmentId.make("remote") };
   const thread = threadShell(remote.id, 1);
   vi.mocked(useProjects).mockReturnValue([remote]);
@@ -1825,15 +1830,40 @@ it("shows a remote Hermes Home shortcut and shows a report before the first run"
         },
       },
     },
+    ...Array.from({ length: 12 }, (_, i) => ({
+      ...threadShell(remote.id, i + 2),
+      environmentId: remote.environmentId,
+    })),
   ]);
   stack.defer(() => vi.mocked(useProjects).mockRestore());
   stack.defer(() => vi.mocked(useQuietThreadShells).mockRestore());
-  await using screen = await render(
-    <SidebarProvider>
-      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-    </SidebarProvider>,
+  const sidebar = (key: string) => (
+    <SidebarProvider key={key}>
+      <div className="flex h-96 w-64 flex-col">
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </div>
+    </SidebarProvider>
   );
+  await using screen = await render(sidebar("first"));
   const agents = screen.getByRole("region", { name: "Agents" });
+  const toggle = agents.getByRole("button", { name: "Agents 1" });
+  const bot = agents.getByText("Studio bot");
+  await expect.element(bot).toBeVisible();
   await expect.element(agents.getByTestId("home-unread")).toBeInTheDocument();
-  await expect.element(agents.getByText("Studio bot")).toBeInTheDocument();
+
+  const viewport = screen.container.querySelector<HTMLElement>(
+    '[data-slot="scroll-area-viewport"]',
+  )!;
+  const top = agents.element().getBoundingClientRect().top;
+  viewport.scrollTop = viewport.scrollHeight;
+  expect(viewport.scrollTop).toBeGreaterThan(0);
+  expect(agents.element().getBoundingClientRect().top).toBe(top);
+  await toggle.click();
+  await expect.element(bot).not.toBeInTheDocument();
+  await screen.rerender(sidebar("reopened"));
+  await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect.element(toggle.getByTestId("home-unread")).toBeInTheDocument();
+  await toggle.click();
+  await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect.element(bot).toBeVisible();
 });
