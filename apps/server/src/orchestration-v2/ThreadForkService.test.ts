@@ -251,6 +251,11 @@ it.effect("does not carry the source's rollback, limit recovery, move or title j
         autoResume: true,
       },
       movedSubagentBranches: [GitRefName.make("subagent/source-branch")],
+      hermesHome: {
+        name: "Studio bot",
+        instanceId: ProviderInstanceId.make("codex"),
+        deliveredAt: "2026-07-25T08:00:00.000Z",
+      },
       unsettledAt: sourceCreatedAt,
       lastTitleRegeneration: {
         requestId: CommandId.make("command:source-title"),
@@ -269,6 +274,7 @@ it.effect("does not carry the source's rollback, limit recovery, move or title j
       "rollbackUnrestored",
       "limitRecovery",
       "movedSubagentBranches",
+      "hermesHome",
       "unsettledAt",
       "lastTitleRegeneration",
     ] as const;

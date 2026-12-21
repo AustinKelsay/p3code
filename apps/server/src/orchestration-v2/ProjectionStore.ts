@@ -5305,11 +5305,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 prior.status <> 'rolled_back' AND json_extract(prior.payload_json, '$.freshContext') IS NOT 1
                 AND json_extract(message.payload_json, '$.createdBy') = 'user'
                 AND message.message_id NOT IN (SELECT value FROM json_each(${encodeIdList(filter.homeSlashCommands ?? [])}))
+                AND prior.provider_instance_id = current.provider_instance_id
                 AND EXISTS (
                   SELECT 1 FROM orchestration_v2_projection_run_attempts AS attempt
                   JOIN orchestration_v2_projection_provider_turns AS turn ON turn.run_attempt_id = attempt.attempt_id
                   WHERE attempt.run_id = prior.run_id AND attempt.root_node_id = prompt.node_id
-                    AND turn.provider_thread_id = current.provider_thread_id
+                    AND turn.provider_thread_id = prior.provider_thread_id
                     AND json_extract(turn.payload_json, '$.promptDropped') IS NOT 1
                 )
               ))
