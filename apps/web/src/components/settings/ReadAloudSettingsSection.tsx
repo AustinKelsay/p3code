@@ -1018,6 +1018,7 @@ export function ReadAloudSettingsSection() {
                         undefined,
                         false,
                         undefined,
+                        undefined,
                         { fenced: false },
                       )
                 }

@@ -758,7 +758,8 @@ it.effect("signs a server in and out from Settings, and only while T3 can serve 
       Effect.gen(function* () {
         assert.include((yield* Effect.flip(off.gatewaySignInStart(logs))).detail, "Turn on Labs");
         assert.strictEqual(
-          (yield* off.gatewayServers({ loadIcons: true })).servers.find((s) => s.name === "logs")?.unavailable,
+          (yield* off.gatewayServers({ loadIcons: true })).servers.find((s) => s.name === "logs")
+            ?.unavailable,
           "labs-off",
         );
       }),
@@ -839,9 +840,9 @@ it.effect("lists a server's saved address, never one its variables expanded", ()
     },
     ({ service }) =>
       Effect.gen(function* () {
-        const listed = yield* service.gatewayServers({ loadIcons: true }).pipe(
-          Effect.provideService(HostProcess.Environment, { T3_TEST_MCP_KEY: "key-secret" }),
-        );
+        const listed = yield* service
+          .gatewayServers({ loadIcons: true })
+          .pipe(Effect.provideService(HostProcess.Environment, { T3_TEST_MCP_KEY: "key-secret" }));
         const keyed = listed.servers.find((server) => server.name === "keyed");
         assert.strictEqual(keyed?.summary, "https://keyed.example/mcp?key=${T3_TEST_MCP_KEY}");
         assert.notInclude(JSON.stringify(listed), "key-secret");

@@ -272,9 +272,7 @@ function makeIdleCompactionRuntime(input: {
             const orchestrator = yield* Orchestrator.OrchestratorV2;
             return Orchestrator.OrchestratorV2.of({
               ...orchestrator,
-              ...(input.missingThreadShell
-                ? { getThreadShell: () => Effect.succeed(null) }
-                : {}),
+              ...(input.missingThreadShell ? { getThreadShell: () => Effect.succeed(null) } : {}),
               ...(input.onDispatch === undefined
                 ? {}
                 : {
