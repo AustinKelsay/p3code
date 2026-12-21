@@ -154,6 +154,7 @@ import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib
 import { useClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
+import { CollapsibleSectionHeader } from "./ui/collapsible-section-header";
 import {
   useEnvironmentIdentities,
   useConnectedEnvironmentIds,
@@ -432,6 +433,7 @@ const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 
 const REVEAL_ROW_CLASS_NAME =
   "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-disabled:cursor-default";
+const AGENTS_EXPANDED_KEY = "t3code:sidebar:agents-expanded";
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
@@ -1264,6 +1266,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     excludedEnvironmentIds.size === 0
       ? allThreads
       : allThreads.filter((thread) => !excludedEnvironmentIds.has(thread.environmentId));
+  const [agentsExpanded, setAgentsExpanded] = useLocalStorage(
+    AGENTS_EXPANDED_KEY,
+    true,
+    Schema.Boolean,
+  );
   const homes = threads
     .filter(
       (thread) =>
@@ -1287,6 +1294,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeThreadRef === null
       ? null
       : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
+  const isHomeUnread = (thread: EnvironmentThreadShell) =>
+    threadShellKey(thread) !== routeRowThreadKey && hasUnseenCompletion(thread);
   // The open draft's first send names its thread in place; a finalized draft reached by
   // navigation resolves through its redirect instead, and still reveals.
   const routeKeyInPlace = routeDraftThread?.promotedTo != null;
@@ -3883,6 +3892,74 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
+            {showThreadList && homes.length > 0 ? (
+              <section aria-label={gt`Agents`} className="mx-2 border-b border-sidebar-border">
+                <h2>
+                  <CollapsibleSectionHeader
+                    expanded={agentsExpanded}
+                    onClick={() => setAgentsExpanded((expanded) => !expanded)}
+                    accessory={
+                      <>
+                        {!agentsExpanded && homes.some(isHomeUnread) && (
+                          <span
+                            className="size-2 shrink-0 rounded-full bg-primary"
+                            data-testid="home-unread"
+                          />
+                        )}
+                        <span className="font-normal tabular-nums">{homes.length}</span>
+                      </>
+                    }
+                  >
+                    {gt`Agents`}
+                  </CollapsibleSectionHeader>
+                </h2>
+                {agentsExpanded && (
+                  <div className="mb-2 max-h-[30dvh] overflow-y-auto">
+                    {homes.map((thread) => {
+                      const connected = connectedEnvironmentIds.includes(thread.environmentId);
+                      const label = environmentLabelById.get(thread.environmentId);
+                      const selected = threadShellKey(thread) === routeRowThreadKey;
+                      const unread = isHomeUnread(thread);
+                      return (
+                        <button
+                          type="button"
+                          key={threadShellKey(thread)}
+                          aria-current={selected ? "page" : undefined}
+                          aria-description={[label, connected ? gt`Connected` : gt`Offline`]
+                            .filter(Boolean)
+                            .join(" · ")}
+                          className={cn(
+                            "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-xs hover:bg-sidebar-row-hover",
+                            selected && "bg-sidebar-row-hover",
+                            unread && "font-semibold",
+                          )}
+                          onClick={() =>
+                            void navigateToThread(scopeThreadRef(thread.environmentId, thread.id))
+                          }
+                        >
+                          <span
+                            aria-label={connected ? gt`Connected` : gt`Offline`}
+                            role="img"
+                            className={cn(
+                              "size-1.5 shrink-0 rounded-full",
+                              connected ? "bg-success" : "bg-sidebar-muted-foreground",
+                            )}
+                          />
+                          <span className="truncate">{thread.source.hermesHome!.name}</span>
+                          <span className="ml-auto truncate text-2xs text-sidebar-muted-foreground">{gt`Home`}</span>
+                          {unread && (
+                            <span
+                              className="size-2 shrink-0 rounded-full bg-primary"
+                              data-testid="home-unread"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            ) : null}
           </SidebarGroup>
         }
       >
@@ -3961,55 +4038,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 </Button>
               </div>
             </>
-          ) : null}
-          {showThreadList && homes.length > 0 ? (
-            <section
-              aria-label={gt`Agents`}
-              className="mx-2 mb-2 border-b border-sidebar-border pb-2"
-            >
-              <h2 className="px-2 py-1 text-2xs font-medium text-sidebar-muted-foreground">{gt`Agents`}</h2>
-              {homes.map((thread) => {
-                const connected = connectedEnvironmentIds.includes(thread.environmentId);
-                const label = environmentLabelById.get(thread.environmentId);
-                const selected = threadShellKey(thread) === routeRowThreadKey;
-                const unread = !selected && hasUnseenCompletion(thread);
-                return (
-                  <button
-                    type="button"
-                    key={threadShellKey(thread)}
-                    aria-current={selected ? "page" : undefined}
-                    aria-description={[label, connected ? gt`Connected` : gt`Offline`]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    className={cn(
-                      "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-xs hover:bg-sidebar-row-hover",
-                      selected && "bg-sidebar-row-hover",
-                      unread && "font-semibold",
-                    )}
-                    onClick={() =>
-                      void navigateToThread(scopeThreadRef(thread.environmentId, thread.id))
-                    }
-                  >
-                    <span
-                      aria-label={connected ? gt`Connected` : gt`Offline`}
-                      role="img"
-                      className={cn(
-                        "size-1.5 shrink-0 rounded-full",
-                        connected ? "bg-success" : "bg-sidebar-muted-foreground",
-                      )}
-                    />
-                    <span className="truncate">{thread.source.hermesHome!.name}</span>
-                    <span className="ml-auto truncate text-2xs text-sidebar-muted-foreground">{gt`Home`}</span>
-                    {unread && (
-                      <span
-                        className="size-2 shrink-0 rounded-full bg-primary"
-                        data-testid="home-unread"
-                      />
-                    )}
-                  </button>
-                );
-              })}
-            </section>
           ) : null}
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
