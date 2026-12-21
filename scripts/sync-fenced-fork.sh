@@ -13,7 +13,8 @@ set -euo pipefail
 #   ./scripts/sync-fenced-fork.sh --no-sync --deploy
 #                                                  # skip git rebase; build + deploy current HEAD
 #   ./scripts/sync-fenced-fork.sh --install-local  # install latest built DMG into /Applications/P3 Code.app
-#   ./scripts/sync-fenced-fork.sh --restart-local  # wait, cleanly quit P3 Code, install latest DMG, and reopen
+#   ./scripts/sync-fenced-fork.sh --restart-local  # wait until P3 Code is idle, cleanly quit, install latest DMG, and reopen
+#   ./scripts/sync-fenced-fork.sh --probe-hosts    # print reachable non-sudo fleet hosts within an 8s hard timeout
 #   ./scripts/sync-fenced-fork.sh --ultra-desktop  # build & install native Linux P3-Code.AppImage on plebdev-ultra
 #   ./scripts/sync-fenced-fork.sh --skip-ultra-desktop
 #                                                  # skip Ultra desktop AppImage during --deploy
@@ -27,7 +28,8 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BRANCH="feat/fenced-threads"
 NODE_SEA_VERSION="26.15.1"
 NODE_SEA_DIR="$HOME/.cache/p3code-node/node-v${NODE_SEA_VERSION}-darwin-arm64"
-DEFAULT_HOSTS="mac-mini plebdev-ultra plebdevthink plebdevpro pleb-cloud beelink tower frostr"
+DEFAULT_NON_SUDO_HOSTS="mac-mini plebdev-ultra plebdevthink plebdevpro pleb-cloud beelink tower"
+DEFAULT_HOSTS="$DEFAULT_NON_SUDO_HOSTS frostr"
 DEFAULT_BOTS="minibot ultrabot beebot towerbot"
 
 DO_SYNC=1
@@ -37,7 +39,11 @@ INCLUDE_BOTS=0
 SKIP_BUILD=0
 INSTALL_LOCAL_ONLY=0
 RESTART_LOCAL_ONLY=0
-RESTART_DELAY=15
+RESTART_DELAY=30
+RESTART_IDLE_TIMEOUT=300
+PROBE_HOSTS_ONLY=0
+PROBE_TIMEOUT=8
+HOSTS_EXPLICIT=0
 ULTRA_DESKTOP_ONLY=0
 SKIP_ULTRA_DESKTOP=0
 PUSH_ORIGIN=0
@@ -59,6 +65,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     --install-local) INSTALL_LOCAL_ONLY=1 ;;
     --restart-local) RESTART_LOCAL_ONLY=1 ;;
+    --probe-hosts) PROBE_HOSTS_ONLY=1 ;;
     --delay)
       shift
       RESTART_DELAY="${1:-}"
@@ -73,6 +80,7 @@ while [[ $# -gt 0 ]]; do
     --hosts)
       shift
       HOSTS="${1:-}"
+      HOSTS_EXPLICIT=1
       if [[ -z "$HOSTS" ]]; then
         echo "--hosts requires a non-empty value" >&2
         exit 1
@@ -152,6 +160,60 @@ install_local_app() {
   echo "    Installed /Applications/P3 Code.app"
 }
 
+probe_hosts() {
+  local target_hosts="$1"
+  local tmp_dir
+  tmp_dir="$(mktemp -d /tmp/p3code-probe-hosts.XXXXXX)"
+  trap 'rm -rf "'"$tmp_dir"'"' RETURN
+
+  local pids=()
+  local idx=0
+  local host
+  for host in $target_hosts; do
+    idx=$((idx + 1))
+    (
+      if perl -e 'alarm shift; exec @ARGV' "$PROBE_TIMEOUT" \
+        ssh -o BatchMode=yes -o ConnectTimeout=5 -o ConnectionAttempts=1 \
+            -o ServerAliveInterval=3 -o ServerAliveCountMax=1 \
+            "$host" true >/dev/null 2>&1; then
+        printf '%s\n' "$host" > "$tmp_dir/$(printf '%03d' "$idx")"
+      fi
+    ) &
+    pids+=("$!")
+  done
+
+  local pid
+  for pid in "${pids[@]}"; do
+    wait "$pid" || true
+  done
+
+  local reachable=()
+  local f
+  for f in "$tmp_dir"/*; do
+    [[ -f "$f" ]] || continue
+    reachable+=("$(cat "$f")")
+  done
+  if [[ ${#reachable[@]} -gt 0 ]]; then
+    echo "${reachable[*]}"
+  fi
+}
+
+active_local_runs_count() {
+  local db="$HOME/.t3/userdata/statev2.sqlite"
+  if [[ ! -f "$db" ]]; then
+    return 2
+  fi
+  local count
+  if ! count="$(sqlite3 -readonly -cmd ".timeout 3000" "$db" "SELECT COUNT(*) FROM orchestration_v2_projection_runs r JOIN orchestration_v2_projection_threads t ON t.thread_id = r.thread_id WHERE r.status IN ('running','queued','starting','pending') AND t.deleted_at IS NULL;" 2>/dev/null)"; then
+    return 2
+  fi
+  if ! [[ "$count" =~ ^[0-9]+$ ]]; then
+    return 2
+  fi
+  echo "$count"
+  return 0
+}
+
 restart_local_app() {
   local dmg="$1"
   if [[ ! -f "$dmg" ]]; then
@@ -159,8 +221,29 @@ restart_local_app() {
     exit 1
   fi
   if [[ "$RESTART_DELAY" -gt 0 ]]; then
-    echo "==> Waiting ${RESTART_DELAY}s before quitting P3 Code.app..."
+    echo "==> Waiting ${RESTART_DELAY}s before checking P3 Code idle state..."
     sleep "$RESTART_DELAY"
+  fi
+  local waited_idle=0 quiet_streak=0 active_count=""
+  while [[ "$waited_idle" -lt "$RESTART_IDLE_TIMEOUT" ]]; do
+    if ! active_count="$(active_local_runs_count)"; then
+      echo "==> Could not verify idle runs in statev2.sqlite; skipping local restart." >&2
+      exit 1
+    fi
+    if [[ "$active_count" -eq 0 ]]; then
+      quiet_streak=$((quiet_streak + 1))
+      if [[ "$quiet_streak" -ge 2 ]]; then
+        break
+      fi
+    else
+      quiet_streak=0
+    fi
+    sleep 5
+    waited_idle=$((waited_idle + 5))
+  done
+  if [[ "$quiet_streak" -lt 2 ]]; then
+    echo "==> P3 Code still has active runs (${active_count:-unknown}) after ${RESTART_IDLE_TIMEOUT}s; skipping local restart." >&2
+    exit 1
   fi
   local running_rc=0
   is_local_app_running || running_rc=$?
@@ -190,6 +273,15 @@ restart_local_app() {
   echo "==> Reopening /Applications/P3 Code.app..."
   open -a "/Applications/P3 Code.app"
 }
+
+if [[ "$PROBE_HOSTS_ONLY" -eq 1 ]]; then
+  if [[ "$HOSTS_EXPLICIT" -eq 1 ]]; then
+    probe_hosts "$HOSTS"
+  else
+    probe_hosts "$DEFAULT_NON_SUDO_HOSTS"
+  fi
+  exit 0
+fi
 
 if [[ "$INSTALL_LOCAL_ONLY" -eq 1 ]]; then
   VERSION="$(node -p "require('./apps/server/package.json').version")"
