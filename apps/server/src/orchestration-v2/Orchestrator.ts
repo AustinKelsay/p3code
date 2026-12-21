@@ -19034,24 +19034,39 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const thread = yield* findThread(command.threadId);
         const { action, threadId, instanceId } = command;
         const now = yield* DateTime.now;
-        if (
-          !thread ||
-          thread.deletedAt ||
-          (action.type === "bind" && thread.projectId !== command.projectId) ||
-          (action.type !== "unbind" &&
-            (thread.archivedAt ||
-              thread.providerInstanceId !== instanceId ||
-              (thread.guestShare &&
-                Date.parse(thread.guestShare.expiresAt) > DateTime.toEpochMillis(now)) ||
-              (thread.handoff && thread.handoff.state !== "failed"))) ||
-          (thread.hermesHome && thread.hermesHome.instanceId !== instanceId) ||
-          (action.type === "deliver" && !thread.hermesHome)
-        ) {
-          return yield* new OrchestratorDispatchError({
+        const refuseHome = (cause: string) =>
+          new OrchestratorDispatchError({
             commandId: command.commandId,
             commandType: command.type,
-            cause: "The configured Home is unavailable or belongs to another provider.",
+            cause,
           });
+        if (!thread || thread.deletedAt)
+          return yield* refuseHome("Home thread not found or deleted");
+        if (action.type === "bind" && thread.projectId !== command.projectId) {
+          return yield* refuseHome("Home thread project does not match binding");
+        }
+        if (action.type !== "unbind") {
+          if (thread.archivedAt) return yield* refuseHome("Home thread is archived");
+          if (thread.providerInstanceId !== instanceId) {
+            return yield* refuseHome("Home thread provider does not match binding");
+          }
+          if (
+            thread.guestShare &&
+            Date.parse(thread.guestShare.expiresAt) > DateTime.toEpochMillis(now)
+          ) {
+            return yield* refuseHome("Home thread has an active guest link");
+          }
+          if (thread.handoff && thread.handoff.state !== "failed") {
+            return yield* refuseHome(
+              "Home thread has a pending or completed move to another machine",
+            );
+          }
+        }
+        if (thread.hermesHome && thread.hermesHome.instanceId !== instanceId) {
+          return yield* refuseHome("Home is bound to another provider");
+        }
+        if (action.type === "deliver" && !thread.hermesHome) {
+          return yield* refuseHome("Home thread is no longer bound");
         }
         const emitEvent = emit(events, command);
         const common = { threadId, providerInstanceId: instanceId, occurredAt: now };
