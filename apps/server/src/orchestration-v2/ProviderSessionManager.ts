@@ -638,7 +638,10 @@ export const layerWithOptions = (
             Effect.map((settings) => settings.agentFeedback.mode),
             Effect.orElseSucceed(() => "off" as const),
           );
-      const mcpProjectFor = (settings: ServerSettingsValue, thread: OrchestrationV2AppThread) => ({
+      const mcpProjectFor = (
+        settings: ServerSettingsValue,
+        thread: Pick<OrchestrationV2AppThread, "projectId">,
+      ) => ({
         id: thread.projectId,
         servers: new Set(
           Object.entries(
@@ -906,7 +909,7 @@ export const layerWithOptions = (
               .getThreadShell(threadId)
               .pipe(Effect.orElseSucceed(() => null));
             const toolsFencing = yield* FencingService.resolveAgentToolsFencingContext({
-              fencing: fencingService,
+              fencing: Option.some(fencing),
               thread: threadShell ?? thread,
               projectId: thread.projectId,
             });
@@ -916,6 +919,8 @@ export const layerWithOptions = (
               thread.toolOverrides,
               toolsFencing,
             );
+            // Never refresh across a fencing mode change; the session boundary check handles it.
+            if ((configured.managedOnly === true) !== (mode !== "open")) return session;
             // Compare before shell expansion and OAuth routing so unchanged turns do neither.
             if (configured.fingerprint === fingerprint) return session;
             const tools = yield* withEnvironmentReferences(threadId, configured);
@@ -3126,16 +3131,14 @@ export const layerWithOptions = (
                     "This session predates the privacy lock. Reopen it before continuing",
                   );
                 }
-                const { tools } = yield* agentAccessSettings(threadId, true);
-                if (!tools.managedOnly)
-                  return yield* Effect.fail("Privacy settings changed. Reopen this session");
-                const routed = yield* routeThroughGateway(
+                const { mcpGatewayEnabled, tools: configured } = yield* agentAccessSettings(
                   threadId,
-                  runtime.instanceId,
-                  current,
-                  tools,
-                  mode,
+                  true,
                 );
+                if (!configured.managedOnly)
+                  return yield* Effect.fail("Privacy settings changed. Reopen this session");
+                const tools = yield* withEnvironmentReferences(threadId, configured);
+                const routed = yield* routeThroughGateway(current, tools, mcpGatewayEnabled, mode);
                 if (routed.fingerprint === current.tools.fingerprint) return;
                 if (!refresh)
                   return yield* Effect.fail(
