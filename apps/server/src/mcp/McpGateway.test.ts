@@ -1,3 +1,4 @@
+import { mcpServerIdentity } from "@t3tools/shared/agentTools";
 import { FencingService } from "../fencing/FencingService.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- the upstream MCP server is a plain node:http server the gateway reaches over a real socket
 import * as NodeHttp from "node:http";
@@ -1284,14 +1285,31 @@ it.live(
       assert.include(yield* Effect.promise(() => response.text()), "cancelled");
       const held = yield* hold(6);
       const settings = DEFAULT_SERVER_SETTINGS;
+      const settingsWithFiles = {
+        ...settings,
+        mcpServers: { files: { enabled: true, transport: local.transport } },
+      };
       yield* gateway
-        .policyChanged({
-          ...settings,
-          mcpServers: { files: { enabled: true, transport: local.transport } },
-        })
-        .pipe(Effect.provide(services));
+        .policyChanged(settingsWithFiles)
+        .pipe(Effect.provide(services), Effect.provide(FencingService.layerTest()));
       assert.isTrue(routes.has("~files"));
-      yield* gateway.policyChanged(settings).pipe(Effect.provide(services));
+      // Private stdio servers stay open on fenced threads; non-private ones close immediately.
+      yield* gateway.policyChanged(settingsWithFiles).pipe(
+        Effect.provide(services),
+        Effect.provide(
+          FencingService.layerTest({
+            fencedThreadIds: [threadA],
+            privateMcpServerIds: [mcpServerIdentity(local.transport)!],
+          }),
+        ),
+      );
+      assert.isTrue(routes.has("~files"));
+      yield* gateway
+        .policyChanged(settingsWithFiles)
+        .pipe(
+          Effect.provide(services),
+          Effect.provide(FencingService.layerTest({ fencedThreadIds: [threadA] })),
+        );
       const stopped = yield* Fiber.join(held);
       assert.include(yield* Effect.promise(() => stopped.text()), "error");
       assert.isTrue((yield* Effect.promise(() => reader.read())).done);

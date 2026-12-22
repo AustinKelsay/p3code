@@ -537,6 +537,7 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
     apps/web/src/components/ChatView.handoffCompaction.browser.test.tsx \
     apps/web/src/components/chat/useDraftEnvironmentRouting.browser.test.tsx \
     apps/web/src/lib/moveDraftToProject.test.ts \
+    apps/web/src/lib/newThreadProject.fencing.test.ts \
     apps/web/src/components/settings/ProjectSettingsPanel.browser.test.tsx \
     apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx \
     apps/web/src/components/settings/PrivacySettings.browser.test.tsx \
