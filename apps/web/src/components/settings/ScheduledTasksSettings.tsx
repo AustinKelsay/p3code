@@ -1542,25 +1542,6 @@ function useScheduledTaskThreadTitle(
   );
 }
 
-function useScheduledTaskThreadModelSelection(
-  environmentId: EnvironmentId,
-  threadId: ThreadId | null,
-): { readonly instanceId: ProviderInstanceId; readonly model: string } | null {
-  const ref = threadId === null ? null : scopeThreadRef(environmentId, threadId);
-  const shellInstanceId = useQuietThreadShellSelector(ref, selectShellModelInstanceId);
-  const shellModel = useQuietThreadShellSelector(ref, selectShellModel);
-  // The shell can omit older settled threads; their family read still carries the row.
-  const family = useEnvironmentQuery(
-    ref !== null && shellInstanceId === null
-      ? threadFamilies.familyAtom(environmentId, ref.threadId)
-      : null,
-  );
-  if (shellInstanceId !== null && shellModel !== null) {
-    return { instanceId: shellInstanceId, model: shellModel };
-  }
-  return family.data?.threads.find((row) => row.id === threadId)?.modelSelection ?? null;
-}
-
 function useScheduledTaskThreadFenced(
   environmentId: EnvironmentId,
   threadId: ThreadId | null,

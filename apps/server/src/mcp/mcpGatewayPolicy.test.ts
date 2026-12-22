@@ -69,3 +69,45 @@ it("blocks non-private MCP servers on fenced threads and allows explicitly priva
     gatewayCandidate(settingsWith("${URL}", "Bearer a"), thread, "notes", allowedFence),
   );
 });
+
+it("blocks fromClaude stdio MCP servers on fenced threads while enforcing privacy for T3 stdio servers", () => {
+  const thread = { projectId: null };
+  const stdioTransport = {
+    type: "stdio" as const,
+    command: "/usr/local/bin/local-mcp",
+    args: ["--serve"],
+    env: [],
+  };
+  const settings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    mcpGatewayEnabled: true,
+    mcpServers: {
+      [McpServerName.make("local-tool")]: {
+        enabled: true,
+        transport: stdioTransport,
+      },
+    },
+  };
+  const fromClaudeServer = {
+    name: "claude-native-mcp",
+    transport: stdioTransport,
+    fromClaude: true,
+  };
+  const t3StdioServer = {
+    name: "local-tool",
+    transport: stdioTransport,
+    fromClaude: false,
+  };
+  const blockedFence = { fenced: true, privateMcpServerIds: new Set<string>() };
+  const allowedFence = {
+    fenced: true,
+    privateMcpServerIds: new Set([mcpServerIdentity(stdioTransport)!]),
+  };
+
+  assert.isTrue(gatewayStillAllows(settings, thread, fromClaudeServer));
+  assert.isFalse(gatewayStillAllows(settings, thread, fromClaudeServer, blockedFence));
+  assert.isFalse(gatewayStillAllows(settings, thread, fromClaudeServer, allowedFence));
+
+  assert.isFalse(gatewayStillAllows(settings, thread, t3StdioServer, blockedFence));
+  assert.isTrue(gatewayStillAllows(settings, thread, t3StdioServer, allowedFence));
+});

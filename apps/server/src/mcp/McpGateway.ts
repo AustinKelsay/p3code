@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 
+import * as FencingService from "../fencing/FencingService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as McpClientOAuth from "./McpClientOAuth.ts";
 import { gatewayStillAllows } from "./mcpGatewayPolicy.ts";
@@ -282,6 +283,7 @@ const make = Effect.gen(function* () {
     const ended = yield* Ref.getAndSet(policyEpoch, fresh);
     yield* Deferred.succeed(ended, undefined);
     const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const fencing = yield* Effect.serviceOption(FencingService.FencingService);
     for (const [threadId, { stdio }] of yield* Ref.get(bindings)) {
       if (!stdio.size) continue;
       const thread = settings.mcpGatewayEnabled
@@ -292,7 +294,15 @@ const make = Effect.gen(function* () {
         for (const route of stdio.values()) yield* route.reset;
         continue;
       }
-      stdio.closeWhere((command) => !gatewayStillAllows(settings, thread, command));
+      const fencingContext =
+        thread === null
+          ? undefined
+          : yield* FencingService.resolveAgentToolsFencingContext({
+              fencing,
+              thread,
+              projectId: thread.projectId,
+            });
+      stdio.closeWhere((command) => !gatewayStillAllows(settings, thread, command, fencingContext));
     }
   });
 
