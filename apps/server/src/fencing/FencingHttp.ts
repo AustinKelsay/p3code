@@ -1,6 +1,7 @@
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  DEFAULT_SERVER_SETTINGS,
   ModelSelection,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -21,6 +22,8 @@ import {
   failEnvironmentScopeRequired,
 } from "../auth/http.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as FencingService from "./FencingService.ts";
 
 const FENCING_HTTP_PATH = "/api/fencing";
@@ -143,7 +146,28 @@ const postFencingRoute = HttpRouter.add(
     })();
     const mcpGateway = yield* Effect.serviceOption(McpGateway.McpGateway);
     if (Option.isSome(mcpGateway)) {
-      yield* mcpGateway.value.policyChanged;
+      const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+      const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
+      const currentSettings = Option.isSome(serverSettings)
+        ? yield* serverSettings.value.getSettings.pipe(Effect.orElseSucceed(() => undefined))
+        : undefined;
+      if (currentSettings !== undefined && Option.isSome(projections)) {
+        yield* mcpGateway.value
+          .policyChanged(currentSettings)
+          .pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projections.value));
+      } else {
+        // Fail closed if settings or projections are unavailable: invalidate HTTP relays and close stdio routes.
+        yield* mcpGateway.value
+          .policyChanged({ ...DEFAULT_SERVER_SETTINGS, mcpGatewayEnabled: false })
+          .pipe(
+            Effect.provideService(
+              ProjectionStore.ProjectionStoreV2,
+              ProjectionStore.ProjectionStoreV2.of({
+                getThreadShell: () => Effect.succeed(null),
+              } as never),
+            ),
+          );
+      }
     }
     return HttpServerResponse.jsonUnsafe(snapshot, {
       headers: { "cache-control": "private, no-store" },
