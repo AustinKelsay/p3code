@@ -46,6 +46,7 @@ it.effect("sends no relay traces by default in P3 Code without explicit opt-in",
     Layer.provide(
       relayLayer(
         { serviceName: "t3code-server", runtime: "node", client: "environment-server" },
+        (set) => Effect.sync(() => set("off")),
         { tracesUrl: "https://traces.example.com", tracesDataset: "relay", tracesToken: "token" },
       ),
     ),
