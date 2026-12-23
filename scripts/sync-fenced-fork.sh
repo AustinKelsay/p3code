@@ -21,7 +21,7 @@ set -euo pipefail
 #   ./scripts/sync-fenced-fork.sh --push           # force-with-lease push feat/fenced-threads to origin
 #   ./scripts/sync-fenced-fork.sh --hosts "mac-mini beelink" --no-sync --deploy
 #                                                  # deploy to a subset of hosts/bots
-#                                                  # valid targets: mac-mini plebdev-ultra plebdevthink plebdevpro pleb-cloud beelink tower frostr
+#                                                  # valid targets: mac-mini plebdev-ultra plebdevthink plebdevpro pleb-cloud beelink tower plebdevgcp
 #                                                  #                minibot ultrabot beebot towerbot maxbot
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -29,7 +29,7 @@ BRANCH="feat/fenced-threads"
 NODE_SEA_VERSION="26.15.1"
 NODE_SEA_DIR="$HOME/.cache/p3code-node/node-v${NODE_SEA_VERSION}-darwin-arm64"
 DEFAULT_NON_SUDO_HOSTS="mac-mini plebdev-ultra plebdevthink plebdevpro pleb-cloud beelink tower"
-DEFAULT_HOSTS="$DEFAULT_NON_SUDO_HOSTS frostr"
+DEFAULT_HOSTS="$DEFAULT_NON_SUDO_HOSTS plebdevgcp"
 DEFAULT_BOTS="minibot ultrabot beebot towerbot maxbot"
 
 DO_SYNC=1
@@ -170,6 +170,9 @@ probe_hosts() {
   local idx=0
   local host
   for host in $target_hosts; do
+    case "$host" in
+      frostr|frostr-edge-1) host=plebdevgcp ;;
+    esac
     idx=$((idx + 1))
     (
       if perl -e 'alarm shift; exec @ARGV' "$PROBE_TIMEOUT" \
@@ -880,15 +883,15 @@ REMOTE
 }
 
 deploy_frostr() {
-  echo "==> Deploying to frostr-edge-1 (Ubuntu GCP server, frostrbot-t3.service)..."
-  ssh frostr-edge-1 "mkdir -p ~/.cache/p3code"
-  scp "$LINUX_BIN" "frostr-edge-1:~/.cache/p3code/t3-linux-x64"
-  scp "$CLIENT_TAR" "frostr-edge-1:~/.cache/p3code/client.tar.gz"
-  ssh frostr-edge-1 "cat > ~/.cache/p3code/deploy-frostr.sh && chmod 700 ~/.cache/p3code/deploy-frostr.sh" <<'REMOTE'
+  echo "==> Deploying to plebdevgcp (Ubuntu GCP server, frostrbot-t3.service)..."
+  ssh plebdevgcp "mkdir -p ~/.cache/p3code"
+  scp "$LINUX_BIN" "plebdevgcp:~/.cache/p3code/t3-linux-x64"
+  scp "$CLIENT_TAR" "plebdevgcp:~/.cache/p3code/client.tar.gz"
+  ssh plebdevgcp "cat > ~/.cache/p3code/deploy-frostr.sh && chmod 700 ~/.cache/p3code/deploy-frostr.sh" <<'REMOTE'
 #!/usr/bin/env bash
 set -euo pipefail
 DEST="/usr/local/lib/t3-code-frostrbot"
-CACHE="/home/plebdev/.cache/p3code"
+CACHE="$(dirname "$0")"
 TMP_BIN="$DEST/t3.new.$$"
 TMP_CLIENT="$DEST/client.new.$$"
 
@@ -921,11 +924,11 @@ done
 
 CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://100.101.214.92:3210/api/fencing)
 TITLE=$(curl -s --max-time 5 http://100.101.214.92:3210/ | grep -o '<title>[^<]*</title>' | head -n 1 || true)
-echo "    frostr-edge-1 verified: fencing_http=$CODE web_title=$TITLE"
+echo "    plebdevgcp verified: fencing_http=$CODE web_title=$TITLE"
 [ "$CODE" = "401" ]
 rm -f "$CACHE/t3-linux-x64" "$CACHE/client.tar.gz" "$CACHE/deploy-frostr.sh"
 REMOTE
-  ssh -t frostr-edge-1 "sudo bash /home/plebdev/.cache/p3code/deploy-frostr.sh"
+  ssh -t plebdevgcp 'sudo bash "$HOME/.cache/p3code/deploy-frostr.sh"'
 }
 
 deploy_minibot() {
@@ -1191,7 +1194,7 @@ for h in $HOSTS; do
     plebdevpro) deploy_linux_desktop_host "plebdevpro" "arm64" "0" "$VERSION" ;;
     pleb-cloud) deploy_linux_user_host "$h" ;;
     beelink|tower) deploy_nixos_host "$h" ;;
-    frostr|frostr-edge-1) deploy_frostr ;;
+    plebdevgcp|frostr|frostr-edge-1) deploy_frostr ;;
     minibot) deploy_minibot ;;
     maxbot) deploy_maxbot ;;
     ultrabot) deploy_ultrabot ;;
