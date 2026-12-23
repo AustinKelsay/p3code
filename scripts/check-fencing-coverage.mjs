@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 // Move this pin only after reviewing the incoming upstream diff, never automatically on rebase.
-const reviewed = "f0836ddf12e88d97c55392723bbf6c2bbee4fa25";
+const reviewed = "474fe55e413ec40033753bb26d885f272b3f6652";
 const root = NodePath.resolve(import.meta.dirname, "..");
 const git = (...args) =>
   NodeChildProcess.execFileSync("git", args, { cwd: root, encoding: "utf8" }).trimEnd();
@@ -71,6 +71,7 @@ export function checkWiring(load) {
     ["apps/web/src/state/fencing.ts", /resolveThreadFenceInState\(/],
     [
       "packages/contracts/src/settings.ts",
+      /DEFAULT_TELEMETRY_TIER:\s*TelemetryTier\s*=\s*"off"/,
       /agentFeedback:[\s\S]*?Effect\.succeed\("off" as const\)/,
     ],
   ];

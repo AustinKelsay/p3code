@@ -276,10 +276,13 @@ describe("isRelayTracingEnabled", () => {
     );
   });
 
-  it("recognizes CI environments while keeping relay tracing off by default", () => {
-    assert.isTrue(OtelEnvironment.isCiEnvironment({ CI: "true" }));
-    assert.isFalse(OtelEnvironment.isCiEnvironment({ CI: "false" }));
-    assert.isFalse(OtelEnvironment.isCiEnvironment({}));
+  it("disables relay tracing in CI environments even when a saved tier is on", () => {
+    assert.isFalse(
+      OtelEnvironment.isRelayTracingEnabled({ CI: "true" }, { configuredTier: "full" }),
+    );
+    assert.isTrue(
+      OtelEnvironment.isRelayTracingEnabled({ CI: "false" }, { configuredTier: "full" }),
+    );
     assert.isFalse(OtelEnvironment.isRelayTracingEnabled({}));
   });
 
@@ -318,8 +321,9 @@ describe("resolveTelemetryStatus", () => {
     return [status.effectiveTier, status.lockDetail ?? null] as const;
   };
 
-  it("uses the saved choice, with Minimal as the default", () => {
-    assert.deepStrictEqual(tierOf({}), ["minimal", null]);
+  it("uses the saved choice, with Off as the default in P3 Code", () => {
+    assert.deepStrictEqual(tierOf({}), ["off", null]);
+    assert.deepStrictEqual(tierOf({}, "minimal"), ["minimal", null]);
     assert.deepStrictEqual(tierOf({}, "full"), ["full", null]);
     assert.deepStrictEqual(tierOf({}, "off"), ["off", null]);
   });
