@@ -5267,6 +5267,98 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread list", (it) => {
       }),
   );
 
+  it.effect(
+    "hides fenced active threads from non-private callers during unfiltered active paging",
+    () =>
+      Effect.gen(function* () {
+        const callerThreadId = ThreadId.make("thread:a-open");
+        const callerProjection = makeThreadProjection(callerThreadId, {
+          thread: { projectId: ProjectId.make("project:a") },
+        });
+        const fencedActiveThreadId = ThreadId.make("thread:a-awake");
+        let usedActivePage = 0;
+        const fencedService = layerOrchestratorMcp({
+          fencing: FencingService.FencingService.layerTest({
+            fencedThreadIds: [fencedActiveThreadId],
+            privateProviderInstanceIds: [ProviderInstanceId.make("private-local")],
+          }),
+          wrapThreads: (real) =>
+            ThreadManagementService.ThreadManagementService.of({
+              ...real,
+              getThreadRecords: () => Effect.succeed(callerProjection),
+              listActiveThreadPage: (input) => {
+                usedActivePage += 1;
+                return activePage(shells)(input);
+              },
+              listProjectThreads: (input) =>
+                Effect.succeed(
+                  shells.filter(
+                    (thread) =>
+                      (input.projectId === undefined || thread.projectId === input.projectId) &&
+                      (thread.archivedAt !== null) === (input.archived === true) &&
+                      (!input.liveCandidatesOnly || isLiveSubagentShell(thread)),
+                  ),
+                ),
+              getShellSnapshot: (options) => {
+                const threadIds = options?.threadIds ?? shells.map((thread) => thread.id);
+                const requested = shells.filter((thread) => threadIds.includes(thread.id));
+                return Effect.succeed({
+                  ...makeShellSnapshot(requested.filter((thread) => thread.archivedAt === null)),
+                  archivedThreads:
+                    options?.location === "active"
+                      ? []
+                      : requested.filter((thread) => thread.archivedAt !== null),
+                });
+              },
+            }),
+          wrapProjects: (real) =>
+            ProjectService.ProjectService.of({
+              ...real,
+              getById: (id) =>
+                shells.some((thread) => thread.projectId === id)
+                  ? Effect.succeedSome(
+                      makeProject({ id, title: id, workspaceRoot: `/projects/${id}` }),
+                    )
+                  : Effect.succeedNone,
+            }),
+        });
+
+        yield* Effect.gen(function* () {
+          const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const nonPrivateScope: McpInvocationScope = {
+            ...client,
+            thread: {
+              threadId: callerThreadId,
+              providerSessionId: "session:cloud",
+              providerInstanceId: ProviderInstanceId.make("cloud-provider"),
+            },
+          };
+          const privateScope: McpInvocationScope = {
+            ...client,
+            thread: {
+              threadId: callerThreadId,
+              providerSessionId: "session:private",
+              providerInstanceId: ProviderInstanceId.make("private-local"),
+            },
+          };
+          const activeCount = shells.filter((thread) => thread.archivedAt === null).length;
+
+          const hidden = yield* mcp.listThreads(nonPrivateScope, { allProjects: true });
+          assert.equal(usedActivePage, 0);
+          assert.equal(hidden.total, activeCount - 1);
+          assert.isFalse(hidden.threads.some((thread) => thread.threadId === fencedActiveThreadId));
+
+          const visible = yield* mcp.listThreads(privateScope, { allProjects: true });
+          assert.equal(usedActivePage, 1);
+          assert.equal(visible.total, activeCount);
+          const fencedRow = visible.threads.find(
+            (thread) => thread.threadId === fencedActiveThreadId,
+          );
+          assert.equal(fencedRow?.fenced, true);
+        }).pipe(Effect.provide(fencedService));
+      }),
+  );
+
   it.effect("counts a thread holding awaited background work as live in the status filter", () =>
     Effect.gen(function* () {
       const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
