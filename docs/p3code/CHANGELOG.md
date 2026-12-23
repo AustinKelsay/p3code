@@ -7,6 +7,10 @@ For the core rule behind hard blocks vs. user warnings, see [`FENCING_PHILOSOPHY
 
 ---
 
+## 2026-12-23
+
+- Hermes can now discover P3’s secure input prompt. P3 includes `request_secret` in the initial tool list for agents that defer MCP tools.
+
 ## 2026-12-13 · based on upstream T3 Code `v0.1.16` (`57761ea1b2`)
 
 - Rebased 67 P3 commits over 263 upstream changes. Kept the thread and group lock indicators, MCP server approvals, session checks and tool isolation. Migrated thread fencing tests to upstream’s in-memory orchestration services.
