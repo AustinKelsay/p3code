@@ -1928,6 +1928,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       const OptionalToolkit = Toolkit.make(
         tool("delegate_task", "Delegates a task."),
         tool("preview_open", "Opens a browser preview."),
+        tool("request_secret", "Asks for a secret."),
         tool("schedule_task", "Schedules a task."),
         oversizedTool,
         smallBudgetTool,
@@ -1976,6 +1977,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
             McpToolAccess.toLayer(OptionalToolkit, {
               delegate_task: reads,
               preview_open: reads,
+              request_secret: reads,
               schedule_task: reads,
               oversized_budget_tool: reads,
               small_budget_tool: reads,
@@ -2068,8 +2070,13 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       const deferring = yield* session(deferringToken, "deferred");
       const proxying = yield* session(proxyToken, "deferred-proxy");
       const other = yield* session(otherToken);
-      expect(yield* deferring.listed).toEqual(["delegate_task", "tool_search"]);
-      expect(yield* proxying.listed).toEqual(["delegate_task", "tool_call", "tool_search"]);
+      expect(yield* deferring.listed).toEqual(["delegate_task", "request_secret", "tool_search"]);
+      expect(yield* proxying.listed).toEqual([
+        "delegate_task",
+        "request_secret",
+        "tool_call",
+        "tool_search",
+      ]);
       expect(yield* other.listed).toEqual([
         "delegate_task",
         "device_close",
@@ -2078,6 +2085,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
         "device_screenshot",
         "oversized_budget_tool",
         "preview_open",
+        "request_secret",
         "schedule_task",
         "small_budget_tool",
       ]);
@@ -2090,7 +2098,12 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       expect(
         (yield* deferring.call("tool_search", { query: "browser" })).result?.structuredContent,
       ).toEqual({ tools: [{ name: "preview_open", description: "Opens a browser preview." }] });
-      expect(yield* deferring.listed).toEqual(["delegate_task", "preview_open", "tool_search"]);
+      expect(yield* deferring.listed).toEqual([
+        "delegate_task",
+        "preview_open",
+        "request_secret",
+        "tool_search",
+      ]);
 
       // Proxy deferred mode (Antigravity): returns inputSchema, skips disabled tools and list_changed, keeps fixed list.
       const proxySearchRaw = yield* proxying.callRaw("tool_search", { query: "browser" });
@@ -2105,7 +2118,12 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
           },
         ],
       });
-      expect(yield* proxying.listed).toEqual(["delegate_task", "tool_call", "tool_search"]);
+      expect(yield* proxying.listed).toEqual([
+        "delegate_task",
+        "request_secret",
+        "tool_call",
+        "tool_search",
+      ]);
 
       expect(
         (yield* proxying.call("tool_search", { query: "remind me tomorrow" })).result
@@ -2199,6 +2217,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
         "device_screenshot",
         "oversized_budget_tool",
         "preview_open",
+        "request_secret",
         "schedule_task",
         "small_budget_tool",
       ]);
