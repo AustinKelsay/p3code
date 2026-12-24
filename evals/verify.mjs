@@ -8,7 +8,7 @@ import * as NodePath from "node:path";
 import * as NodeAssert from "node:assert/strict";
 import { suite } from "./env/cases.mjs";
 
-// Invoke from the repository root. Only the run command needs the product installed.
+// Run from the repository root. Raw checkpoints stay local.
 const [command, id, other] = process.argv.slice(2);
 const read = (file) => JSON.parse(NodeFS.readFileSync(file, "utf8"));
 const hash = (bytes) => NodeCrypto.createHash("sha256").update(bytes).digest("hex");
@@ -68,6 +68,20 @@ function checkRun(key) {
   for (const [i, r] of run.rows.entries()) {
     NodeAssert.ok(Number.isFinite(r.ms) && r.ms >= 0);
     NodeAssert.equal(r.pass, NodeUtil.isDeepStrictEqual(r.observed, suite.cases[i].expected));
+  }
+  const header = read(runDir(key) + "/start.json");
+  NodeAssert.deepEqual(header, { id: key, commit: run.commit, spec: run.spec });
+  for (const row of run.rows) {
+    NodeAssert.deepEqual(row.header, header);
+    NodeAssert.deepEqual(
+      row,
+      read(runDir(key) + "/" + row.id + ".json"),
+      "Run does not match its checkpoint",
+    );
+    for (const [name, value] of row.metrics ?? []) {
+      NodeAssert.match(name, /^[a-z][a-z0-9_]*$/);
+      NodeAssert.ok(Number.isFinite(value));
+    }
   }
   return run;
 }
