@@ -16,7 +16,6 @@ import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
-import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   AgentFeedbackMode,
@@ -106,11 +105,9 @@ import {
   useEnvironments,
   usePrimaryEnvironmentId,
 } from "../../state/environments";
-import {
-  isProviderPrivateInSnapshot,
-  setPrivateTextGenerationModelSelection,
-  useFencingSnapshots,
-} from "../../state/fencing";
+import { usePrivateModelSync } from "./PrivacySync";
+import { knownPrivacy } from "./privacySync.logic";
+import { isProviderPrivateInSnapshot } from "../../state/fencing";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
@@ -2167,27 +2164,17 @@ export function ThreadsSettingsPanel() {
     (target) => target.serverConfig?.environment.capabilities.threadAutoSettlementScope === true,
   );
 
-  const targetEnvironmentIds = connectedEnvironments.map((env) => env.environmentId);
-  const fencingSnapshotsByEnv = useFencingSnapshots(targetEnvironmentIds);
-  const primaryTargetEnvId = environmentId ?? targetEnvironmentIds[0] ?? null;
-  const fencingSnapshot = primaryTargetEnvId
-    ? fencingSnapshotsByEnv[primaryTargetEnvId]
-    : undefined;
-  const privateTextGenSelections = targetEnvironmentIds.map(
-    (id) => fencingSnapshotsByEnv[id]?.state.privateTextGenerationModelSelection ?? null,
-  );
-  const mixedPrivateTextGenModel =
-    privateTextGenSelections.length > 1 &&
-    privateTextGenSelections.some((sel) => !Equal.equals(sel, privateTextGenSelections[0]));
-  const privateTextGenSelection = mixedPrivateTextGenModel
-    ? null
-    : (privateTextGenSelections[0] ?? null);
-  const hasAnyPrivateTextGenOverride = privateTextGenSelections.some((sel) => sel !== null);
-  const updatePrivateTextGenSelection = (next: ModelSelection | null) => {
-    void Promise.all(
-      targetEnvironmentIds.map((id) => setPrivateTextGenerationModelSelection(id, next)),
-    );
-  };
+  const primaryTargetEnvId = environmentId ?? connectedEnvironments[0]?.environmentId ?? null;
+  const {
+    snapshot: fencingSnapshot,
+    mixed: mixedPrivateTextGenModel,
+    selection: privateTextGenSelection,
+    hasOverride: hasAnyPrivateTextGenOverride,
+    update: updatePrivateTextGenSelection,
+    writable: canSavePrivateModel,
+    busy: savingPrivateModel,
+    layers: privateModelLayers,
+  } = usePrivateModelSync(connectedEnvironments, primaryTargetEnvId, isProjectScope);
   const textGenerationTargets = useTextGenerationTargets({
     environmentId: primaryTargetEnvId,
     settings,
@@ -2584,12 +2571,15 @@ export function ThreadsSettingsPanel() {
         />
         <PromptSuggestionsRow />
         <SettingsRow
-          serverScoped
+          // Fencing saves check permissions per machine, including in mixed read-only scopes.
+          serverScoped={!canSavePrivateModel}
+          valueSource={privateModelLayers}
           {...setting("private-text-generation-model")}
           description={gt`Used for titles, branch names, commits, PRs, and voice cleanup on fenced threads and projects. Automatic picks an enabled private text generator or private provider.`}
           resetAction={
             hasServerTargets && hasAnyPrivateTextGenOverride ? (
               <SettingResetButton
+                disabled={!canSavePrivateModel || savingPrivateModel}
                 ariaLabel={gt`Reset private text generation model to automatic`}
                 onClick={() => updatePrivateTextGenSelection(null)}
               />
@@ -2600,6 +2590,10 @@ export function ThreadsSettingsPanel() {
               <span className="text-sm text-muted-foreground">
                 <T>Connect an environment to choose its private text generation model.</T>
               </span>
+            ) : !knownPrivacy(fencingSnapshot) ? (
+              <span className="text-sm text-muted-foreground">
+                {gt`Privacy status unavailable`}
+              </span>
             ) : !hasPrivateTextGenerationProvider ? (
               <span className="text-sm text-muted-foreground">
                 <T>No private text generation providers available.</T>
@@ -2608,6 +2602,7 @@ export function ThreadsSettingsPanel() {
               <div className="flex flex-wrap items-center justify-end gap-1.5">
                 <ProviderModelPicker
                   environmentId={primaryTargetEnvId}
+                  disabled={!canSavePrivateModel || savingPrivateModel}
                   activeInstanceId={privateTextGenInstanceId}
                   model={privateTextGenModel}
                   lockedProvider={null}

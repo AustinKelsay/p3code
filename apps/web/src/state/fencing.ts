@@ -423,7 +423,7 @@ export function useFencingSnapshots(
   return result;
 }
 
-type FencingMutation =
+export type FencingMutation =
   | {
       readonly action: "set_provider_private";
       readonly providerInstanceId: string;
@@ -461,11 +461,25 @@ export type FencingMutationResult =
       readonly error: string;
     };
 
-function mutateFencingDetailed(
+export function mutateFencingDetailed(
   environmentId: EnvironmentId,
   mutation: FencingMutation,
+  // Recheck after any earlier privacy changes to this machine have settled.
+  validate?: () => Promise<string | undefined>,
 ): Promise<FencingMutationResult> {
-  return runInOrder(environmentId, () => sendFencingMutationDetailed(environmentId, mutation));
+  return runInOrder(environmentId, async () => {
+    if (validate) {
+      const error = await validate();
+      if (error)
+        return {
+          ok: false,
+          environmentId,
+          environmentLabel: environmentLabelFor(environmentId),
+          error,
+        };
+    }
+    return sendFencingMutationDetailed(environmentId, mutation);
+  });
 }
 
 async function sendFencingMutationDetailed(

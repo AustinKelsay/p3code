@@ -198,15 +198,10 @@ function applyResetThreadFence(state: FencingState, threadId: string): FencingSt
   };
 }
 
-function applySetPrivateTextGenerationModelSelection(
-  state: FencingState,
-  selection: ModelSelection | null,
-): FencingState {
-  return {
-    ...state,
-    privateTextGenerationModelSelection: selection,
-  };
-}
+export class PrivateModelProviderRequired extends Schema.TaggedError<PrivateModelProviderRequired>()(
+  "PrivateModelProviderRequired",
+  {},
+) {}
 
 function applySetMcpServerPrivate(
   state: FencingState,
@@ -259,7 +254,7 @@ export class FencingService extends Context.Service<
     ) => Effect.Effect<FencingSnapshot, FencingPersistenceError>;
     readonly setPrivateTextGenerationModelSelection: (
       selection: ModelSelection | null,
-    ) => Effect.Effect<FencingSnapshot, FencingPersistenceError>;
+    ) => Effect.Effect<FencingSnapshot, FencingPersistenceError | PrivateModelProviderRequired>;
     readonly setMcpServerPrivate: (
       serverId: string,
       isPrivate: boolean,
@@ -330,10 +325,8 @@ function buildService(input: {
         "fencing.json is corrupt or unreadable. Repair it on disk or run an explicit recovery reset before modifying fencing rules.",
     });
 
-  const mutate = (
-    fn: (
-      state: FencingState,
-    ) => FencingState | Effect.Effect<FencingState, FencingPersistenceError>,
+  const mutate = <E = never>(
+    fn: (state: FencingState) => FencingState | Effect.Effect<FencingState, E>,
   ) =>
     input.writeLock.withPermits(1)(
       Effect.gen(function* () {
@@ -446,7 +439,13 @@ function buildService(input: {
     setPrivateTextGenerationModelSelection: Effect.fn(
       "FencingService.setPrivateTextGenerationModelSelection",
     )((selection: ModelSelection | null) =>
-      mutate((state) => applySetPrivateTextGenerationModelSelection(state, selection)),
+      mutate((state) => {
+        // Another client can revoke privacy between the model check and this write.
+        if (selection && !isProviderPrivateInState(state, selection.instanceId)) {
+          return Effect.fail(new PrivateModelProviderRequired());
+        }
+        return { ...state, privateTextGenerationModelSelection: selection };
+      }),
     ),
     setMcpServerPrivate: Effect.fn("FencingService.setMcpServerPrivate")(
       (serverId: string, isPrivate: boolean) =>

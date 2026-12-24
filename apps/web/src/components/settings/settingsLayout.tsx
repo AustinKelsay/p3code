@@ -335,6 +335,7 @@ export function SettingsRow({
   description,
   status,
   resetAction,
+  valueSource,
   onResetOverride,
   control,
   serverScoped = false,
@@ -352,6 +353,7 @@ export function SettingsRow({
   description?: ReactNode;
   status?: ReactNode;
   resetAction?: ReactNode;
+  valueSource?: ReactNode;
   onResetOverride?: () => void;
   control?: ReactNode;
   serverScoped?: boolean;
@@ -529,6 +531,7 @@ export function SettingsRow({
                 {renderedReset}
               </span>
             ) : null}
+            {valueSource}
             {renderedInheritance ? (
               <span
                 className={cn(

@@ -595,6 +595,7 @@ describe("FencingService", () => {
         };
         yield* Effect.gen(function* () {
           const fencing = yield* FencingService.FencingService;
+          yield* fencing.setProviderPrivate(selection.instanceId, true);
           yield* fencing.setPrivateTextGenerationModelSelection(selection);
         }).pipe(Effect.provide(fencingLayer));
 
@@ -603,6 +604,27 @@ describe("FencingService", () => {
           return yield* fencing.getPrivateTextGenerationModelSelection;
         }).pipe(Effect.provide(fencingLayer));
         assert.deepEqual(reloaded, selection);
+        yield* Effect.gen(function* () {
+          const fencing = yield* FencingService.FencingService;
+          yield* fencing.setProviderPrivate(selection.instanceId, false);
+          const rejected = yield* Effect.flip(
+            fencing.setPrivateTextGenerationModelSelection({
+              ...selection,
+              model: "other",
+            }),
+          );
+          assert.equal(rejected._tag, "PrivateModelProviderRequired");
+          assert.deepEqual(yield* fencing.getPrivateTextGenerationModelSelection, selection);
+          yield* fencing.setPrivateTextGenerationModelSelection(null);
+          assert.equal(yield* fencing.getPrivateTextGenerationModelSelection, null);
+        }).pipe(
+          Effect.provide(
+            FencingService.FencingService.layerTest({
+              privateProviderInstanceIds: [selection.instanceId],
+              privateTextGenerationModelSelection: selection,
+            }),
+          ),
+        );
 
         const corruptResult = yield* Effect.exit(
           Effect.gen(function* () {

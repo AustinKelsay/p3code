@@ -281,6 +281,40 @@ function ApplyToAll({
   );
 }
 
+export function SettingLayersTrigger({
+  overrideSummary,
+  state,
+}: {
+  overrideSummary: string;
+  state: SettingInheritanceState;
+}) {
+  const gt = useGT();
+  return (
+    <SharedTooltipTrigger
+      render={
+        <PopoverTrigger
+          render={
+            <Button
+              size="icon-micro"
+              variant="ghost-muted"
+              aria-label={gt`${{ overrideSummary }}. Show where this value comes from`}
+            />
+          }
+        />
+      }
+      label={overrideSummary}
+    >
+      <LayersIcon
+        className={cn(
+          "size-3",
+          state === "overridden" && "text-primary",
+          state === "mixed" && "text-warning",
+        )}
+      />
+    </SharedTooltipTrigger>
+  );
+}
+
 export function SettingInheritance({
   state,
   summary,
@@ -382,28 +416,7 @@ export function SettingInheritance({
   }
   return (
     <Popover>
-      <SharedTooltipTrigger
-        render={
-          <PopoverTrigger
-            render={
-              <Button
-                size="icon-micro"
-                variant="ghost-muted"
-                aria-label={gt`${{ overrideSummary }}. Show where this value comes from`}
-              />
-            }
-          />
-        }
-        label={overrideSummary}
-      >
-        <LayersIcon
-          className={cn(
-            "size-3",
-            state === "overridden" && "text-primary",
-            state === "mixed" && "text-warning",
-          )}
-        />
-      </SharedTooltipTrigger>
+      <SettingLayersTrigger overrideSummary={overrideSummary} state={state} />
       <PopoverPopup align="start" width="md" padding="none">
         <div className="divide-y divide-border/60">
           {groups.map((members) => {
