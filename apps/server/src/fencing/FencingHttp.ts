@@ -170,6 +170,16 @@ const postFencingRoute = HttpRouter.add(
       EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
       EnvironmentInternalError: HttpServerRespondable.toResponse,
       EnvironmentScopeRequiredError: HttpServerRespondable.toResponse,
+      PrivateModelProviderRequired: () =>
+        Effect.succeed(
+          HttpServerResponse.jsonUnsafe(
+            {
+              error: "private_provider_required",
+              message: "The selected provider is not private. Kept the existing selection.",
+            },
+            { status: 409, headers: { "cache-control": "private, no-store" } },
+          ),
+        ),
       FencingPersistenceError: (error) =>
         Effect.logWarning(error.message, { filePath: error.filePath, cause: error.cause }).pipe(
           Effect.as(

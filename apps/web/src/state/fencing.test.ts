@@ -1,7 +1,16 @@
 import { RemoteEnvironmentAuthorization } from "@t3tools/client-runtime/authorization";
 import { ManagedRelay } from "@t3tools/client-runtime/relay";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { mcpServerIdentity } from "@t3tools/shared/agentTools";
+import {
+  matchingPrivacyValue,
+  privateModelAvailability,
+  privateModelGroups,
+  type PrivacyTarget,
+} from "../components/settings/privacySync.logic";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -476,5 +485,172 @@ describe("web fencing state", () => {
       serverId: "a".repeat(64),
       isPrivate: true,
     });
+  });
+});
+
+describe("privacy settings across machines", () => {
+  const instanceId = ProviderInstanceId.make("codex");
+  const driver = ProviderDriverKind.make("codex");
+  const selection = { instanceId, model: "local" };
+  const provider: ServerProvider = {
+    instanceId,
+    driver,
+    enabled: true,
+    installed: true,
+    status: "ready",
+    version: null,
+    auth: { status: "authenticated" },
+    checkedAt: "2026-01-01T00:00:00.000Z",
+    models: [{ slug: "local", name: "Local", isCustom: false, capabilities: null }],
+    skills: [],
+    slashCommands: [],
+  };
+  const state = {
+    privateProviderInstanceIds: [instanceId],
+    cloudProviderInstanceIds: [],
+    fencedProjectIds: [],
+    fencedThreadIds: [],
+    unfencedThreadIds: [],
+    trustedNativeToolProviderIds: [instanceId],
+  };
+  const snapshot = { state, defaultPrivateProviderInstanceIds: [] };
+  const target: PrivacyTarget = {
+    environmentId: primaryEnv,
+    label: "Home",
+    writable: true,
+    settings: DEFAULT_SERVER_SETTINGS,
+    providers: [provider],
+    snapshot,
+  };
+  const providerToggle = { kind: "provider", instanceId, driver } as const;
+  const tools = { ...providerToggle, kind: "tools" } as const;
+
+  it("groups by instance and model, keeping unknown privacy separate from automatic", () => {
+    const selected = {
+      ...target,
+      snapshot: {
+        ...snapshot,
+        state: { ...state, privateTextGenerationModelSelection: selection },
+      },
+    };
+    const unknown = { ...target, snapshot: { ...snapshot, unavailable: true } };
+    const groups = privateModelGroups([
+      selected,
+      target,
+      unknown,
+      { ...selected, environmentId: remoteEnv },
+      { ...target, snapshot: { ...snapshot, corrupt: true } },
+      {
+        ...target,
+        snapshot: {
+          ...snapshot,
+          state: {
+            ...state,
+            privateTextGenerationModelSelection: {
+              ...selection,
+              instanceId: ProviderInstanceId.make("other"),
+            },
+          },
+        },
+      },
+    ]);
+    expect(
+      groups.map(({ selection, members }) => [selection?.instanceId ?? selection, members.length]),
+    ).toEqual([
+      ["codex", 2],
+      [null, 1],
+      [undefined, 2],
+      ["other", 1],
+    ]);
+  });
+
+  it("matches live or configured instances, rejecting driver conflicts and trust on cloud providers", () => {
+    expect(matchingPrivacyValue(target, providerToggle)).toBe(true);
+    expect(matchingPrivacyValue(target, tools)).toBe(true);
+    const configOnly = {
+      ...target,
+      providers: [],
+      settings: { ...target.settings, providerInstances: { [instanceId]: { driver } } },
+    };
+    expect(matchingPrivacyValue(configOnly, providerToggle)).toBe(true);
+    expect(matchingPrivacyValue({ ...target, providers: [] }, providerToggle)).toBeUndefined();
+    const other = ProviderDriverKind.make("pi");
+    expect(
+      matchingPrivacyValue(
+        { ...configOnly, providers: [{ ...provider, driver: other }] },
+        providerToggle,
+      ),
+    ).toBeUndefined();
+    expect(matchingPrivacyValue(target, { ...providerToggle, driver: other })).toBeUndefined();
+    const cloud = {
+      ...target,
+      snapshot: { ...snapshot, state: { ...state, cloudProviderInstanceIds: [instanceId] } },
+    };
+    expect(matchingPrivacyValue(cloud, providerToggle)).toBe(false);
+    expect(matchingPrivacyValue(cloud, tools)).toBeUndefined();
+    expect(privateModelAvailability(cloud, selection)).toBeUndefined();
+  });
+
+  it("uses verified MCP identity regardless of server name and excludes variable destinations", () => {
+    const transport = { type: "http", url: "https://example.org/mcp", headers: [] } as const;
+    const serverId = mcpServerIdentity(transport)!;
+    const toggle = { kind: "mcp", serverId } as const;
+    const withServer = (url: string) => ({
+      ...target,
+      settings: {
+        ...target.settings,
+        mcpServers: { renamed: { enabled: true, transport: { ...transport, url } } },
+      },
+    });
+    expect(matchingPrivacyValue(withServer(transport.url), toggle)).toBe(false);
+    expect(matchingPrivacyValue(withServer(transport.url + "/other"), toggle)).toBeUndefined();
+    expect(matchingPrivacyValue(withServer("${MCP_URL}"), toggle)).toBeUndefined();
+    expect(
+      matchingPrivacyValue(withServer("${MCP_URL}"), { ...toggle, serverId: "" }),
+    ).toBeUndefined();
+  });
+
+  it("only offers writes for known, writable targets and runnable private models", () => {
+    expect(privateModelAvailability(target, selection)).toBe("provider");
+    for (const blocked of [
+      { ...target, writable: false },
+      { ...target, snapshot: { ...snapshot, unavailable: true } },
+      { ...target, snapshot: { ...snapshot, corrupt: true } },
+    ]) {
+      expect(matchingPrivacyValue(blocked, providerToggle)).toBeUndefined();
+      expect(matchingPrivacyValue(blocked, tools)).toBeUndefined();
+      expect(privateModelAvailability(blocked, selection)).toBeUndefined();
+    }
+    for (const change of [
+      { enabled: false },
+      { installed: false },
+      { availability: "unavailable" },
+      { status: "error" },
+      { supportsTextGeneration: false },
+      { models: [] },
+      { models: provider.models.map((model) => ({ ...model, supportsTextGeneration: false })) },
+    ] as const) {
+      expect(
+        privateModelAvailability({ ...target, providers: [{ ...provider, ...change }] }, selection),
+      ).toBeUndefined();
+    }
+    expect(privateModelAvailability({ ...target, providers: [] }, selection)).toBeUndefined();
+    expect(privateModelAvailability(target, { ...selection, model: "missing" })).toBeUndefined();
+    const generator = (enabled: boolean) => ({
+      ...target,
+      settings: {
+        ...target.settings,
+        textGenerators: {
+          [instanceId]: {
+            kind: "openaiCompatible" as const,
+            baseUrl: "http://localhost:1234/v1",
+            apiKey: "",
+            enabled,
+          },
+        },
+      },
+    });
+    expect(privateModelAvailability(generator(false), selection)).toBeUndefined();
+    expect(privateModelAvailability(generator(true), selection)).toBe("generator");
   });
 });

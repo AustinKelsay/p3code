@@ -56,6 +56,8 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
+import { MatchingPrivacySync } from "./PrivacySync";
+import { knownPrivacy } from "./privacySync.logic";
 import { useMcpServerDialog } from "./McpServerDialog";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -419,6 +421,7 @@ export function McpServerPrivacyButton({
   const [busy, setBusy] = useState(false);
 
   const serverId = config && mcpServerIdentity(config.transport);
+  const locked = disabled || busy || !knownPrivacy(fencingSnapshot);
   const isPrivate = isMcpServerPrivateInSnapshot(fencingSnapshot, serverId);
   const toggle = async (nextPrivate: boolean) => {
     if (!serverId) return;
@@ -447,29 +450,41 @@ export function McpServerPrivacyButton({
     : gt`Cloud: withheld automatically in fenced threads and projects. Click to mark as private.`;
 
   return (
-    <SharedTooltipTrigger
-      render={
-        <span className="inline-flex shrink-0">
-          <Button
-            size="xs"
-            variant={isPrivate ? "secondary" : "outline"}
-            disabled={disabled || busy || !serverId}
-            aria-pressed={isPrivate}
-            aria-label={gt`Toggle private fencing for ${{ server: serverName }}`}
-            onClick={() => void toggle(!isPrivate)}
-          >
-            {isPrivate ? <LockIcon aria-hidden className="size-3 text-warning" /> : null}
-            {isPrivate ? gt`Private` : gt`Cloud`}
-          </Button>
-        </span>
-      }
-      label={
-        disabledReason ??
-        (!serverId
-          ? gt`Use a fixed address, command and arguments. Only credentials can be hidden.`
-          : tooltip)
-      }
-    />
+    <>
+      {!locked && serverId && (
+        <MatchingPrivacySync
+          environmentId={environmentId}
+          title={serverName}
+          toggle={{ kind: "mcp", serverId }}
+          value={isPrivate}
+        />
+      )}
+      <SharedTooltipTrigger
+        render={
+          <span className="inline-flex shrink-0">
+            <Button
+              size="xs"
+              variant={isPrivate ? "secondary" : "outline"}
+              disabled={locked || !serverId}
+              aria-pressed={isPrivate}
+              aria-label={gt`Toggle private fencing for ${{ server: serverName }}`}
+              onClick={() => void toggle(!isPrivate)}
+            >
+              {isPrivate ? <LockIcon aria-hidden className="size-3 text-warning" /> : null}
+              {isPrivate ? gt`Private` : gt`Cloud`}
+            </Button>
+          </span>
+        }
+        label={
+          disabledReason ??
+          (!serverId
+            ? gt`Use a fixed address, command and arguments. Only credentials can be hidden.`
+            : !knownPrivacy(fencingSnapshot)
+              ? gt`Privacy status unavailable`
+              : tooltip)
+        }
+      />
+    </>
   );
 }
 
