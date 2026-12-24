@@ -1,11 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
-import { EnvironmentId, type EnvironmentCloudLinkStateResult } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentCloudLinkStateResult } from "@t3tools/contracts/environmentHttp";
 import * as Effect from "effect/Effect";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
-import { isManagedTunnelActive } from "~/cloud/t3ConnectState";
+import { isManagedTunnelActive } from "@t3tools/client-runtime/t3-connect-state";
 import { appAtomRegistry, AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { render } from "../../../test/render";
 import { CloudLinkControls, CloudLinkRow } from "./SavedEnvironmentRows";

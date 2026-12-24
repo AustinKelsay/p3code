@@ -10,14 +10,13 @@ import {
   type VoiceInputState,
 } from "@t3tools/client-runtime/voice-input";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { EnvironmentInternalError } from "@t3tools/contracts/environmentHttp";
 import { type ClientSettings, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type {
   CloudSpeechModelId,
   CloudSpeechProvider,
   EnvironmentSpeechStatus,
-  ProjectId,
   SpeechCustomWords,
   SpeechPostProcessingOptions,
   SpeechStreamText,

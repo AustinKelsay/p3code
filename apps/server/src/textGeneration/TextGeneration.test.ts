@@ -402,6 +402,7 @@ it.effect("a provider update does not hold a branch name past its timeout", () =
             Layer.provide(NodeCrypto.layer),
           ),
           layerEmptySourceControlRegistry,
+          FencingService.layerTest(),
           Layer.succeed(ProviderInstallationGate.ProviderInstallationGate, gate),
         ).pipe(Layer.provideMerge(ServerSettings.layerTest({}))),
       ),

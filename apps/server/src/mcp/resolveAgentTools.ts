@@ -24,6 +24,7 @@ import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpS
 export interface AgentToolsFencingContext {
   readonly fenced: boolean;
   readonly privateMcpServerIds: ReadonlySet<string>;
+  readonly mcpGatewayEnabled?: boolean;
 }
 
 function permitted(transport: ResolvedMcpServer["transport"], fencing?: AgentToolsFencingContext) {
@@ -51,7 +52,7 @@ export function resolveAgentTools(
     .filter(
       ([, server]) =>
         server.enabled &&
-        (!fencing?.fenced || settings.mcpGatewayEnabled) &&
+        (!fencing?.fenced || fencing.mcpGatewayEnabled !== false) &&
         permitted(server.transport, fencing),
     )
     .map(([name, { transport }]) => ({
@@ -120,7 +121,7 @@ export function listAgentTools(input: {
     .map(([name, server]): AgentToolsMcpServer => {
       const own = projectEntries !== undefined && Object.hasOwn(projectEntries, name);
       const allowedByFence =
-        (!input.fencing?.fenced || input.settings.mcpGatewayEnabled) &&
+        (!input.fencing?.fenced || input.fencing.mcpGatewayEnabled !== false) &&
         permitted(server.transport, input.fencing);
       return {
         name,

@@ -12,7 +12,8 @@ import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
-import { HttpRouter, HttpServer } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
 import * as FencingHttp from "../fencing/FencingHttp.ts";
 import { FencingService } from "../fencing/FencingService.ts";
 import { makeDpopKey } from "./dpop.testkit.ts";

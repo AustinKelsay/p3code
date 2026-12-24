@@ -12,10 +12,11 @@ import {
   resolveThreadFenceInState,
 } from "@t3tools/shared/fencingPolicy";
 export type { ThreadFenceResolution, ThreadFenceReason } from "@t3tools/shared/fencingPolicy";
-import type { EnvironmentId, ModelSelection } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { getMessages, msg } from "gt-react";
 import { useEffect } from "react";
 import { create } from "zustand";

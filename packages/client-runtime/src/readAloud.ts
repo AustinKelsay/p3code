@@ -670,7 +670,12 @@ export function createReadAloudController(
     let ahead: Promise<SpeechPlayback> | undefined;
     try {
       let bufferedSize: number | undefined;
-      if (platform.bufferedChunkSize && settings.provider !== "system" && settings.speed !== 1) {
+      if (
+        platform.bufferedChunkSize &&
+        settings.provider !== "system" &&
+        settings.speed !== 1 &&
+        !(fencing?.fenced === true && settings.provider !== "local")
+      ) {
         publish({ id, status: paused ? "paused" : "loading" });
         bufferedSize = await platform.bufferedChunkSize(settings, owner.signal);
         if (active !== owner) return;

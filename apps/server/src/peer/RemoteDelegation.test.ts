@@ -275,8 +275,7 @@ const continuationOf = (runId: RunId) => RunId.make(`${runId}:restarted`);
 
 const boxToolkitLayer = (thread: BoxThread, optionsOrIsolated?: BoxOptions | boolean) => {
   const options = typeof optionsOrIsolated === "object" ? optionsOrIsolated : undefined;
-  const supportsManagedMcpOnly =
-    typeof optionsOrIsolated === "boolean" ? optionsOrIsolated : true;
+  const supportsManagedMcpOnly = typeof optionsOrIsolated === "boolean" ? optionsOrIsolated : true;
   const workspaceRoot = options?.workspaceRoot;
   const projects =
     workspaceRoot === undefined

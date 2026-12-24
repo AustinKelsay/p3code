@@ -742,9 +742,9 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     const relayMayHoldRow =
       hasLivePublishedState(publishedStateByThread, threadId) || pendingRemovals.has(threadId);
     if (threadFenced) {
-      publishConfirmDeadlines.delete(threadId);
-      heldCompletions.delete(threadId);
       if (!relayMayHoldRow) {
+        publishConfirmDeadlines.delete(threadId);
+        heldCompletions.delete(threadId);
         return;
       }
     } else {
