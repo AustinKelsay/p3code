@@ -1075,7 +1075,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               ...listed,
               projects: listed.projects.map((project) => ({
                 ...agentProjectRow(project),
-                ...(project.fenced !== undefined ? { fenced: project.fenced } : {}),
+                fenced: project.fenced ?? false,
               })),
             },
       ),

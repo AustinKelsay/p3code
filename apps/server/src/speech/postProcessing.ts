@@ -1,8 +1,8 @@
 import {
   DEFAULT_SPEECH_POST_PROCESSING_PROMPT,
-  TextGenerationError,
   type EnvironmentSpeechPostProcessingRequest,
 } from "@t3tools/contracts/speech";
+import { TextGenerationError } from "@t3tools/contracts/git";
 import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

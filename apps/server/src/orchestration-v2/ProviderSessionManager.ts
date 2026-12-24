@@ -664,11 +664,16 @@ export const layerWithOptions = (
             settingsRead = settings;
             const threadShell = yield* projectionStore.getThreadShell(threadId);
             const thread = threadShell ?? (yield* projectionStore.getThread(threadId));
-            const toolsFencing = yield* FencingService.resolveAgentToolsFencingContext({
-              fencing: Option.some(fencing),
-              thread,
-              projectId: thread.projectId,
-            });
+            const toolsFencing = {
+              ...(yield* FencingService.resolveAgentToolsFencingContext({
+                fencing: Option.some(fencing),
+                thread,
+                projectId: thread.projectId,
+              })),
+              mcpGatewayEnabled:
+                managedCapabilityDenial(serverSettings.value.managedPolicy, "mcpGateway") ===
+                undefined,
+            };
             const mcp = {
               mcpProject: mcpProjectFor(settings, thread),
               tools: resolveAgentTools(
@@ -908,11 +913,14 @@ export const layerWithOptions = (
             const threadShell = yield* projectionStore
               .getThreadShell(threadId)
               .pipe(Effect.orElseSucceed(() => null));
-            const toolsFencing = yield* FencingService.resolveAgentToolsFencingContext({
-              fencing: Option.some(fencing),
-              thread: threadShell ?? thread,
-              projectId: thread.projectId,
-            });
+            const toolsFencing = {
+              ...(yield* FencingService.resolveAgentToolsFencingContext({
+                fencing: Option.some(fencing),
+                thread: threadShell ?? thread,
+                projectId: thread.projectId,
+              })),
+              mcpGatewayEnabled,
+            };
             const configured = resolveAgentTools(
               settings,
               thread.projectId,
@@ -3131,14 +3139,11 @@ export const layerWithOptions = (
                     "This session predates the privacy lock. Reopen it before continuing",
                   );
                 }
-                const { mcpGatewayEnabled, tools: configured } = yield* agentAccessSettings(
-                  threadId,
-                  true,
-                );
+                const { tools: configured } = yield* agentAccessSettings(threadId, true);
                 if (!configured.managedOnly)
                   return yield* Effect.fail("Privacy settings changed. Reopen this session");
                 const tools = yield* withEnvironmentReferences(threadId, configured);
-                const routed = yield* routeThroughGateway(current, tools, mcpGatewayEnabled, mode);
+                const routed = yield* routeThroughGateway(current, tools, mode);
                 if (routed.fingerprint === current.tools.fingerprint) return;
                 if (!refresh)
                   return yield* Effect.fail(

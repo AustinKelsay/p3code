@@ -43,7 +43,7 @@ import * as McpGateway from "./McpGateway.ts";
 import * as McpGatewayHttp from "./McpGatewayHttp.ts";
 import type { McpThreadInvocationScope } from "./McpInvocationContext.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
-import { connectStdio, makeStdioRoute } from "./StdioMcp.ts";
+import { connectStdio, makeSharedStdioRoute, makeStdioRoute } from "./StdioMcp.ts";
 import { spawnNative } from "../process/launchedChild.ts";
 import { agentTools } from "./resolveAgentTools.ts";
 
@@ -1263,4 +1263,92 @@ it.live(
       assert.isTrue((yield* Effect.promise(() => reader.read())).done);
       assert.strictEqual((yield* call(handler, path, { ...auth, body })).status, 404);
     }).pipe(Effect.scoped),
+);
+
+it.effect("resets shared CommandRelay stdio routes and returns 404 once a thread is fenced", () =>
+  Effect.gen(function* () {
+    const { route, services, gateway, servers } = yield* setup;
+    yield* route();
+    const localServer = servers.find((server) => server.name === "files")!;
+    if (localServer.transport.type !== "stdio") throw new Error("files is a stdio server");
+    const localTransport = localServer.transport;
+    const routes = yield* gateway.stdio(threadA, "credential-a");
+    assert.isDefined(routes);
+    let rests = 0;
+    const sharedRoute = yield* makeSharedStdioRoute(
+      { name: "files", transport: localTransport },
+      Effect.succeed({
+        name: "files",
+        transport: localTransport,
+        shared: false,
+        handle: () =>
+          Effect.succeed(
+            HttpServerResponse.jsonUnsafe(
+              { jsonrpc: "2.0", id: 1, result: { capabilities: {} } },
+              { headers: { "mcp-session-id": "shared-sess-1" } },
+            ),
+          ),
+        busy: () => false,
+        listening: () => false,
+        listened: () => false,
+        failed: () => false,
+        rest: () => {
+          rests += 1;
+        },
+        reset: Effect.void,
+        reconnect: Effect.void,
+        close: () => {},
+      }),
+    );
+    routes.set("~shared-files", sharedRoute);
+    yield* Effect.addFinalizer(() => Effect.sync(sharedRoute.close));
+
+    const { handler: openHandler } = yield* handlerFor(services, { servers });
+    assert.strictEqual(
+      (yield* call(openHandler, "/mcp/up/~shared-files", {
+        bearer: "session-a",
+        body: rpc("initialize", 1),
+      })).status,
+      200,
+    );
+
+    const settingsWithFiles = {
+      ...DEFAULT_SERVER_SETTINGS,
+      mcpServers: { files: { enabled: true, transport: localTransport } },
+    };
+    // Private shared stdio route is not reset when thread is fenced.
+    yield* gateway.policyChanged(settingsWithFiles).pipe(
+      Effect.provide(services),
+      Effect.provide(
+        FencingService.layerTest({
+          fencedThreadIds: [threadA],
+          privateMcpServerIds: [mcpServerIdentity(localTransport)!],
+        }),
+      ),
+    );
+    assert.strictEqual(rests, 0);
+    assert.isTrue(routes.has("~shared-files"));
+
+    // Non-private shared stdio route is reset when thread is fenced and refused over HTTP.
+    yield* gateway
+      .policyChanged(settingsWithFiles)
+      .pipe(
+        Effect.provide(services),
+        Effect.provide(FencingService.layerTest({ fencedThreadIds: [threadA] })),
+      );
+    assert.strictEqual(rests, 1);
+    assert.isTrue(routes.has("~shared-files"));
+    const { handler: fencedHandler } = yield* handlerFor(services, {
+      servers,
+      fenced: true,
+    });
+    assert.strictEqual(
+      (yield* call(fencedHandler, "/mcp/up/~shared-files", {
+        bearer: "session-a",
+        headers: { "mcp-session-id": "shared-sess-1" },
+        body: rpc("tools/list", 2),
+      })).status,
+      404,
+    );
+  }).pipe(Effect.scoped),
 );

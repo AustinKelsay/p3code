@@ -112,12 +112,10 @@ describe("resolveAgentTools", () => {
     expect(tools.servers.map((server) => server.name)).toEqual(["docs"]);
     expect(tools.managedOnly).toBe(true);
     expect(
-      resolveAgentTools(
-        { ...settings, mcpGatewayEnabled: false },
-        projectId,
-        undefined,
-        fencedContext,
-      ).servers,
+      resolveAgentTools(settings, projectId, undefined, {
+        ...fencedContext,
+        mcpGatewayEnabled: false,
+      }).servers,
     ).toEqual([]);
     expect(
       mcpServerIdentity({

@@ -4,7 +4,6 @@ import { expect, it, vi } from "@effect/vitest";
 import {
   CheckpointId,
   CommandId,
-  ComposerContextId,
   EnvironmentId,
   EventId,
   MessageId,
@@ -17,10 +16,10 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
+import { ComposerContextId } from "@t3tools/contracts/composerContext";
 import type {
   OrchestrationV2Command,
   OrchestrationV2Run,
-  OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";

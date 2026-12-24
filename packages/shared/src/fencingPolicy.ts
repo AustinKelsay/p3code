@@ -1,4 +1,5 @@
-import type { ComposerContextRecord, ScopedThreadRef } from "@t3tools/contracts";
+import type { ComposerContextRecord } from "@t3tools/contracts/composerContext";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 export type ContextThreadReference = ScopedThreadRef & { readonly title?: string };
 
