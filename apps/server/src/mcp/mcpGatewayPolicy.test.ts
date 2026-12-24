@@ -80,7 +80,6 @@ it("blocks fromClaude stdio MCP servers on fenced threads while enforcing privac
   };
   const settings = {
     ...DEFAULT_SERVER_SETTINGS,
-    mcpGatewayEnabled: true,
     mcpServers: {
       [McpServerName.make("local-tool")]: {
         enabled: true,

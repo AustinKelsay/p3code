@@ -1,5 +1,6 @@
 import { FenceBadge, ProjectFenceBadge } from "../FenceBadge";
-import { EnvironmentId, ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { mcpServerIdentity } from "@t3tools/shared/agentTools";
 import { expect, it, vi } from "vite-plus/test";
 import * as Option from "effect/Option";

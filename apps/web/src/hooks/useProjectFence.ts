@@ -1,4 +1,5 @@
-import { AuthOrchestrationOperateScope, type ScopedProjectRef } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import { getMessages, msg } from "gt-react";
 
 import { toastManager } from "../components/ui/toast";

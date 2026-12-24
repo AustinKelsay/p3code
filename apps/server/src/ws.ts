@@ -61,6 +61,7 @@ import {
   type GitRunStackedActionResult,
 } from "@t3tools/contracts/git";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
 import { OrchestrationDispatchCommandError } from "@t3tools/contracts/orchestrationDispatch";
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import {
@@ -4465,11 +4466,15 @@ const layerWsRpc = (
                       Effect.map((snapshot) => snapshot.threads[0] ?? null),
                       Effect.orElseSucceed(() => null),
                     );
-            const fencingContext = yield* FencingService.resolveAgentToolsFencingContext({
-              fencing: fencingService,
-              thread: threadShell ?? thread,
-              projectId,
-            });
+            const fencingContext = {
+              ...(yield* FencingService.resolveAgentToolsFencingContext({
+                fencing: fencingService,
+                thread: threadShell ?? thread,
+                projectId,
+              })),
+              mcpGatewayEnabled:
+                managedCapabilityDenial(serverSettings.managedPolicy, "mcpGateway") === undefined,
+            };
             return listAgentTools({
               settings: yield* serverSettings.getSettings,
               projectId,

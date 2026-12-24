@@ -1,10 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
-import {
-  DEFAULT_READ_ALOUD_SETTINGS,
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_READ_ALOUD_SETTINGS } from "@t3tools/contracts/readAloud";
 import {
   createEnvironmentReadAloud,
   createReadAloudController,
@@ -114,4 +110,29 @@ it("allows local environment read aloud on fenced threads", async () => {
 
   expect(result.url).toContain("token=tok");
   expect(calls).toBe(2);
+});
+
+it("blocks cloud read aloud on fenced threads at non-default speed before calling bufferedChunkSize", async () => {
+  const bufferedChunkSize = vi.fn(async () => 1200);
+  const prepare = vi.fn(async (_text, settings, _signal, _from, fencing) => {
+    if (settings.provider !== "local" && fencing?.fenced === true) {
+      throw new Error("Cloud read aloud is blocked on fenced threads.");
+    }
+    throw new Error("unexpected");
+  });
+  const controller = createReadAloudController(prepare, undefined, undefined, {
+    bufferedChunkSize,
+  });
+
+  await controller.toggle(
+    "m-fast",
+    "Secret fenced text",
+    { ...DEFAULT_READ_ALOUD_SETTINGS, provider: "elevenlabs", speed: 1.5, environmentId: envId },
+    undefined,
+    { fenced: true, projectId, threadId },
+  );
+
+  expect(bufferedChunkSize).not.toHaveBeenCalled();
+  expect(prepare).toHaveBeenCalledTimes(1);
+  expect(controller.getSnapshot().error).toMatch(/Cloud read aloud is blocked on fenced threads/i);
 });

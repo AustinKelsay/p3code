@@ -66,7 +66,7 @@ export function preparePosition(
           // making them part of that run (runless imports normally precede it).
           runId === null && turnItemId.startsWith("home:report:")
           ? sql`(SELECT MAX(ordinal) FROM orchestration_v2_projection_runs WHERE thread_id = ${threadId})`
-        : sql`(SELECT ordinal FROM orchestration_v2_projection_runs
+          : sql`(SELECT ordinal FROM orchestration_v2_projection_runs
     WHERE thread_id = ${threadId} AND run_id = ${runId})`;
   const bounds = sql`WITH bounds AS (SELECT ${run} * 1000000 AS base)`;
   const position = sql<{
