@@ -66,7 +66,6 @@ export function PullRequestGuideTab({
   onTourShown?: (() => void) | undefined;
 }) {
   const gt = useGT();
-  const resolve = useMessages();
   const projects = useProjects();
   const envSettings = useEnvironmentSettings(environmentId);
   const fencingSnapshot = useFencingSnapshot(environmentId);

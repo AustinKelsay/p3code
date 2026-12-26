@@ -655,7 +655,7 @@ export const layerWithOptions = (
           );
       const mcpProjectFor = (
         settings: ServerSettingsValue,
-        thread: Pick<OrchestrationV2AppThread, "projectId">,
+        thread: Pick<OrchestrationV2AppThread, "projectId" | "toolOverrides">,
       ) => ({
         id: thread.projectId,
         servers: new Set(

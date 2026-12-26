@@ -5822,6 +5822,7 @@ it.layer(layerProjectDeletionTest)("ThreadWorkspaceService fencing", (it) => {
           scratchRoot: Effect.succeedSome(scratch.workspaceRoot),
           settledScratchRoot: Effect.succeedSome(scratch.workspaceRoot),
           ensureScratchProject: Effect.succeed({ projectId: scratch.projectId }),
+          relocateScratchProject: Effect.void,
           isScratchProject: (id) => Effect.succeed(id === scratch.projectId),
           folderForThread: () => Effect.succeedSome(scratchDir),
           namedProjectsRoot: root,

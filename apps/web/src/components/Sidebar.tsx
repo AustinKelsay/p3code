@@ -1268,16 +1268,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     true,
     Schema.Boolean,
   );
-  const homes = threads
-    .filter(
-      (thread) =>
-        (chosenScopeProjectKeys === null ||
-          chosenScopeProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)) &&
-        thread.source.hermesHome &&
-        thread.providerInstanceId === thread.source.hermesHome.instanceId &&
-        !thread.archivedAt,
-    )
-    .sort((a, b) => a.source.hermesHome!.name.localeCompare(b.source.hermesHome!.name));
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -1348,6 +1338,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   } = widenedProjectScopeKeys === null
     ? chosenProjectScope
     : resolveProjectScope(widenedProjectScopeKeys);
+  const homes = threads
+    .filter(
+      (thread) =>
+        (scopedProjectKeys === null ||
+          scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)) &&
+        thread.source.hermesHome &&
+        thread.providerInstanceId === thread.source.hermesHome.instanceId &&
+        !thread.archivedAt,
+    )
+    .sort((a, b) => a.source.hermesHome!.name.localeCompare(b.source.hermesHome!.name));
   const projectScopeKey = JSON.stringify([projectScopeKeys, excludedIds]);
   const changeEnvironmentFilter = useStableCallback((next: ReadonlySet<EnvironmentId>) => {
     const keys = filterSidebarProjectScopeKeysByEnvironment({

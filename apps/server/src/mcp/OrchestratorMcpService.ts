@@ -4562,7 +4562,8 @@ const make = Effect.gen(function* () {
             (yield* shellsOf(undecided))
               .filter((thread) => statuses === null || statuses.has(threadStatus(thread)))
               .filter(
-                (thread) => input.snoozed === undefined || isSnoozed(thread, nowMs) === input.snoozed,
+                (thread) =>
+                  input.snoozed === undefined || isSnoozed(thread, nowMs) === input.snoozed,
               )
               .map((shell) => [shell.id, shell]),
           );
@@ -4584,9 +4585,10 @@ const make = Effect.gen(function* () {
             .filter(
               (thread) => input.snoozed === undefined || isSnoozed(thread, nowMs) === input.snoozed,
             );
+          const slice = filtered.slice(cursor, cursor + limit);
           total = filtered.length;
-          counted = filtered.slice(cursor, cursor + limit);
-          page = counted;
+          counted = slice;
+          page = slice;
         }
       }
       const currentThreadId = parent?.thread.id ?? null;
