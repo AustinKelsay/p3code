@@ -9,6 +9,8 @@
 </p>
 
 <p align="center">
+  <a href="./guides/README.md">Visual guide</a> ·
+  <a href="./evals/REPORT.md">Local evals</a> ·
   <a href="#what-p3-code-adds">Features</a> ·
   <a href="./docs/p3code/FENCING_PHILOSOPHY.md">Philosophy</a> ·
   <a href="./docs/p3code/CHANGELOG.md">Changelog</a> ·
