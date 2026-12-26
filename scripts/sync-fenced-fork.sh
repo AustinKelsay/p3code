@@ -1005,61 +1005,73 @@ REMOTE
 }
 
 deploy_maxbot() {
-  echo "==> Deploying to maxbot (local MacBook LaunchAgent ai.plebdevs.maxbot-t3)..."
-  local base_dir="$HOME/.t3-maxbot"
-  local dest="$base_dir/server"
-  local prev="$base_dir/server.prev"
-  local plist="$HOME/Library/LaunchAgents/ai.plebdevs.maxbot-t3.plist"
-  local stage="$base_dir/.staging-${VERSION}-${SHORT_SHA}-$$"
-  local uid_num
-  uid_num="$(id -u)"
-
+  echo "==> Deploying to maxbot (local MacBook LaunchDaemon ai.plebdevs.maxbot-t3)..."
+  local plist="/Library/LaunchDaemons/ai.plebdevs.maxbot-t3.plist"
   if [[ ! -f "$plist" ]]; then
-    echo "Maxbot LaunchAgent plist not found at $plist" >&2
+    echo "Maxbot LaunchDaemon plist not found at $plist" >&2
     return 1
   fi
 
-  rm -rf "$stage"
-  mkdir -p "$stage"
-  tar -xzf "$MAC_ARCHIVE" --strip-components=1 -C "$stage"
-  if [[ ! -x "$stage/t3" || ! -f "$stage/client/index.html" ]]; then
-    rm -rf "$stage"
-    echo "Staged Maxbot archive missing t3 or client/index.html" >&2
-    return 1
+  local deploy_script
+  deploy_script="$(mktemp /tmp/deploy-maxbot.XXXXXX.sh)"
+  trap 'rm -f "$deploy_script"' RETURN
+  cat > "$deploy_script" <<'REMOTE'
+#!/usr/bin/env bash
+set -euo pipefail
+MAC_ARCHIVE="$1"
+VERSION="$2"
+SHORT_SHA="$3"
+BASE_DIR="/Users/hermes/.t3-maxbot"
+DEST="$BASE_DIR/server"
+PREV="$BASE_DIR/server.prev"
+PLIST="/Library/LaunchDaemons/ai.plebdevs.maxbot-t3.plist"
+STAGE="/tmp/p3code-maxbot-stage-${VERSION}-${SHORT_SHA}-$$"
+trap 'rm -rf "$STAGE"' EXIT
+
+rm -rf "$STAGE"
+mkdir -p "$STAGE"
+tar -xzf "$MAC_ARCHIVE" --strip-components=1 -C "$STAGE"
+if [[ ! -x "$STAGE/t3" || ! -f "$STAGE/client/index.html" ]]; then
+  echo "Staged Maxbot archive missing t3 or client/index.html" >&2
+  exit 1
+fi
+rm -rf "$STAGE"/._* "$STAGE/client"/._*
+xattr -cr "$STAGE/t3" 2>/dev/null || true
+chmod 755 "$STAGE/t3"
+codesign --force --sign - "$STAGE/t3" >/dev/null 2>&1
+"$STAGE/t3" --version
+
+launchctl bootout system/ai.plebdevs.maxbot-t3 2>/dev/null || true
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  launchctl print system/ai.plebdevs.maxbot-t3 >/dev/null 2>&1 || break
+  sleep 1
+done
+
+rm -rf "$PREV"
+if [[ -d "$DEST" ]]; then
+  mv "$DEST" "$PREV"
+fi
+mkdir -p "$BASE_DIR"
+mv "$STAGE" "$DEST"
+chown -R hermes:hermes "$DEST"
+
+launchctl bootstrap system "$PLIST" 2>/dev/null || true
+launchctl kickstart -k system/ai.plebdevs.maxbot-t3
+
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+  if [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://100.93.167.23:3210/api/fencing || true)" == "401" ]]; then
+    break
   fi
-  rm -rf "$stage"/._* "$stage/client"/._*
-  xattr -cr "$stage/t3" 2>/dev/null || true
-  chmod 755 "$stage/t3"
-  codesign --force --sign - "$stage/t3" >/dev/null 2>&1
-  "$stage/t3" --version
+  sleep 1
+done
 
-  launchctl bootout "gui/$uid_num/ai.plebdevs.maxbot-t3" 2>/dev/null || true
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
-    launchctl print "gui/$uid_num/ai.plebdevs.maxbot-t3" >/dev/null 2>&1 || break
-    sleep 1
-  done
-
-  rm -rf "$prev"
-  if [[ -d "$dest" ]]; then
-    mv "$dest" "$prev"
-  fi
-  mv "$stage" "$dest"
-
-  launchctl bootstrap "gui/$uid_num" "$plist" 2>/dev/null || true
-  launchctl kickstart -k "gui/$uid_num/ai.plebdevs.maxbot-t3"
-
-  for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
-    if [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://100.93.167.23:3210/api/fencing || true)" == "401" ]]; then
-      break
-    fi
-    sleep 1
-  done
-
-  local code title
-  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://100.93.167.23:3210/api/fencing)"
-  title="$(curl -s --max-time 5 http://100.93.167.23:3210/ | grep -o '<title>[^<]*</title>' | head -n 1 || true)"
-  echo "    maxbot verified: fencing_http=$code web_title=$title"
-  [[ "$code" == "401" ]]
+CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://100.93.167.23:3210/api/fencing)"
+TITLE="$(curl -s --max-time 5 http://100.93.167.23:3210/ | grep -o '<title>[^<]*</title>' | head -n 1 || true)"
+echo "    maxbot verified: fencing_http=$CODE web_title=$TITLE"
+[[ "$CODE" == "401" ]]
+REMOTE
+  chmod 700 "$deploy_script"
+  sudo bash "$deploy_script" "$MAC_ARCHIVE" "$VERSION" "$SHORT_SHA"
 }
 
 deploy_ultrabot() {
