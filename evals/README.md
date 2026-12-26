@@ -1,5 +1,7 @@
 # Evals
 
+[Run the offline P3 Code search and fence checks](REPORT.md) without a model or a live workspace.
+
 An eval runs a real model against T3 Code's real text or code and scores what the model does. Use one where a unit test cannot help: model output changes from run to run, and a small copy change can move it.
 
 Write or run an eval when a change affects what a model sees or does: agent instructions, MCP tool descriptions and schemas, tool results, generated titles, or the guidance an agent gets for a feature such as Device Manager.
