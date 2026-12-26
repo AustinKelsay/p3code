@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Keep a thread private · P3 Code</title>
+    <link rel="stylesheet" href="src/guide.css" />
+    <style>
+      :root {
+        --ink: #231c29;
+        --deep: #503034;
+        --accent: #ffcc74;
+        --warm: #ff9569;
+      }
+    </style>
+    <script src="src/guide.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="index.html">P3 Code</a>
+      <nav>
+        <a class="" href="index.html#chapters">Chapters</a
+        ><a class="" href="start.html">Search lab ↗</a><a class="" href="p3code.pdf">PDF ↗</a>
+      </nav>
+    </header>
+    <main>
+      <section class="hero">
+        <div>
+          <span class="label">Sample workspace / 04 of 06</span>
+          <h1>Keep a thread private</h1>
+          <p>
+            A model change can also change the audience for future turns. Learn to recognize the
+            confirmation before acting.
+          </p>
+          <div class="actions">
+            <a class="solid" href="#steps">Follow the steps ↓</a
+            ><a class="" href="video/out/switch.mp4">Open film ↗</a>
+          </div>
+        </div>
+        <figure>
+          <video
+            controls
+            playsinline
+            preload="metadata"
+            aria-label="Keep a thread private"
+            poster="video/switch.jpg"
+            src="video/out/switch.mp4"
+          ></video>
+          <figcaption>
+            <span class="label">Task film / 00:18</span
+            ><span>Music only · All steps on screen</span>
+          </figcaption>
+        </figure>
+      </section>
+      <div id="steps">
+        <aside>
+          <span class="label">Before you begin</span>
+          <p>
+            Use a sample project with no sensitive information. The examples combine focused
+            workspace captures with the local thread-search fixture. To reproduce the rankings,
+            install workspace dependencies and run the search command with Node 24 or later.
+          </p>
+          <a class="" href="start.html">Search lab ↗</a>
+        </aside>
+        <section class="step">
+          <div>
+            <span class="label">Step 01</span>
+            <h3>Inspect one thread</h3>
+            <p>
+              Use Fence thread to protect just one conversation. If you see Unfence thread, the
+              thread is already fenced. A previous private provider can also explain a lock in an
+              otherwise open project.
+            </p>
+          </div>
+          <figure>
+            <a class="capture" href="assets/switch-thread-menu.png"
+              ><img
+                src="assets/switch-thread-menu.png"
+                alt="Inspect one thread. Right-click its row to inspect the fence."
+            /></a>
+            <figcaption>
+              Right-click its row to inspect the fence. · Open image to enlarge
+            </figcaption>
+          </figure>
+        </section>
+        <section class="step">
+          <div>
+            <span class="label">Step 02</span>
+            <h3>Read the warning</h3>
+            <p>
+              The example dialog asks whether to unfence and switch to Codex. Check both the target
+              service and the change in privacy. Do not confirm just to explore a model list.
+            </p>
+          </div>
+          <figure>
+            <a class="capture" href="assets/switch-guard-warning.png"
+              ><img
+                src="assets/switch-guard-warning.png"
+                alt="Read the warning. A cloud switch asks before removing the fence."
+            /></a>
+            <figcaption>
+              A cloud switch asks before removing the fence. · Open image to enlarge
+            </figcaption>
+          </figure>
+        </section>
+        <section class="step">
+          <div>
+            <span class="label">Step 03</span>
+            <h3>Keep the boundary</h3>
+            <p>
+              Dismiss the prompt with Cancel and confirm the composer still shows your private
+              model. For a separate public question, start a clean conversation and write only what
+              you intend to share.
+            </p>
+          </div>
+          <figure>
+            <a class="capture" href="assets/switch-stay-fenced.png"
+              ><img
+                src="assets/switch-stay-fenced.png"
+                alt="Keep the boundary. Choose Cancel to stay on your private provider."
+            /></a>
+            <figcaption>
+              Choose Cancel to stay on your private provider. · Open image to enlarge
+            </figcaption>
+          </figure>
+        </section>
+      </div>
+      <section
+        class="quiz"
+        data-right="0"
+        data-answer="Cancel dismisses the proposed switch. Confirm explicitly unfences and switches the thread."
+      >
+        <span class="label">Quick check</span>
+        <h2>Which choice keeps the thread fenced in this dialog?</h2>
+        <div class="actions">
+          <button aria-pressed="false" type="button">Cancel</button
+          ><button aria-pressed="false" type="button">Confirm</button>
+        </div>
+        <p role="status" aria-live="polite"></p>
+        <noscript
+          >Cancel. Cancel dismisses the proposed switch. Confirm explicitly unfences and switches
+          the thread.</noscript
+        >
+      </section>
+      <nav class="pager">
+        <a class="" href="search.html">← Recover the right thread</a
+        ><a class="" href="helpers.html">Choose background helpers →</a>
+      </nav>
+    </main>
+    <footer>
+      <a class="" href="index.html">P3 Code / Field guide</a
+      ><a class="" href="README.md">Text edition</a
+      ><a class="" href="../evals/report.md">Eval report</a
+      ><a class="" href="start.html">Search lab ↗</a>
+    </footer>
+  </body>
+</html>

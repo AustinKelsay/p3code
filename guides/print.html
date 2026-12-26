@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Print edition · P3 Code</title>
+    <link rel="stylesheet" href="src/guide.css" />
+    <style>
+      :root {
+        --ink: #231c29;
+        --deep: #503034;
+        --accent: #ffcc74;
+        --warm: #ff9569;
+      }
+    </style>
+    <script src="src/guide.js" defer></script>
+  </head>
+  <body>
+    <main class="paper">
+      <article>
+        <div class="pagehead">
+          <span class="label">P3 Code / Sample workspace</span><span class="label">01 / 06</span>
+        </div>
+        <h2>Choose a private provider</h2>
+        <p>
+          You want to discuss a private repository. First establish which service will receive the
+          conversation.
+        </p>
+        <div class="rows">
+          <section class="step">
+            <div>
+              <span class="label">Step 01</span>
+              <h3>Start with the endpoint</h3>
+              <p>
+                Open Settings and choose Providers. Select the instance you intend to use. Check who
+                runs its service and what it forwards. In this sample the provider is named Local
+                Ollama. The name alone cannot verify where it sends requests.
+              </p>
+            </div>
+            <figure>
+              <a class="capture" href="assets/provider-endpoint.png"
+                ><img
+                  src="assets/provider-endpoint.png"
+                  alt="Start with the endpoint. Inspect the provider before opting in."
+              /></a>
+            </figure>
+          </section>
+          <section class="step">
+            <div>
+              <span class="label">Step 02</span>
+              <h3>Make trust explicit</h3>
+              <p>
+                Enable the switch only on a provider you have verified. Threads that use a private
+                provider are fenced automatically. Leave the switch off when the endpoint or its
+                upstream routing is unclear.
+              </p>
+            </div>
+            <figure>
+              <a class="capture" href="assets/provider-private-toggle.png"
+                ><img
+                  src="assets/provider-private-toggle.png"
+                  alt="Make trust explicit. Find Private provider (fenced)."
+              /></a>
+            </figure>
+          </section>
+          <section class="step">
+            <div>
+              <span class="label">Step 03</span>
+              <h3>Check the generator</h3>
+              <p>
+                Under Text generators, inspect the label beside each endpoint. A generator handles
+                tasks such as titles. Its trust setting is separate from the conversation provider.
+                Keep cloud generators labelled Cloud.
+              </p>
+            </div>
+            <figure>
+              <a class="capture" href="assets/provider-text-generators.png"
+                ><img
+                  src="assets/provider-text-generators.png"
+                  alt="Check the generator. Read the Private and Cloud labels separately."
+              /></a>
+            </figure>
+          </section>
+        </div>
+        <div class="answer">
+          <strong>Does a local-sounding display name establish trust?</strong>
+          <p>
+            No. The endpoint and its operator determine whether to trust a service. The private
+            switch records your decision.
+          </p>
+        </div>
+      </article>
+      <article>
+        <div class="pagehead">
+          <span class="label">P3 Code / Sample workspace</span><span class="label">02 / 06</span>
+        </div>
+        <h2>Fence a whole project</h2>
+        <p>Put new drafts under the same privacy rule before writing your first message.</p>
+        <div class="rows">
+          <section class="step">
+            <div>
+              <span class="label">Step 01</span>
+              <h3>Start at the folder</h3>
+              <p>
+                In the folder view, find the project containing your drafts. Use Fence project from
+                its context menu or the Command Palette. Check the project name and amber lock
+                before changing its scope.
+              </p>
+            </div>
+            <figure>
+              <a class="capture" href="assets/project-sidebar-lock.png"
+                ><img
+                  src="assets/project-sidebar-lock.png"
+                  alt="Start at the folder. Locate the project and its amber lock in the sidebar."
+              /></a>
+            </figure>
+          </section>
+          <section class="step">
+            <div>
+              <span class="label">Step 02</span>
+              <h3>Read the new menu</h3>
+              <p>
+                The sample shows the menu after fencing. If you already see Unfence project, dismiss
+                the menu. Selecting that command changes the policy you just enabled.
+              </p>
+            </div>
+            <figure>
+              <a class="capture" href="assets/project-context-menu.png"
+                ><img
+                  src="assets/project-context-menu.png"
+                  alt="Read the new menu. Unfence project means it is already fenced."
+              /></a>
+            </figure>
+          </section>
+          <section class="step">
+            <div>
+              <span class="label">Step 03</span>
+              <h3>Check a fresh draft</h3>
+              <p>
+                Start a new thread in the same project. Check for the amber badge and a private
+                provider before typing. If you see an exception or an unfamiliar provider, stop and
+                inspect the thread settings.
+              </p>
+            </div>
+            <figure>
+              <a class="capture" href="assets/project-fresh-draft.png"
+                ><img
+                  src="assets/project-fresh-draft.png"
+                  alt="Check a fresh draft. Look for the lock beside the thread."
+              /></a>
+            </figure>
+          </section>
+        </div>
+        <div class="answer">
+          <strong>What does an amber lock on the project mean?</strong>
+          <p>
+            New drafts inherit its fence. A project fence applies within its folder. Check
+            individual threads for explicit exceptions.
+          </p>
+        </div>
+      </article>
+      <article>
+        <div class="pagehead">
+          <span class="label">P3 Code / Sample workspace</span><span class="label">03 / 06</span>
+        </div>
+        <h2>Recover the right thread</h2>
+        <p>
+          You remember the project name acmelytics. The conversation you need is called Model
+          rollout.
+        </p>
+        <div class="rows">
+          <section class="step">
+            <div>
+              <span class="label">Step 01</span>
+              <h3>Search by project</h3>
+              <p>
+                Run the bundled search example or try the same approach with your project. In the
+                synthetic results, New thread and the project shortcut precede Model rollout. Choose
+                the third row to reopen the conversation.
+              </p>
+              <div class="command">
+                <pre><code>node evals/thread-search/run.ts --out evals/results/search-example</code></pre>
+              </div>
+            </div>
+            <figure>
+              <div class="terminal">
+                <span class="label">web palette</span><strong>acmelytics</strong>
+                <pre><code class="">01  New thread in acmelytics</code></pre>
+                <pre><code class="">02  project: acmelytics</code></pre>
+                <pre><code class="mark">03  Model rollout</code></pre>
+              </div>
+            </figure>
+          </section>
+          <section class="step">
+            <div>
+              <span class="label">Step 02</span>
+              <h3>Filter the thread list</h3>
+              <p>
+                Use the same query in the thread list. Project actions no longer occupy the first
+                rows, so Model rollout moves to the first position. Check the title and project
+                together.
+              </p>
+              <div class="command">
+                <pre><code>node evals/thread-search/run.ts --out evals/results/search-example</code></pre>
+              </div>
+            </div>
+            <figure>
+              <div class="terminal">
+                <span class="label">thread list</span><strong>acmelytics</strong>
+                <pre><code class="mark">01  Model rollout</code></pre>
+                <pre><code class="">02  Default model visibility</code></pre>
+                <pre><code class="">03  Flash model data</code></pre>
+              </div>
+            </figure>
+          </section>
+          <section class="step">
+            <div>
+              <span class="label">Step 03</span>
+              <h3>Compare mobile results</h3>
+              <p>
+                The mobile and Nitro test palettes both show Model rollout second. These positions
+                describe this fixture. With your own history, match the title and check the lock
+                again after opening.
+              </p>
+              <div class="command">
+                <pre><code>node evals/thread-search/run.ts --out evals/results/search-example</code></pre>
+              </div>
+            </div>
+            <figure>
+              <div class="terminal">
+                <span class="label">mobile palette</span><strong>acmelytics</strong>
+                <pre><code class="">01  project: acmelytics</code></pre>
+                <pre><code class="mark">02  Model rollout</code></pre>
+                <pre><code class="">03  Default model visibility</code></pre>
+              </div>
+            </figure>
+          </section>
+        </div>
+        <div class="answer">
+          <strong>Which web palette result opens the existing conversation?</strong>
+          <p>
+            Model rollout. Project and creation shortcuts can precede a conversation. Match the
+            title before opening it.
+          </p>
+        </div>
+      </article>
+      <article>
+        <div class="pagehead">
+          <span class="label">P3 Code / Sample workspace</span><span class="label">04 / 06</span>
+        </div>
+        <h2>Keep a thread private</h2>
+        <p>
+          A model change can also change the audience for future turns. Learn to recognize the
+          confirmation before acting.
+        </p>
+        <div class="rows">
+          <section class="step">
+            <div>
+              <span class="label">Step 01</span>
+              <h3>Inspect one thread</h3>
+              <p>
+                Use Fence thread to protect just one conversation. If you see Unfence thread, the
+                thread is already fenced. A previous private provider can also explain a lock in an
+                otherwise open project.
+              </p>
+            </div>
+            <figure>
+              <a class="capture" href="assets/switch-thread-menu.png"
+                ><img
+                  src="assets/switch-thread-menu.png"
+                  alt="Inspect one thread. Right-click its row to inspect the fence."
+              /></a>
+            </figure>
+          </section>
+          <section class="step">
+            <div>
+              <span class="label">Step 02</span>
+              <h3>Read the warning</h3>
+              <p>
+                The example dialog asks whether to unfence and switch to Codex. Check both the
+                target service and the change in privacy. Do not confirm just to explore a model
+                list.
+              </p>
+            </div>
+            <figure>
+              <a class="capture" href="assets/switch-guard-warning.png"
+                ><img
+                  src="assets/switch-guard-warning.png"
+                  alt="Read the warning. A cloud switch asks before removing the fence."
+              /></a>
+            </figure>
+          </section>
+          <section class="step">
+            <div>
+              <span class="label">Step 03</span>
+              <h3>Keep the boundary</h3>
+              <p>
+                Dismiss the prompt with Cancel and confirm the composer still shows your private
+                model. For a separate public question, start a clean conversation and write only
+                what you intend to share.
+              </p>
+            </div>
+            <figure>
+              <a class="capture" href="assets/switch-stay-fenced.png"
+                ><img
+                  src="assets/switch-stay-fenced.png"
+                  alt="Keep the boundary. Choose Cancel to stay on your private provider."
+              /></a>
+            </figure>
+          </section>
+        </div>
+        <div class="answer">
+          <strong>Which choice keeps the thread fenced in this dialog?</strong>
+          <p>
+            Cancel. Cancel dismisses the proposed switch. Confirm explicitly unfences and switches
+            the thread.
+          </p>
+        </div>
+      </article>
+      <article>
+        <div class="pagehead">
+          <span class="label">P3 Code / Sample workspace</span><span class="label">05 / 06</span>
+        </div>
+        <h2>Choose background helpers</h2>
+        <p>
+          Titles and branch names can contain as much context as a message. Review their provider
+          separately.
+        </p>
+        <div class="rows">
+          <section class="step">
+            <div>
+              <span class="label">Step 01</span>
+              <h3>Find Threads</h3>
+              <p>
+                Open Settings and select Threads, then scroll past Auto-settle to Text generation.
+                Start here when conversation replies work but private titles or voice cleanup behave
+                differently.
+              </p>
+            </div>
+            <figure>
+              <a class="capture" href="assets/helpers-threads-nav.png"
+                ><img
+                  src="assets/helpers-threads-nav.png"
+                  alt="Find Threads. Go to Settings and choose Threads."
+              /></a>
+            </figure>
+          </section>
+          <section class="step">
+            <div>
+              <span class="label">Step 02</span>
+              <h3>Compare both rows</h3>
+              <p>
+                The sample shows the ordinary Text generation model above Private text generation
+                model. The lower row applies to fenced threads and projects, including titles,
+                branch names and commit text.
+              </p>
+            </div>
+            <figure>
+              <a class="capture" href="assets/helpers-model-rows.png"
+                ><img
+                  src="assets/helpers-model-rows.png"
+                  alt="Compare both rows. Read the private model setting separately."
+              /></a>
+            </figure>
+          </section>
+          <section class="step">
+            <div>
+              <span class="label">Step 03</span>
+              <h3>Check Automatic</h3>
+              <p>
+                Automatic (private) selects an enabled private text generator or private provider.
+                If a helper is unavailable, revisit Providers and check the endpoint and label. Keep
+                private data out of a test prompt.
+              </p>
+            </div>
+            <figure>
+              <a class="capture" href="assets/helpers-private-automatic.png"
+                ><img
+                  src="assets/helpers-private-automatic.png"
+                  alt="Check Automatic. Confirm an enabled private option exists."
+              /></a>
+            </figure>
+          </section>
+        </div>
+        <div class="answer">
+          <strong>Which setting covers generated titles for fenced threads?</strong>
+          <p>
+            Private text generation model. The private setting covers fenced helpers. Automatic
+            chooses an enabled private option.
+          </p>
+        </div>
+      </article>
+      <article>
+        <div class="pagehead">
+          <span class="label">P3 Code / Sample workspace</span><span class="label">06 / 06</span>
+        </div>
+        <h2>Check who can connect</h2>
+        <p>
+          Before pairing a second machine, inspect which services and clients already have access.
+        </p>
+        <div class="rows">
+          <section class="step">
+            <div>
+              <span class="label">Step 01</span>
+              <h3>Inspect network access</h3>
+              <p>
+                In Settings, select Sharing &amp; access. Read Network access for this workstation.
+                The sample limits connections to this machine only. Leave remote access off for a
+                local-only setup.
+              </p>
+            </div>
+            <figure>
+              <a class="capture" href="assets/access-network-only.png"
+                ><img
+                  src="assets/access-network-only.png"
+                  alt="Inspect network access. Open Sharing &amp; access and check Network access."
+              /></a>
+            </figure>
+          </section>
+          <section class="step">
+            <div>
+              <span class="label">Step 02</span>
+              <h3>Check the relay</h3>
+              <p>
+                The default fork build displays Disabled in P3 Code for the third-party cloud relay,
+                keeping access on loopback or your own tunnel. Review your own network and MCP
+                settings independently.
+              </p>
+            </div>
+            <figure>
+              <a class="capture" href="assets/access-relay-disabled.png"
+                ><img
+                  src="assets/access-relay-disabled.png"
+                  alt="Check the relay. Read the T3 Connect status and local MCP URL."
+              /></a>
+            </figure>
+          </section>
+          <section class="step">
+            <div>
+              <span class="label">Step 03</span>
+              <h3>Review paired clients</h3>
+              <p>
+                Check Authorized clients against the devices you expect. Leave Create link alone
+                while auditing. If you see an unfamiliar client, verify its identity or revoke
+                access before making changes.
+              </p>
+            </div>
+            <figure>
+              <a class="capture" href="assets/access-authorized-clients.png"
+                ><img
+                  src="assets/access-authorized-clients.png"
+                  alt="Review paired clients. Inspect Preview tunnel and Authorized clients."
+              /></a>
+            </figure>
+          </section>
+        </div>
+        <div class="answer">
+          <strong>Does a private provider control remote pairing as well?</strong>
+          <p>
+            No. Provider trust and machine access have separate controls. Check both before sharing
+            a workspace.
+          </p>
+        </div>
+      </article>
+    </main>
+  </body>
+</html>

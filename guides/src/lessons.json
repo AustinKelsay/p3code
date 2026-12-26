@@ -1,0 +1,198 @@
+{
+  "id": "p",
+  "meta": [
+    "P3 Code",
+    "p3code",
+    "Work inside the fence.",
+    "Choose a trusted provider, recover a thread, and verify when a switch would change who can read it.",
+    "#ffcc74",
+    "#503034",
+    "#231c29",
+    "#ff9569",
+    "Sample workspace",
+    "Search lab"
+  ],
+  "prep": "Use a sample project with no sensitive information. The examples combine focused workspace captures with the local thread-search fixture. To reproduce the rankings, install workspace dependencies and run the search command with Node 24 or later.",
+  "lessons": [
+    [
+      "provider",
+      "Choose a private provider",
+      "You want to discuss a private repository. First establish which service will receive the conversation.",
+      "Does a local-sounding display name establish trust?",
+      "Yes",
+      "No",
+      "The endpoint and its operator determine whether to trust a service. The private switch records your decision.",
+      [
+        [
+          "Start with the endpoint",
+          "Inspect the provider before opting in.",
+          "Open Settings and choose Providers. Select the instance you intend to use. Check who runs its service and what it forwards. In this sample the provider is named Local Ollama. The name alone cannot verify where it sends requests.",
+          "provider-endpoint"
+        ],
+        [
+          "Make trust explicit",
+          "Find Private provider (fenced).",
+          "Enable the switch only on a provider you have verified. Threads that use a private provider are fenced automatically. Leave the switch off when the endpoint or its upstream routing is unclear.",
+          "provider-private-toggle"
+        ],
+        [
+          "Check the generator",
+          "Read the Private and Cloud labels separately.",
+          "Under Text generators, inspect the label beside each endpoint. A generator handles tasks such as titles. Its trust setting is separate from the conversation provider. Keep cloud generators labelled Cloud.",
+          "provider-text-generators"
+        ]
+      ],
+      1
+    ],
+    [
+      "project",
+      "Fence a whole project",
+      "Put new drafts under the same privacy rule before writing your first message.",
+      "What does an amber lock on the project mean?",
+      "New drafts inherit its fence",
+      "All projects are locked",
+      "A project fence applies within its folder. Check individual threads for explicit exceptions.",
+      [
+        [
+          "Start at the folder",
+          "Locate the project and its amber lock in the sidebar.",
+          "In the folder view, find the project containing your drafts. Use Fence project from its context menu or the Command Palette. Check the project name and amber lock before changing its scope.",
+          "project-sidebar-lock"
+        ],
+        [
+          "Read the new menu",
+          "Unfence project means it is already fenced.",
+          "The sample shows the menu after fencing. If you already see Unfence project, dismiss the menu. Selecting that command changes the policy you just enabled.",
+          "project-context-menu"
+        ],
+        [
+          "Check a fresh draft",
+          "Look for the lock beside the thread.",
+          "Start a new thread in the same project. Check for the amber badge and a private provider before typing. If you see an exception or an unfamiliar provider, stop and inspect the thread settings.",
+          "project-fresh-draft"
+        ]
+      ],
+      0
+    ],
+    [
+      "search",
+      "Recover the right thread",
+      "You remember the project name acmelytics. The conversation you need is called Model rollout.",
+      "Which web palette result opens the existing conversation?",
+      "New thread in acmelytics",
+      "Model rollout",
+      "Project and creation shortcuts can precede a conversation. Match the title before opening it.",
+      [
+        [
+          "Search by project",
+          "Enter acmelytics in the web palette.",
+          "Run the bundled search example or try the same approach with your project. In the synthetic results, New thread and the project shortcut precede Model rollout. Choose the third row to reopen the conversation.",
+          "web palette"
+        ],
+        [
+          "Filter the thread list",
+          "Look for the title at the top of the list.",
+          "Use the same query in the thread list. Project actions no longer occupy the first rows, so Model rollout moves to the first position. Check the title and project together.",
+          "thread list"
+        ],
+        [
+          "Compare mobile results",
+          "On mobile, look below the project shortcut.",
+          "The mobile and Nitro test palettes both show Model rollout second. These positions describe this fixture. With your own history, match the title and check the lock again after opening.",
+          "mobile palette"
+        ]
+      ],
+      1
+    ],
+    [
+      "switch",
+      "Keep a thread private",
+      "A model change can also change the audience for future turns. Learn to recognize the confirmation before acting.",
+      "Which choice keeps the thread fenced in this dialog?",
+      "Cancel",
+      "Confirm",
+      "Cancel dismisses the proposed switch. Confirm explicitly unfences and switches the thread.",
+      [
+        [
+          "Inspect one thread",
+          "Right-click its row to inspect the fence.",
+          "Use Fence thread to protect just one conversation. If you see Unfence thread, the thread is already fenced. A previous private provider can also explain a lock in an otherwise open project.",
+          "switch-thread-menu"
+        ],
+        [
+          "Read the warning",
+          "A cloud switch asks before removing the fence.",
+          "The example dialog asks whether to unfence and switch to Codex. Check both the target service and the change in privacy. Do not confirm just to explore a model list.",
+          "switch-guard-warning"
+        ],
+        [
+          "Keep the boundary",
+          "Choose Cancel to stay on your private provider.",
+          "Dismiss the prompt with Cancel and confirm the composer still shows your private model. For a separate public question, start a clean conversation and write only what you intend to share.",
+          "switch-stay-fenced"
+        ]
+      ],
+      0
+    ],
+    [
+      "helpers",
+      "Choose background helpers",
+      "Titles and branch names can contain as much context as a message. Review their provider separately.",
+      "Which setting covers generated titles for fenced threads?",
+      "Text generation model",
+      "Private text generation model",
+      "The private setting covers fenced helpers. Automatic chooses an enabled private option.",
+      [
+        [
+          "Find Threads",
+          "Go to Settings and choose Threads.",
+          "Open Settings and select Threads, then scroll past Auto-settle to Text generation. Start here when conversation replies work but private titles or voice cleanup behave differently.",
+          "helpers-threads-nav"
+        ],
+        [
+          "Compare both rows",
+          "Read the private model setting separately.",
+          "The sample shows the ordinary Text generation model above Private text generation model. The lower row applies to fenced threads and projects, including titles, branch names and commit text.",
+          "helpers-model-rows"
+        ],
+        [
+          "Check Automatic",
+          "Confirm an enabled private option exists.",
+          "Automatic (private) selects an enabled private text generator or private provider. If a helper is unavailable, revisit Providers and check the endpoint and label. Keep private data out of a test prompt.",
+          "helpers-private-automatic"
+        ]
+      ],
+      1
+    ],
+    [
+      "access",
+      "Check who can connect",
+      "Before pairing a second machine, inspect which services and clients already have access.",
+      "Does a private provider control remote pairing as well?",
+      "No",
+      "Yes",
+      "Provider trust and machine access have separate controls. Check both before sharing a workspace.",
+      [
+        [
+          "Inspect network access",
+          "Open Sharing & access and check Network access.",
+          "In Settings, select Sharing & access. Read Network access for this workstation. The sample limits connections to this machine only. Leave remote access off for a local-only setup.",
+          "access-network-only"
+        ],
+        [
+          "Check the relay",
+          "Read the T3 Connect status and local MCP URL.",
+          "The default fork build displays Disabled in P3 Code for the third-party cloud relay, keeping access on loopback or your own tunnel. Review your own network and MCP settings independently.",
+          "access-relay-disabled"
+        ],
+        [
+          "Review paired clients",
+          "Inspect Preview tunnel and Authorized clients.",
+          "Check Authorized clients against the devices you expect. Leave Create link alone while auditing. If you see an unfamiliar client, verify its identity or revoke access before making changes.",
+          "access-authorized-clients"
+        ]
+      ],
+      0
+    ]
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "name": "p3code-guides",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "fixtures": "node fixtures/reset.mjs",
+    "site": "node src/site.mjs",
+    "video:proof": "node video/render.mjs proof",
+    "video:master": "node video/render.mjs master",
+    "video:chapters": "node video/chapters.mjs",
+    "qa": "node qa.mjs",
+    "qa:print": "node qa.mjs --print"
+  },
+  "devDependencies": {
+    "@napi-rs/canvas": "1.0.13",
+    "playwright-core": "1.64.1"
+  }
+}
