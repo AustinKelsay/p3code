@@ -18,6 +18,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Sink from "effect/Sink";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
@@ -1642,11 +1643,11 @@ it.effect(
   },
 );
 
-it.effect("fails a manual update and drops an auto-update when provider work stays busy", () => {
+it.effect("retains the busy timeout for other providers and drops busy background updates", () => {
   const calls: string[] = [];
   return Effect.gen(function* () {
     const gate = yield* ProviderInstallationGate.ProviderInstallationGate;
-    const { registry } = yield* makeRegistry();
+    const { registry } = yield* makeRegistry(baseOpenCodeProvider);
     let waitingForDrain = Deferred.makeUnsafe<void>();
     const updater = yield* makeTestRunner({
       ...registry,
@@ -1665,7 +1666,7 @@ it.effect("fails a manual update and drops an auto-update when provider work sta
     const releaseWork = yield* Deferred.make<void>();
     const activeWork = yield* gate
       .execute(
-        CODEX_INSTANCE_ID,
+        OPENCODE_INSTANCE_ID,
         Deferred.succeed(workStarted, undefined).pipe(Effect.andThen(Deferred.await(releaseWork))),
       )
       .pipe(Effect.forkScoped);
@@ -1675,7 +1676,7 @@ it.effect("fails a manual update and drops an auto-update when provider work sta
       Effect.gen(function* () {
         waitingForDrain = Deferred.makeUnsafe<void>();
         const fiber = yield* updater
-          .updateProvider({ provider: CODEX_DRIVER, dropIfBusy })
+          .updateProvider({ provider: OPENCODE_DRIVER, dropIfBusy })
           .pipe(Effect.forkScoped);
         yield* Deferred.await(waitingForDrain);
         yield* Effect.yieldNow;
@@ -1705,3 +1706,73 @@ it.effect("fails a manual update and drops an auto-update when provider work sta
     ),
   );
 });
+
+it.effect.each(["unchanged", "replaced"] as const)(
+  "queues Codex without holding npm and rechecks the installation when idle (%s)",
+  (installation) => {
+    const calls: string[] = [];
+    return Effect.gen(function* () {
+      const gate = yield* ProviderInstallationGate.ProviderInstallationGate;
+      const sibling = ProviderInstanceId.make("codex_work");
+      const { registry } = yield* makeRegistry(
+        [baseProvider, { ...baseProvider, instanceId: sibling }, baseOpenCodeProvider],
+        { installedVersionAfterUpdate: "1.0.0" },
+      );
+      let codex = lifecycleFor(CODEX_DRIVER);
+      const updater = yield* makeTestRunner({
+        ...registry,
+        getProviderMaintenanceCapabilitiesForInstance: (_instanceId, provider) =>
+          Effect.succeed(provider === CODEX_DRIVER ? codex : lifecycleFor(provider)),
+      });
+      const scope = yield* Scope.make();
+      const requestIdleRelease = yield* Deferred.make<void>();
+      const closed = yield* Deferred.make<void>();
+      yield* gate.execute(sibling, Effect.void, { scope, requestIdleRelease, closed });
+
+      const update = yield* updater.updateProvider(CODEX_DRIVER).pipe(Effect.forkScoped);
+      yield* Deferred.await(requestIdleRelease);
+      yield* TestClock.adjust("10 minutes");
+      const providers = yield* registry.getProviders;
+      assert.strictEqual(providers[0]?.updateState?.status, "queued");
+      assert.deepStrictEqual(providers[1]?.updateState, providers[0]?.updateState);
+      assert.deepStrictEqual(calls, []);
+      const duplicate = yield* Effect.flip(
+        updater.updateProvider({ provider: CODEX_DRIVER, instanceId: sibling }),
+      );
+      assert.match(duplicate.reason, /already running/);
+      yield* gate.execute(CODEX_INSTANCE_ID, Effect.void);
+      yield* updater.updateProvider(OPENCODE_DRIVER);
+      assert.deepStrictEqual(calls, ["install -g opencode-ai@latest"]);
+
+      if (installation === "replaced") {
+        codex = { ...codex, update: { ...codex.update!, executable: "/other/npm" } };
+      }
+      yield* Scope.close(scope, Exit.void);
+      yield* Deferred.succeed(closed, undefined);
+      const result = yield* Fiber.join(update);
+      if (installation === "replaced") {
+        assert.strictEqual(result.providers[0]?.updateState?.status, "failed");
+        assert.match(result.providers[0]?.updateState?.message ?? "", /installation changed/);
+        assert.deepStrictEqual(calls, ["install -g opencode-ai@latest"]);
+        return;
+      }
+      assert.strictEqual(result.providers[0]?.updateState?.status, "succeeded");
+      assert.deepStrictEqual(calls, [
+        "install -g opencode-ai@latest",
+        "install -g @openai/codex@latest",
+      ]);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          ProviderInstallationGate.layer,
+          layerNonWindowsPlatform,
+          layerLatestVersionHttpClient("1.0.0"),
+          layerMockSpawner((_command, args) => {
+            calls.push(args.join(" "));
+            return { stdout: "updated" };
+          }),
+        ),
+      ),
+    );
+  },
+);

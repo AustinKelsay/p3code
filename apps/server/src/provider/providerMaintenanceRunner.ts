@@ -569,6 +569,7 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
       }),
     ).pipe(Effect.asVoid);
 
+    let queuedTarget: string | null = null;
     const runProviderUpdate = Effect.fn("ProviderMaintenanceRunner.runProviderUpdate")(
       function* () {
         // Uninterruptible, so a dropped request cannot leave settled set without the state.
@@ -600,7 +601,11 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
               provider,
               { fresh: true },
             );
-            if (updateLockKey(fresh) !== lockKey) {
+            const freshTargetKey = installationTargetKey(provider, fresh);
+            if (
+              updateLockKey(fresh) !== lockKey ||
+              (queuedTarget !== null && freshTargetKey !== queuedTarget)
+            ) {
               return yield* finish(
                 makeUpdateState({
                   status: "failed",
@@ -613,7 +618,6 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
 
             // A fresh resolution can name another executable under the same lock, so the
             // progress follows the installation the command will actually update.
-            const freshTargetKey = installationTargetKey(provider, fresh);
             if (freshTargetKey !== null && freshTargetKey !== targetKey) {
               const previous = yield* Ref.get(stateRecipientsRef);
               const next = yield* siblingsOnInstallation(freshTargetKey);
@@ -725,6 +729,7 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
             let postDrainFailure: string | null = null;
             // The drain can also outlast the reason an automatic update was started.
             let drainedOut = false;
+            let retryAfter: Effect.Effect<void> | undefined;
             const result = yield* command
               ? setRunningMessage("Waiting for running provider work to finish.").pipe(
                   Effect.andThen(
@@ -743,8 +748,7 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                           );
                         if (
                           updateLockKey(current) !== lockKey ||
-                          installationTargetKey(provider, current) !==
-                            installationTargetKey(provider, fresh)
+                          installationTargetKey(provider, current) !== freshTargetKey
                         ) {
                           postDrainFailure =
                             "Provider installation changed. Refresh and try again.";
@@ -785,11 +789,13 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                       ProviderInstallationGate.installingIdentity(fresh),
                       {
                         drainTimeout: UPDATE_DRAIN_TIMEOUT,
-                        onTimeout: Effect.sync(() => {
-                          if (dropIfBusy) drainedOut = true;
-                          else postDrainFailure = UPDATE_BUSY_MESSAGE;
-                          return MANAGED_UPDATE_SUCCEEDED;
-                        }),
+                        onTimeout: (whenIdle) =>
+                          Effect.sync(() => {
+                            if (dropIfBusy) drainedOut = true;
+                            else if (provider === "codex") retryAfter = whenIdle;
+                            else postDrainFailure = UPDATE_BUSY_MESSAGE;
+                            return MANAGED_UPDATE_SUCCEEDED;
+                          }),
                       },
                     ),
                   ),
@@ -799,6 +805,18 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                   Effect.andThen(managedUpdate!.run(setRunningMessage)),
                   Effect.as(MANAGED_UPDATE_SUCCEEDED),
                 );
+            if (retryAfter) {
+              yield* setUpdateState(
+                makeUpdateState({
+                  status: "queued",
+                  startedAt: null,
+                  finishedAt: null,
+                  message: "Codex will update automatically when active work finishes.",
+                }),
+              );
+              queuedTarget = freshTargetKey;
+              return { retryAfter };
+            }
             if (drainedOut) return yield* finish(previousUpdateState);
             const finishedAt = yield* nowIso;
             if (postDrainFailure !== null) {
@@ -909,14 +927,23 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
       },
     );
 
+    const attempt = setQueuedState.pipe(
+      Effect.andThen(commandCoordinator.withCommandLock(lockKey, runProviderUpdate())),
+    );
+
     // Installers cannot be safely killed mid-install, so the update outlives a disconnecting caller.
     const updateFiber = yield* commandCoordinator
-      .withCommandLock({
+      .withTarget(
         targetKey,
-        lockKey,
-        onQueued: setQueuedState,
-        run: runProviderUpdate(),
-      })
+        Effect.gen(function* () {
+          let result = yield* attempt;
+          while ("retryAfter" in result) {
+            yield* result.retryAfter;
+            result = yield* attempt;
+          }
+          return result;
+        }),
+      )
       .pipe(
         // Server shutdown interrupts the update; a "running" state would spin until restart.
         Effect.onInterrupt(() =>
