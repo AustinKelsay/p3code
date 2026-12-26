@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Choose background helpers · P3 Code</title>
+    <link rel="stylesheet" href="src/guide.css" />
+    <style>
+      :root {
+        --ink: #231c29;
+        --deep: #503034;
+        --accent: #ffcc74;
+        --warm: #ff9569;
+      }
+    </style>
+    <script src="src/guide.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="index.html">P3 Code</a>
+      <nav>
+        <a class="" href="index.html#chapters">Chapters</a
+        ><a class="" href="start.html">Search lab ↗</a><a class="" href="p3code.pdf">PDF ↗</a>
+      </nav>
+    </header>
+    <main>
+      <section class="hero">
+        <div>
+          <span class="label">Sample workspace / 05 of 06</span>
+          <h1>Choose background helpers</h1>
+          <p>
+            Titles and branch names can contain as much context as a message. Review their provider
+            separately.
+          </p>
+          <div class="actions">
+            <a class="solid" href="#steps">Follow the steps ↓</a
+            ><a class="" href="video/out/helpers.mp4">Open film ↗</a>
+          </div>
+        </div>
+        <figure>
+          <video
+            controls
+            playsinline
+            preload="metadata"
+            aria-label="Choose background helpers"
+            poster="video/helpers.jpg"
+            src="video/out/helpers.mp4"
+          ></video>
+          <figcaption>
+            <span class="label">Task film / 00:18</span
+            ><span>Music only · All steps on screen</span>
+          </figcaption>
+        </figure>
+      </section>
+      <div id="steps">
+        <aside>
+          <span class="label">Before you begin</span>
+          <p>
+            Use a sample project with no sensitive information. The examples combine focused
+            workspace captures with the local thread-search fixture. To reproduce the rankings,
+            install workspace dependencies and run the search command with Node 24 or later.
+          </p>
+          <a class="" href="start.html">Search lab ↗</a>
+        </aside>
+        <section class="step">
+          <div>
+            <span class="label">Step 01</span>
+            <h3>Find Threads</h3>
+            <p>
+              Open Settings and select Threads, then scroll past Auto-settle to Text generation.
+              Start here when conversation replies work but private titles or voice cleanup behave
+              differently.
+            </p>
+          </div>
+          <figure>
+            <a class="capture" href="assets/helpers-threads-nav.png"
+              ><img
+                src="assets/helpers-threads-nav.png"
+                alt="Find Threads. Go to Settings and choose Threads."
+            /></a>
+            <figcaption>Go to Settings and choose Threads. · Open image to enlarge</figcaption>
+          </figure>
+        </section>
+        <section class="step">
+          <div>
+            <span class="label">Step 02</span>
+            <h3>Compare both rows</h3>
+            <p>
+              The sample shows the ordinary Text generation model above Private text generation
+              model. The lower row applies to fenced threads and projects, including titles, branch
+              names and commit text.
+            </p>
+          </div>
+          <figure>
+            <a class="capture" href="assets/helpers-model-rows.png"
+              ><img
+                src="assets/helpers-model-rows.png"
+                alt="Compare both rows. Read the private model setting separately."
+            /></a>
+            <figcaption>
+              Read the private model setting separately. · Open image to enlarge
+            </figcaption>
+          </figure>
+        </section>
+        <section class="step">
+          <div>
+            <span class="label">Step 03</span>
+            <h3>Check Automatic</h3>
+            <p>
+              Automatic (private) selects an enabled private text generator or private provider. If
+              a helper is unavailable, revisit Providers and check the endpoint and label. Keep
+              private data out of a test prompt.
+            </p>
+          </div>
+          <figure>
+            <a class="capture" href="assets/helpers-private-automatic.png"
+              ><img
+                src="assets/helpers-private-automatic.png"
+                alt="Check Automatic. Confirm an enabled private option exists."
+            /></a>
+            <figcaption>
+              Confirm an enabled private option exists. · Open image to enlarge
+            </figcaption>
+          </figure>
+        </section>
+      </div>
+      <section
+        class="quiz"
+        data-right="1"
+        data-answer="The private setting covers fenced helpers. Automatic chooses an enabled private option."
+      >
+        <span class="label">Quick check</span>
+        <h2>Which setting covers generated titles for fenced threads?</h2>
+        <div class="actions">
+          <button aria-pressed="false" type="button">Text generation model</button
+          ><button aria-pressed="false" type="button">Private text generation model</button>
+        </div>
+        <p role="status" aria-live="polite"></p>
+        <noscript
+          >Private text generation model. The private setting covers fenced helpers. Automatic
+          chooses an enabled private option.</noscript
+        >
+      </section>
+      <nav class="pager">
+        <a class="" href="switch.html">← Keep a thread private</a
+        ><a class="" href="access.html">Check who can connect →</a>
+      </nav>
+    </main>
+    <footer>
+      <a class="" href="index.html">P3 Code / Field guide</a
+      ><a class="" href="README.md">Text edition</a
+      ><a class="" href="../evals/report.md">Eval report</a
+      ><a class="" href="start.html">Search lab ↗</a>
+    </footer>
+  </body>
+</html>
