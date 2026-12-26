@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "p3code",
-  "commit": "926a6549c51e93816cc9f73877a373e0f4cfaf09",
-  "evaluatedAt": "2026-12-24T21:45:20.244Z",
+  "commit": "cb51576970cfe9fc37ce5629aafe3dc4d05a9b24",
+  "evaluatedAt": "2026-12-26T16:55:06.373Z",
   "status": "pass",
   "summary": "Synthetic thread search on four surfaces and local fence decisions. No live threads, inference or provider calls.",
   "environment": "darwin/arm64 v26.15.1 guide-v1",
@@ -11,7 +11,7 @@
     "failed": 0
   },
   "metrics": [
-    ["ranking_ms", 1523],
+    ["ranking_ms", 1928],
     ["top_five", 40],
     ["inheritance_ms", 0],
     ["unavailable_ms", 0]
