@@ -170,7 +170,7 @@ it.effect("releases the gate on drain timeout and never times out a started inst
     const timedOut = yield* gate
       .update([INSTANCE_ID], Effect.succeed("ran"), null, {
         drainTimeout: "5 seconds",
-        onTimeout: Effect.succeed("timed-out"),
+        onTimeout: () => Effect.succeed("timed-out"),
       })
       .pipe(Effect.forkScoped({ startImmediately: true }));
     const queued = yield* gate
@@ -185,7 +185,7 @@ it.effect("releases the gate on drain timeout and never times out a started inst
     const install = yield* gate
       .update([INSTANCE_ID], Effect.sleep("1 minute").pipe(Effect.as("installed")), null, {
         drainTimeout: "5 seconds",
-        onTimeout: Effect.succeed("timed-out"),
+        onTimeout: () => Effect.succeed("timed-out"),
       })
       .pipe(Effect.forkScoped({ startImmediately: true }));
     yield* TestClock.adjust("1 minute");
