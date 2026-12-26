@@ -539,6 +539,7 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
     apps/web/src/components/chat/useDraftEnvironmentRouting.browser.test.tsx \
     apps/web/src/lib/moveDraftToProject.test.ts \
     apps/web/src/lib/newThreadProject.fencing.test.ts \
+    apps/web/src/components/Sidebar.browser.test.tsx \
     apps/web/src/components/settings/ProjectSettingsPanel.browser.test.tsx \
     apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx \
     apps/web/src/components/settings/PrivacySettings.browser.test.tsx \
@@ -567,6 +568,16 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
     apps/server/src/orchestration-v2/ThreadManagementService.test.ts \
     apps/server/src/peer/handoff/ThreadHandoff.test.ts \
     apps/server/src/provider/AgentContextBudget.test.ts
+
+  echo "==> Typechecking server and web fork surfaces..."
+  effect-tsgo tsrs --noEmit -p apps/server/tsconfig.json
+  web_typecheck_out="$(effect-tsgo tsrs --noEmit -p apps/web/tsconfig.json 2>&1 || true)"
+  web_app_errors="$(printf '%s\n' "$web_typecheck_out" | grep -E '^apps/web/' || true)"
+  if [[ -n "$web_app_errors" ]]; then
+    printf '%s\n' "$web_app_errors" >&2
+    echo "Web typecheck failed with errors under apps/web/." >&2
+    exit 1
+  fi
 
   echo "==> Building desktop, server, and web bundles..."
   vp run build:desktop

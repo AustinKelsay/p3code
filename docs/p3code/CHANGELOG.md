@@ -7,6 +7,11 @@ For the core rule behind hard blocks vs. user warnings, see [`FENCING_PHILOSOPHY
 
 ---
 
+## 2026-12-26
+
+- Fixed a startup crash when the sidebar loaded its first thread (`chosenScopeProjectKeys` after upstream sidebar refactor) and removed an unused `useMessages()` call in `PullRequestGuideTab`.
+- Added multi-environment **Apply to all** sync for Private text generation models, Private provider / native tool trust toggles, and Private/Cloud MCP server toggles.
+
 ## 2026-12-23
 
 - Hermes can now discover P3’s secure input prompt. P3 includes `request_secret` in the initial tool list for agents that defer MCP tools.
