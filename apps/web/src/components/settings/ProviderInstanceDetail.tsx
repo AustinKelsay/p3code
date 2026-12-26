@@ -28,6 +28,7 @@ import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import {
   isProviderDriverKind,
+  type ProviderDriverKind,
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
   type ProviderInstanceId,
@@ -91,7 +92,103 @@ import type { ProviderMenuAction } from "./ProviderSetupSection";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { SaveMark, useSaveFeedback } from "./SaveFeedback";
 import type { SecretSource } from "./SecretSourceInput";
+import {
+  isProviderPrivateInSnapshot,
+  setProviderPrivateDetailed,
+  setNativeToolTrustDetailed,
+  useFencingSnapshot,
+} from "../../state/fencing";
+import { MatchingPrivacySync } from "./PrivacySync";
+import { knownPrivacy } from "./privacySync.logic";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
+
+export function ProviderPrivacySettingsRow({
+  environmentId,
+  instanceId,
+  displayName,
+  driver,
+  disabled,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly instanceId: ProviderInstanceId;
+  readonly displayName: string;
+  readonly driver: ProviderDriverKind;
+  readonly disabled: boolean;
+}) {
+  const gt = useGT();
+  const snapshot = useFencingSnapshot(environmentId);
+  const isPrivate = isProviderPrivateInSnapshot(snapshot, instanceId, displayName, driver);
+  const isolatesTools = driver === "claudeAgent" || driver === "pi";
+  const locked = disabled || !knownPrivacy(snapshot);
+  const trusted = snapshot.state.trustedNativeToolProviderIds?.includes(instanceId) === true;
+  const trustLabel = gt`Trust this provider’s own tools`;
+  const toggle = (setting: "private" | "tools", checked: boolean) => {
+    const save = setting === "private" ? setProviderPrivateDetailed : setNativeToolTrustDetailed;
+    void save(environmentId, instanceId, checked).then((outcome) => {
+      if (!outcome.ok) {
+        toastManager.add({
+          type: "error",
+          title: gt`Failed to update provider privacy`,
+          description: `${outcome.environmentLabel}: ${outcome.error}`,
+          actionProps: {
+            children: gt`Retry`,
+            onClick: () => toggle(setting, checked),
+          },
+        });
+      }
+    });
+  };
+  return (
+    <>
+      <SettingsRow
+        title={gt`Private provider (fenced)`}
+        valueSource={
+          !locked && (
+            <MatchingPrivacySync
+              environmentId={environmentId}
+              title={gt`Private provider (fenced)`}
+              toggle={{ kind: "provider", instanceId, driver }}
+              value={isPrivate}
+            />
+          )
+        }
+        description={gt`Private providers automatically lock conversations. Turning this off keeps existing private conversations locked.`}
+        control={
+          <Switch
+            checked={isPrivate}
+            disabled={locked}
+            onCheckedChange={(checked) => toggle("private", Boolean(checked))}
+            aria-label={gt`Private provider fencing for ${{ provider: displayName }}`}
+          />
+        }
+      />
+      {isPrivate && !isolatesTools && (
+        <SettingsRow
+          title={trustLabel}
+          valueSource={
+            !locked && (
+              <MatchingPrivacySync
+                environmentId={environmentId}
+                title={trustLabel}
+                toggle={{ kind: "tools", instanceId, driver }}
+                value={trusted}
+              />
+            )
+          }
+          description={gt`Required for fenced conversations with this provider. Tools loaded by the provider, project or plugins can send data outside P3’s control. P3 still filters the tools it supplies.`}
+          control={
+            <Switch
+              checked={trusted}
+              disabled={locked}
+              onCheckedChange={(checked) => toggle("tools", Boolean(checked))}
+              aria-label={trustLabel}
+            />
+          }
+        />
+      )}
+    </>
+  );
+}
 
 const NO_PROJECTS: ReadonlyArray<{
   readonly id: ProjectId;
@@ -627,6 +724,13 @@ export function ProviderInstanceDetail({
             }
           />
         ) : null}
+        <ProviderPrivacySettingsRow
+          environmentId={environmentId}
+          instanceId={instanceId}
+          displayName={name}
+          driver={instance.driver}
+          disabled={readOnly}
+        />
       </SettingsSection>
 
       <SettingsSection title={gt`Launch settings`} {...inertWhenReadOnly}>

@@ -15,7 +15,7 @@ import {
 import "~/index.css";
 import { render } from "../../../test/render";
 import { McpServerPrivacyButton } from "./ToolsSettingsPanel";
-import { ProviderPrivacySettingsRow } from "./ProviderInstanceCard";
+import { ProviderPrivacySettingsRow } from "./ProviderInstanceDetail";
 import { page } from "vite-plus/test/browser";
 import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts/settings";
 import type { ServerProvider } from "@t3tools/contracts/server";

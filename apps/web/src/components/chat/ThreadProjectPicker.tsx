@@ -12,6 +12,7 @@ import { useState } from "react";
 import { useOrderWhileOpen } from "../../hooks/useOrderWhileOpen";
 import { reportProjectFailure, useProjectPin } from "../../hooks/useProjectGroupUpdate";
 import { readProject, useProject } from "../../state/entities";
+import { refreshFencingSnapshot } from "../../state/fencing";
 import { projectEnvironment } from "../../state/projects";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { environmentThreadShells } from "../../state/threads";
@@ -56,6 +57,7 @@ export function ThreadProjectPicker(props: {
       reportProjectFailure(gt`Could not change the workspace.`, result, m);
       return;
     }
+    void refreshFencingSnapshot(thread.environmentId);
     toastManager.add({
       type: "success",
       title: gt`Thread moved`,
