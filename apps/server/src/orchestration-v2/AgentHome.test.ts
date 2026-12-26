@@ -38,7 +38,13 @@ import { ServerConfig } from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
-import { makeInbox, start } from "./HermesHome.ts";
+import { makeInbox, makeReconciler, start } from "./AgentHome.ts";
+import {
+  bindAgentHome,
+  disableAgentHome,
+  listAgentHomes,
+  postAgentHomeReport,
+} from "./AgentHomeStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
@@ -89,6 +95,7 @@ const makeLayer = ({ adapter = makeAdapter(instanceId), runEffectWorker = false 
       },
     ),
     NodeServices.layer,
+    NodeCrypto.layer,
   );
 };
 
@@ -210,7 +217,7 @@ it.live(
           prompts[0]!.includes(quoted),
           "the first reply needs every complete report in order",
         );
-        assert.notInclude(prompts[1]!, "Earlier Hermes Home reports");
+        assert.notInclude(prompts[1]!, "Earlier Agent Home reports");
         assert.notInclude(prompts[1]!, "87619");
       }).pipe(Effect.provide(makeLayer({ adapter, runEffectWorker: true })));
     }).pipe(
@@ -441,7 +448,7 @@ it.effect("logs a bad project on bind and preserves Home after a local move", ()
     );
     const warning = yield* Deferred.make<unknown>();
     const logger = Logger.make(({ message }) => {
-      if (Array.isArray(message) && String(message[0]).startsWith("Hermes Home delivery paused")) {
+      if (Array.isArray(message) && String(message[0]).startsWith("Agent Home delivery paused")) {
         Deferred.doneUnsafe(warning, Exit.succeed(message[1]));
       }
     });
@@ -450,7 +457,10 @@ it.effect("logs a bad project on bind and preserves Home after a local move", ()
       Effect.provide(Logger.layer([logger])),
       Effect.scoped,
     );
-    assert.deepEqual(detail, { reason: "Home thread project does not match binding" });
+    assert.deepEqual(detail, {
+      slot: "hermes-home",
+      reason: "Home thread project does not match binding",
+    });
     assert.isUndefined((yield* projections.getThreadShell(threadId))?.hermesHome);
 
     // Bind against projectA, then move the thread to projectB on the same host.
@@ -894,5 +904,265 @@ it.effect(
         });
         assert.deepEqual(yield* readHomeReports(threadId, MessageId.make("r2-msg")), ["Report 2"]);
       }
+    }).pipe(Effect.provide(makeLayer())),
+);
+
+it.effect(
+  "reconciles multiple Agent Homes alongside legacy hermes-home, isolates broken bindings, and hot-reloads CLI changes",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const stateDir = yield* fs.makeTempDirectoryScoped();
+      yield* fs.writeFileString(path.join(stateDir, "statev2.sqlite"), "");
+
+      const createThread = (id: string, project: string) =>
+        orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(`create:${id}`),
+          threadId: ThreadId.make(id),
+          projectId: ProjectId.make(project),
+          title: id,
+          modelSelection,
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+
+      const legacyThread = ThreadId.make("thread:legacy-bot");
+      const alphaThread = ThreadId.make("thread:alpha-bot");
+      const betaThread = ThreadId.make("thread:beta-bot");
+      const project = ProjectId.make("project:multi-bot");
+      yield* createThread(legacyThread, project);
+      yield* createThread(alphaThread, project);
+      yield* createThread(betaThread, project);
+
+      // Legacy Hermes Home directory alongside generic agent-homes slots.
+      const legacyId = "70000000-1111-4111-8111-111111111111";
+      const legacyDir = path.join(stateDir, "hermes-home");
+      yield* fs.makeDirectory(path.join(legacyDir, legacyId), { recursive: true });
+      yield* fs.writeFileString(
+        path.join(legacyDir, "binding.json"),
+        JSON.stringify({
+          id: legacyId,
+          name: "Studio",
+          threadId: legacyThread,
+          projectId: project,
+          instanceId,
+          enabled: true,
+        }),
+      );
+      // Simulate an already-bound legacy thread lacking bindingId whose `home:bind:<id>` receipt already exists.
+      yield* orchestrator.dispatch({
+        type: "agent.home",
+        commandId: CommandId.make(`home:bind:${legacyId}`),
+        threadId: legacyThread,
+        projectId: project,
+        instanceId,
+        name: "Studio",
+        action: { type: "bind" },
+      });
+      assert.isUndefined((yield* projections.getThreadShell(legacyThread))?.hermesHome?.bindingId);
+
+      // Two new generic slots sharing the same provider instance and identical display name.
+      const alpha = yield* bindAgentHome({
+        stateDir,
+        slot: "alpha",
+        name: "Studio",
+        threadId: alphaThread,
+        projectId: project,
+        instanceId,
+      });
+      const beta = yield* bindAgentHome({
+        stateDir,
+        slot: "beta",
+        name: "OpenClaw",
+        threadId: betaThread,
+        projectId: project,
+        instanceId,
+      });
+
+      // Add a broken/malformed slot that must not stall healthy bots.
+      const brokenDir = path.join(stateDir, "agent-homes", "broken");
+      yield* fs.makeDirectory(brokenDir, { recursive: true });
+      yield* fs.writeFileString(path.join(brokenDir, "binding.json"), "{bad json");
+
+      yield* postAgentHomeReport({
+        homeDir: legacyDir,
+        channel: legacyThread,
+        text: "Legacy mail",
+      });
+      yield* postAgentHomeReport({
+        homeDir: alpha.directory,
+        channel: alphaThread,
+        text: "Alpha mail",
+      });
+      yield* postAgentHomeReport({
+        homeDir: beta.directory,
+        channel: betaThread,
+        text: "Beta mail",
+      });
+
+      const listed = yield* listAgentHomes(stateDir);
+      assert.equal(listed.length, 4);
+      const reconciler = yield* makeReconciler(stateDir);
+      yield* reconciler.tick();
+
+      // Legacy Home was adopted with bindingId and received its mail without duplicates.
+      assert.equal(
+        (yield* projections.getThreadShell(legacyThread))?.hermesHome?.bindingId,
+        legacyId,
+      );
+      assert.equal(
+        (yield* projections.getThreadShell(alphaThread))?.hermesHome?.bindingId,
+        alpha.binding.id,
+      );
+      assert.equal(
+        (yield* projections.getThreadShell(betaThread))?.hermesHome?.bindingId,
+        beta.binding.id,
+      );
+      assert.deepEqual(
+        (yield* projections.getThreadProjection(legacyThread)).messages
+          .filter((m) => m.role === "assistant")
+          .map((m) => m.text),
+        ["Legacy mail"],
+      );
+      assert.deepEqual(
+        (yield* projections.getThreadProjection(alphaThread)).messages
+          .filter((m) => m.role === "assistant")
+          .map((m) => m.text),
+        ["Alpha mail"],
+      );
+      assert.deepEqual(
+        (yield* projections.getThreadProjection(betaThread)).messages
+          .filter((m) => m.role === "assistant")
+          .map((m) => m.text),
+        ["Beta mail"],
+      );
+
+      // Hot-disable alpha without restarting; beta stays active and legacy stays active.
+      yield* disableAgentHome({ stateDir, slot: "alpha" });
+      yield* reconciler.tick();
+      assert.isUndefined((yield* projections.getThreadShell(alphaThread))?.hermesHome);
+      assert.ok((yield* projections.getThreadShell(betaThread))?.hermesHome);
+      assert.ok((yield* projections.getThreadShell(legacyThread))?.hermesHome);
+    }).pipe(Effect.provide(makeLayer())),
+);
+
+it.effect(
+  "isolates retired bindings from newly rebound Homes and scopes report context by bindingId",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const stateDir = yield* fs.makeTempDirectoryScoped();
+      yield* fs.writeFileString(path.join(stateDir, "statev2.sqlite"), "");
+
+      const threadId = ThreadId.make("thread:rebind-iso");
+      const projectId = ProjectId.make("project:rebind-iso");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-rebind-iso"),
+        threadId,
+        projectId,
+        title: "Home",
+        modelSelection,
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+
+      const first = yield* bindAgentHome({
+        stateDir,
+        slot: "first",
+        name: "First Bot",
+        threadId,
+        projectId,
+        instanceId,
+      });
+      yield* postAgentHomeReport({
+        homeDir: first.directory,
+        channel: threadId,
+        text: "Old bot report",
+      });
+      const reconciler = yield* makeReconciler(stateDir);
+      yield* reconciler.tick();
+
+      // Disable first binding and rebind the same thread to a fresh slot with a new UUID.
+      yield* disableAgentHome({ stateDir, slot: "first" });
+      yield* reconciler.tick();
+      assert.isUndefined((yield* projections.getThreadShell(threadId))?.hermesHome);
+
+      const second = yield* bindAgentHome({
+        stateDir,
+        slot: "second",
+        name: "Second Bot",
+        threadId,
+        projectId,
+        instanceId,
+      });
+      yield* postAgentHomeReport({
+        homeDir: second.directory,
+        channel: threadId,
+        text: "New bot report",
+      });
+      yield* reconciler.tick();
+
+      assert.equal(
+        (yield* projections.getThreadShell(threadId))?.hermesHome?.bindingId,
+        second.binding.id,
+      );
+
+      // Stale delivery or unbind from the retired binding is rejected.
+      const staleDelivery = yield* Effect.result(
+        orchestrator.dispatch({
+          type: "agent.home",
+          bindingId: first.binding.id,
+          commandId: CommandId.make(`home:report:${first.binding.id}:late`),
+          threadId,
+          projectId,
+          instanceId,
+          name: "First Bot",
+          action: { type: "deliver", text: "Late stale report" },
+        }),
+      );
+      assert.isTrue(staleDelivery._tag === "Failure");
+
+      // Next user reply sees only the active binding's reports, not the retired binding's reports.
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("rebind-reply-cmd"),
+        threadId,
+        messageId: MessageId.make("rebind-reply"),
+        text: "What's new?",
+        attachments: [],
+        dispatchMode: { type: "defer_start" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const transcript = yield* projections.getThreadProjection(threadId);
+      const replyItem = transcript.turnItems.find(
+        (item) => item.type === "user_message" && item.messageId === "rebind-reply",
+      )!;
+      const scopedReports = yield* projections.getThreadRecords(threadId, ["turnItems"], {
+        homeReportsBefore: replyItem.id,
+        homeReportBindingId: second.binding.id,
+      });
+      assert.deepEqual(
+        scopedReports.turnItems.flatMap((item) =>
+          item.type === "assistant_message" ? [item.text] : [],
+        ),
+        ["New bot report"],
+      );
     }).pipe(Effect.provide(makeLayer())),
 );

@@ -1,5 +1,6 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
+import { getAgentHome } from "./agentHome.ts";
 import { threadRuntimeCanArchive } from "./models.ts";
 import type { EnvironmentThreadShell } from "./shell.ts";
 import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
@@ -127,18 +128,20 @@ export interface BulkThreadActionsPlan {
 
 /**
  * A stopped or cancelled run and a scheduled check that said nothing have no result of their own
- * to mark unread, so the menus leave the action out after one.
+ * to mark unread, so the menus leave the action out after one. A Home report can still be marked
+ * unread even before any run completes.
  */
 export function canMarkThreadUnread(
   thread: Pick<EnvironmentThreadShell, "latestRun" | "runtime" | "source">,
 ): boolean {
+  if (!threadRuntimeCanArchive(thread.runtime)) return false;
+  if (getAgentHome(thread)?.deliveredAt) return true;
   const run = thread.latestRun;
   return (
     run?.completedAt != null &&
     run.status !== "interrupted" &&
     run.status !== "cancelled" &&
-    thread.source.latestRunQuiet !== true &&
-    threadRuntimeCanArchive(thread.runtime)
+    thread.source.latestRunQuiet !== true
   );
 }
 

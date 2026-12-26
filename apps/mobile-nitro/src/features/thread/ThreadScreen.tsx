@@ -1,3 +1,7 @@
+import {
+  canShareAgentHomeThreadWithGuest,
+  isAgentHomeThread,
+} from "@t3tools/client-runtime/state/agent-home";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { cutOffRun } from "@t3tools/client-runtime/state/thread-history-merge";
 import { hasPendingMergeBack } from "@t3tools/client-runtime/state/thread-workflows";
@@ -705,7 +709,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         }
       : {}),
   });
-  const canShareWithGuest = useCanShareWithGuest(environmentId);
+  const environmentAllowsGuestShare = useCanShareWithGuest(environmentId);
+  const canShareWithGuest = canShareAgentHomeThreadWithGuest(shell, environmentAllowsGuestShare);
   const { totalCount: linkedPullRequests, hasOverflow: hasLinkedPullRequestOverflow } =
     gitMenu.linkedPullRequests;
   const hasSubagents = useThreadHasSubagents(threadRef);
@@ -749,6 +754,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     canMoveThreads &&
     shell !== null &&
     !isProviderSubagent &&
+    !isAgentHomeThread(shell) &&
     shell.handoff?.state !== "departed" &&
     shell.handoff?.state !== "departing";
 

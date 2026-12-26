@@ -4,6 +4,10 @@ import {
   ungrouped,
   useSetThreadGroups,
 } from "../components/ThreadGroupDialog";
+import {
+  canShareAgentHomeThreadWithGuest,
+  isAgentHomeThread,
+} from "@t3tools/client-runtime/state/agent-home";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
@@ -181,10 +185,10 @@ export function useThreadActionMenu(input: {
         hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
         supports,
         snoozePresets,
-        canShareWithGuest: canShareWithGuest && !isFenced && !thread.source.hermesHome,
+        canShareWithGuest: !isFenced && canShareAgentHomeThreadWithGuest(thread, canShareWithGuest),
         canMoveWorkspace: canMoveThreadWorkspace(thread),
         canContinueElsewhere:
-          !thread.source.hermesHome &&
+          !isAgentHomeThread(thread) &&
           threadCanStartHandoff(thread.handoff) &&
           readCanMoveThreads(threadRef.environmentId),
         canTurnIntoProject: canTurnThreadIntoProject(threadRef),

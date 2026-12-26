@@ -1,4 +1,11 @@
-import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
+import {
+  agentHomeHasDuplicateNames,
+  canShareAgentHomeThreadWithGuest,
+  getAgentHome,
+  isAgentHomeThread,
+  isAgentHomeUnread,
+  selectAgentHomeThreads,
+} from "@t3tools/client-runtime/state/agent-home";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
@@ -1282,7 +1289,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? null
       : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
   const isHomeUnread = (thread: EnvironmentThreadShell) =>
-    threadShellKey(thread) !== routeRowThreadKey && hasUnseenCompletion(thread);
+    isAgentHomeUnread(thread, routeRowThreadKey);
   // The open draft's first send names its thread in place; a finalized draft reached by
   // navigation resolves through its redirect instead, and still reveals.
   const routeKeyInPlace = routeDraftThread?.promotedTo != null;
@@ -1338,16 +1345,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   } = widenedProjectScopeKeys === null
     ? chosenProjectScope
     : resolveProjectScope(widenedProjectScopeKeys);
-  const homes = threads
-    .filter(
-      (thread) =>
-        (scopedProjectKeys === null ||
-          scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)) &&
-        thread.source.hermesHome &&
-        thread.providerInstanceId === thread.source.hermesHome.instanceId &&
-        !thread.archivedAt,
-    )
-    .sort((a, b) => a.source.hermesHome!.name.localeCompare(b.source.hermesHome!.name));
+  const homes = selectAgentHomeThreads(threads, { scopedProjectKeys });
+  const duplicateHomeNames = agentHomeHasDuplicateNames(homes);
   const projectScopeKey = JSON.stringify([projectScopeKeys, excludedIds]);
   const changeEnvironmentFilter = useStableCallback((next: ReadonlySet<EnvironmentId>) => {
     const keys = filterSidebarProjectScopeKeysByEnvironment({
@@ -3506,12 +3505,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 isRunning: !threadRuntimeCanArchive(thread.runtime),
                 hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
                 canShareWithGuest:
-                  !thread.source.hermesHome &&
                   !isFenced &&
-                  appAtomRegistry.get(canShareWithGuestAtom(threadRef.environmentId)),
+                  canShareAgentHomeThreadWithGuest(
+                    thread,
+                    appAtomRegistry.get(canShareWithGuestAtom(threadRef.environmentId)),
+                  ),
                 canMoveWorkspace: canMoveThreadWorkspace(thread),
                 canContinueElsewhere:
-                  !thread.source.hermesHome &&
+                  !isAgentHomeThread(thread) &&
                   threadCanStartHandoff(thread.handoff) &&
                   readCanMoveThreads(threadRef.environmentId),
                 canTurnIntoProject: canTurnThreadIntoProject(threadRef),
@@ -3991,10 +3992,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 {agentsExpanded && (
                   <div className="mb-2 max-h-[30dvh] overflow-y-auto">
                     {homes.map((thread) => {
+                      const home = getAgentHome(thread)!;
                       const connected = connectedEnvironmentIds.includes(thread.environmentId);
                       const label = environmentLabelById.get(thread.environmentId);
                       const selected = threadShellKey(thread) === routeRowThreadKey;
                       const unread = isHomeUnread(thread);
+                      const subtitle =
+                        duplicateHomeNames.has(home.name) && label ? label : gt`Home`;
                       return (
                         <button
                           type="button"
@@ -4020,8 +4024,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               connected ? "bg-success" : "bg-sidebar-muted-foreground",
                             )}
                           />
-                          <span className="truncate">{thread.source.hermesHome!.name}</span>
-                          <span className="ml-auto truncate text-2xs text-sidebar-muted-foreground">{gt`Home`}</span>
+                          <span className="truncate">{home.name}</span>
+                          <span className="ml-auto truncate text-2xs text-sidebar-muted-foreground">
+                            {subtitle}
+                          </span>
                           {unread && (
                             <span
                               className="size-2 shrink-0 rounded-full bg-primary"

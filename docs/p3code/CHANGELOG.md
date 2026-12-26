@@ -9,6 +9,7 @@ For the core rule behind hard blocks vs. user warnings, see [`FENCING_PHILOSOPHY
 
 ## 2026-12-26
 
+- Generalized Hermes Home into multi-bot **Agent Home** ([`AGENT_HOME.md`](./AGENT_HOME.md)): a single P3 server can now host multiple bot mailboxes under `agent-homes/<slot>/` alongside legacy `hermes-home/` hosts with zero migration, hot-reloads binding changes without restarting, adds the host-local `t3 agent bind / list / post / disable` CLI, isolates retired bindings by UUID, and brings the **Agents** section and report-only unread controls to both mobile clients.
 - A Codex update requested through Update now or Update all waits for active work to finish and retries automatically. Other providers can update while it waits. The queue lasts until the P3 Code server stops.
 
 - Fixed a startup crash when the sidebar loaded its first thread (`chosenScopeProjectKeys` after upstream sidebar refactor) and removed an unused `useMessages()` call in `PullRequestGuideTab`.

@@ -937,7 +937,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.model-selection.set":
     case "provider-session.detach":
     case "message.dispatch":
-    case "hermes.home":
+    case "agent.home":
     case "notification.delivery.accept":
     case "prepared-run.release":
     case "prepared-run.progress":
@@ -6451,12 +6451,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
           ),
         );
-      const delivery = shell?.hermesHome?.deliveredAt;
-      let latest = shell === null ? null : latestResultCompletedAt(shell);
-      if (delivery) {
-        const report = DateTime.makeUnsafe(delivery);
-        latest = latest ? DateTime.max(latest, report) : report;
-      }
+      const latest = shell === null ? null : latestResultCompletedAt(shell);
       if (latest === null) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
@@ -12786,7 +12781,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       const next = command.handoff?.state ?? null;
       if (thread.hermesHome && next !== null && next !== "failed") {
-        return yield* reject("Disable Hermes Home before moving this thread to another machine.");
+        return yield* reject("Disable Agent Home before moving this thread to another machine.");
       }
       if (next === "departing" && projection.runs.length > 0) {
         return yield* reject("A thread moves only while no turn runs or waits on it.");
@@ -20117,9 +20112,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* recordSubagentFollowup(dispatched, events).pipe(mapDispatchError(command));
         break;
       }
-      case "hermes.home": {
+      case "agent.home": {
         const thread = yield* findThread(command.threadId);
-        const { action, threadId, instanceId } = command;
+        const { action, threadId, instanceId, bindingId } = command;
         const now = yield* DateTime.now;
         const refuseHome = (cause: string) =>
           new OrchestratorDispatchError({
@@ -20152,11 +20147,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         if (thread.hermesHome && thread.hermesHome.instanceId !== instanceId) {
           return yield* refuseHome("Home is bound to another provider");
         }
+        if (
+          thread.hermesHome?.bindingId !== undefined &&
+          bindingId !== undefined &&
+          thread.hermesHome.bindingId !== bindingId
+        ) {
+          return yield* refuseHome("Home is bound to another mailbox");
+        }
         if (action.type === "deliver" && !thread.hermesHome) {
           return yield* refuseHome("Home thread is no longer bound");
         }
         const emitEvent = emit(events, command);
         const common = { threadId, providerInstanceId: instanceId, occurredAt: now };
+        const effectiveBindingId = bindingId ?? thread.hermesHome?.bindingId;
         const hermesHome =
           action.type === "unbind"
             ? undefined
@@ -20167,6 +20170,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   action.type === "deliver"
                     ? DateTime.formatIso(now)
                     : (thread.hermesHome?.deliveredAt ?? null),
+                ...(effectiveBindingId !== undefined ? { bindingId: effectiveBindingId } : {}),
               };
         yield* emitEvent({
           ...common,
@@ -20697,9 +20701,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           if (command.type === "message.dispatch" && command.steerFollowUpOfRunId !== undefined) {
             return yield* cause;
           }
-          // The local gateway retries the same file after a transient failure
+          // The local mailbox retries the same file after a transient failure
           // or unarchive. Only an accepted receipt should consume that key.
-          if (command.type === "hermes.home") return yield* cause;
+          if (command.type === "agent.home") return yield* cause;
           const rejectedAt = yield* DateTime.now;
           const receipt = yield* eventSink
             .commitRejectedCommand({

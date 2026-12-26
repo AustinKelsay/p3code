@@ -1586,7 +1586,7 @@ it.effect("rejects a guest snapshot when the link expires and Home binds during 
       yield* Deferred.await(started);
       yield* TestClock.adjust("25 hours");
       yield* orchestrator.dispatch({
-        type: "hermes.home",
+        type: "agent.home",
         commandId: CommandId.make("bind-after-expiry"),
         threadId,
         projectId: ProjectId.make("project:guest-share-service"),

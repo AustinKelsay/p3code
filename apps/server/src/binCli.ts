@@ -16,6 +16,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import packageJson from "../package.json" with { type: "json" };
 import type { acpMcpBridgeCommand, acpMcpCallCommand } from "./cli/acpMcpBridge.ts";
+import type { agentCommand } from "./cli/agent.ts";
 import type { appCommand } from "./cli/app.ts";
 import type { authCommand } from "./cli/auth.ts";
 import type { browserCommand } from "./cli/browser.ts";
@@ -129,6 +130,7 @@ type LoadedCliSubcommand =
   | typeof environmentCommand
   | typeof mcpCommand
   | typeof browserCommand
+  | typeof agentCommand
   | typeof projectCommand
   | typeof threadCommand
   | typeof feedbackCommand
@@ -223,6 +225,11 @@ function makeSubcommandEntries(
       name: "browser",
       description: "Open pages in T3's browser and set it up on this host.",
       load: () => import("./cli/browser.ts").then((m) => m.browserCommand),
+    },
+    {
+      name: "agent",
+      description: "Bind, list, disable, and post reports to host-local Agent Homes.",
+      load: () => import("./cli/agent.ts").then((m) => m.agentCommand),
     },
     {
       name: "project",

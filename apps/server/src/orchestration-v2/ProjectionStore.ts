@@ -686,6 +686,7 @@ export interface ProjectionRecordFilter {
   readonly fullHandoffOmittingItemId?: TurnItemId;
   readonly turnItemId?: TurnItemId;
   readonly homeReportsBefore?: TurnItemId;
+  readonly homeReportBindingId?: string;
   readonly homeContextBoundary?: number;
   readonly homeSlashCommands?: ReadonlyArray<MessageId>;
   readonly turnItemRunId?: RunId;
@@ -5437,7 +5438,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           filter?.homeReportsBefore === undefined
             ? sql``
             : sql`
-          AND run_id IS NULL AND type = 'assistant_message' AND turn_item_id GLOB 'home:report:*'
+          AND run_id IS NULL AND type = 'assistant_message'
+          AND ${
+            filter.homeReportBindingId === undefined
+              ? sql`turn_item_id GLOB 'home:report:*'`
+              : sql`substr(turn_item_id, 1, ${`home:report:${filter.homeReportBindingId}:`.length}) = ${`home:report:${filter.homeReportBindingId}:`}`
+          }
           AND ordinal < (SELECT ordinal FROM orchestration_v2_projection_turn_items
             WHERE thread_id = ${threadId} AND turn_item_id = ${filter.homeReportsBefore})
           AND ordinal > COALESCE((

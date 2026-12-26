@@ -1,3 +1,7 @@
+import {
+  canShareAgentHomeThreadWithGuest,
+  isAgentHomeThread,
+} from "@t3tools/client-runtime/state/agent-home";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
@@ -497,7 +501,7 @@ export function CommandPalette(props: {
           run: () => runCommand(command),
         })),
       );
-      if (canShareWithGuest) {
+      if (canShareAgentHomeThreadWithGuest(activeThread, canShareWithGuest)) {
         actions.push({
           key: "shareWithGuest",
           kind: "action",
@@ -524,6 +528,7 @@ export function CommandPalette(props: {
       if (
         canMoveThreads &&
         activeThread != null &&
+        !isAgentHomeThread(activeThread) &&
         threadCanStartHandoff(activeThread.handoff) &&
         threadRuntimeCanArchive(activeThread.runtime)
       ) {

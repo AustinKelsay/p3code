@@ -3,6 +3,10 @@ import { ThreadGroupTint } from "./ThreadGroupEditSheet.tsx";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { issueChoiceLabels } from "@t3tools/client-runtime/issue-presentation";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
+import {
+  canShareAgentHomeThreadWithGuest,
+  isAgentHomeThread,
+} from "@t3tools/client-runtime/state/agent-home";
 import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
 import {
   formatWorkingDurationLabel,
@@ -1488,6 +1492,7 @@ function ThreadListRowView(props: ThreadRowData) {
     const canContinueElsewhere =
       handoffPermitted &&
       offersLinkedEnvironments(config) &&
+      !isAgentHomeThread(thread) &&
       thread.handoff?.state !== "departed" &&
       thread.handoff?.state !== "departing";
     const canGroupThreads = canOperate && config?.settings.threadGroupsEnabled === true;
@@ -1505,7 +1510,10 @@ function ThreadListRowView(props: ThreadRowData) {
       snoozeEntries,
       canMoveUp: item.canMoveUp,
       canMoveDown: item.canMoveDown,
-      canShareWithGuest: canShareWithGuest(sharePermitted, config),
+      canShareWithGuest: canShareAgentHomeThreadWithGuest(
+        thread,
+        canShareWithGuest(sharePermitted, config),
+      ),
       canMoveWorkspace,
       canContinueElsewhere,
       canTurnIntoProject:

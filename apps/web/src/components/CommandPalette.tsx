@@ -1,3 +1,4 @@
+import { canShareAgentHomeThreadWithGuest } from "@t3tools/client-runtime/state/agent-home";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
@@ -1808,7 +1809,10 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  if (activeThread !== null && canShareActiveThreadWithGuest && !activeThread.source.hermesHome) {
+  if (
+    activeThread !== null &&
+    canShareAgentHomeThreadWithGuest(activeThread, canShareActiveThreadWithGuest)
+  ) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
     actionItems.push({
       kind: "action",

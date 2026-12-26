@@ -51,6 +51,106 @@ const SHELF_LABELS = {
 const SIDEBAR_EDGE_INSET = 18.5;
 export const SHELF_MIN_HEIGHT = 32;
 
+export function AgentHomesHeader(props: {
+  readonly count: number;
+  readonly expanded: boolean;
+  readonly hasUnread: boolean;
+  readonly onToggle: () => void;
+  readonly sidebarPane?: boolean;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const color = props.sidebarPane === true ? theme.drawerForegroundMuted : theme.muted;
+  return (
+    <Pressable
+      onPress={props.onToggle}
+      layout={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        minHeight: SHELF_MIN_HEIGHT,
+        paddingLeft: props.sidebarPane === true ? SIDEBAR_EDGE_INSET : 20,
+        paddingRight: props.sidebarPane === true ? SIDEBAR_EDGE_INSET : 20,
+      }}
+    >
+      <Text
+        fontSize={13}
+        fontWeight="medium"
+        color={color}
+        numberOfLines={1}
+        iosRenderer="core-text"
+        layout={{ flex: 1 }}
+      >
+        {m(msg`Agents`)}
+      </Text>
+      {!props.expanded && props.hasUnread ? (
+        <View
+          layout={{ width: 8, height: 8 }}
+          style={{ background: theme.primary, cornerRadius: 4 }}
+        />
+      ) : null}
+      <Text fontSize={13} color={color}>
+        {String(props.count)}
+      </Text>
+      <Icon name={props.expanded ? "chevron.down" : "chevron.right"} size={12} color={color} />
+    </Pressable>
+  );
+}
+
+export function AgentHomeRow(props: {
+  readonly name: string;
+  readonly subtitle: string;
+  readonly connected: boolean;
+  readonly selected: boolean;
+  readonly unread: boolean;
+  readonly onPress: () => void;
+  readonly sidebarPane?: boolean;
+}) {
+  const theme = useTheme();
+  const sidebarPane = props.sidebarPane === true;
+  const titleColor = sidebarPane ? theme.drawerForeground : theme.foreground;
+  const mutedColor = sidebarPane ? theme.drawerForegroundMuted : theme.muted;
+  const inset = sidebarPane ? SIDEBAR_EDGE_INSET : 20;
+  return (
+    <Pressable
+      onPress={props.onPress}
+      layout={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        minHeight: 36,
+        paddingLeft: inset,
+        paddingRight: inset,
+      }}
+      style={props.selected ? { background: themeColorWithAlpha(theme.primary, 0.12) } : undefined}
+    >
+      <View
+        layout={{ width: 6, height: 6 }}
+        style={{ background: props.connected ? theme.online : mutedColor, cornerRadius: 3 }}
+      />
+      <Text
+        fontSize={14}
+        fontWeight={props.unread ? "semibold" : "regular"}
+        color={titleColor}
+        numberOfLines={1}
+        iosRenderer="core-text"
+        layout={{ flex: 1 }}
+      >
+        {props.name}
+      </Text>
+      <Text fontSize={12} color={mutedColor} numberOfLines={1} iosRenderer="core-text">
+        {props.subtitle}
+      </Text>
+      {props.unread ? (
+        <View
+          layout={{ width: 8, height: 8 }}
+          style={{ background: theme.primary, cornerRadius: 4 }}
+        />
+      ) : null}
+    </Pressable>
+  );
+}
+
 /** apps/mobile's ThreadListShelfHeader: a label, the shelf's count, and a disclosure chevron. */
 export function ShelfHeader(props: {
   readonly kind: keyof typeof SHELF_LABELS;

@@ -1,3 +1,4 @@
+import { canShareAgentHomeThreadWithGuest } from "@t3tools/client-runtime/state/agent-home";
 import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { threadCanChangeProject } from "@t3tools/client-runtime/state/peerLinks";
@@ -582,7 +583,7 @@ function OpenCommandPaletteContent() {
           run: () => runCommand(command),
         })),
       );
-      if (shareWithGuestAllowed) {
+      if (canShareAgentHomeThreadWithGuest(activeThread, shareWithGuestAllowed)) {
         actions.push({
           key: "shareWithGuest",
           kind: "action",
