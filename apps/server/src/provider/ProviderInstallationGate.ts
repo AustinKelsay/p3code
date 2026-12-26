@@ -62,7 +62,7 @@ export class ProviderInstallationGate extends Context.Service<
       installation?: LocatedInstallation | null,
       options?: {
         readonly drainTimeout: Duration.Input;
-        readonly onTimeout: Effect.Effect<A, E, R>;
+        readonly onTimeout: (whenIdle: Effect.Effect<void>) => Effect.Effect<A, E, R>;
       },
     ) => Effect.Effect<A, E, R>;
     /** Names the installation an instance runs, so `execute` can wait for another server's update. */
@@ -162,7 +162,7 @@ export const make = (marker: InstallingMarker) => {
     installation?: LocatedInstallation | null,
     options?: {
       readonly drainTimeout: Duration.Input;
-      readonly onTimeout: Effect.Effect<A, E, R>;
+      readonly onTimeout: (whenIdle: Effect.Effect<void>) => Effect.Effect<A, E, R>;
     },
   ) {
     // A stable order keeps two updates that share instances from deadlocking.
@@ -170,18 +170,28 @@ export const make = (marker: InstallingMarker) => {
     return yield* Effect.scoped(
       Effect.gen(function* () {
         for (const gate of instanceGates) yield* gate.turnstile.takeScoped(1);
-        const drain = Effect.gen(function* () {
-          for (const gate of instanceGates) yield* gate.room.takeScoped(ROOM_PERMITS);
-          // No launch can register another session while all rooms are held. Wake every idle
-          // check before waiting, so a busy session doesn't delay teardown of its siblings.
+        const releaseSessions = Effect.gen(function* () {
+          // Wake every idle check before waiting, so a busy session doesn't delay teardown of its siblings.
           const sessions = instanceGates.flatMap((gate) => [...gate.sessions]);
           for (const session of sessions)
             yield* Deferred.succeed(session.requestIdleRelease, undefined);
           for (const session of sessions) yield* Deferred.await(session.closed);
         });
+        const drain = Effect.gen(function* () {
+          for (const gate of instanceGates) yield* gate.room.takeScoped(ROOM_PERMITS);
+          yield* releaseSessions;
+        });
         if (options !== undefined) {
-          if (Option.isNone(yield* drain.pipe(Effect.timeoutOption(options.drainTimeout))))
-            return yield* options.onTimeout;
+          if (Option.isNone(yield* drain.pipe(Effect.timeoutOption(options.drainTimeout)))) {
+            // Wait outside the exclusive gate, without holding one account while another is busy.
+            // New work can start meanwhile, so a retry must acquire the gate again.
+            const whenIdle = Effect.forEach(
+              instanceGates,
+              (gate) => gate.room.withPermits(ROOM_PERMITS)(Effect.void),
+              { concurrency: "unbounded", discard: true },
+            ).pipe(Effect.andThen(releaseSessions));
+            return yield* options.onTimeout(whenIdle);
+          }
         } else {
           yield* drain;
         }

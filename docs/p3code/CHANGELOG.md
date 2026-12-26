@@ -9,6 +9,8 @@ For the core rule behind hard blocks vs. user warnings, see [`FENCING_PHILOSOPHY
 
 ## 2026-12-26
 
+- A Codex update requested through Update now or Update all waits for active work to finish and retries automatically. Other providers can update while it waits. The queue lasts until the P3 Code server stops.
+
 - Fixed a startup crash when the sidebar loaded its first thread (`chosenScopeProjectKeys` after upstream sidebar refactor) and removed an unused `useMessages()` call in `PullRequestGuideTab`.
 - Added multi-environment **Apply to all** sync for Private text generation models, Private provider / native tool trust toggles, and Private/Cloud MCP server toggles.
 

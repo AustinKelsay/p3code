@@ -16,15 +16,6 @@ import type {
   LocatedInstallation,
 } from "./ProviderInstallationGate.ts";
 
-export interface ProviderMaintenanceCommandCoordinatorShape<E> {
-  readonly withCommandLock: <A, R>(input: {
-    readonly targetKey: string;
-    readonly lockKey: string;
-    readonly onQueued?: Effect.Effect<void, E, R>;
-    readonly run: Effect.Effect<A, E, R>;
-  }) => Effect.Effect<A, E, R>;
-}
-
 class MachineLockError extends Schema.TaggedError<MachineLockError>()("MachineLockError", {
   held: Schema.Boolean,
   cause: Schema.Defect(),
@@ -182,28 +173,23 @@ export const makeProviderMaintenanceCommandCoordinator = Effect.fn(
       return next;
     });
 
-  const withCommandLock: ProviderMaintenanceCommandCoordinatorShape<E>["withCommandLock"] =
-    Effect.fn("providerMaintenanceCommandCoordinator.withCommandLock")(function* ({
-      targetKey,
-      lockKey,
-      onQueued,
-      run,
-    }) {
-      return yield* Effect.acquireUseRelease(
-        acquireTarget(targetKey),
-        (acquired) =>
-          acquired
-            ? (onQueued ?? Effect.void).pipe(
-                Effect.andThen(locks.withLock(lockKey, withMachineLock(lockKey, run))),
-              )
-            : Effect.fail(input.makeAlreadyRunningError(targetKey)),
-        (acquired) => (acquired ? releaseTarget(targetKey) : Effect.void),
-      );
-    });
+  // A queued update keeps its target reserved but yields the shared package manager
+  // to other installations until the provider is idle.
+  const withTarget = Effect.fn("providerMaintenanceCommandCoordinator.withTarget")(function* <A, R>(
+    targetKey: string,
+    run: Effect.Effect<A, E, R>,
+  ) {
+    return yield* Effect.acquireUseRelease(
+      acquireTarget(targetKey),
+      (acquired) => (acquired ? run : Effect.fail(input.makeAlreadyRunningError(targetKey))),
+      (acquired) => (acquired ? releaseTarget(targetKey) : Effect.void),
+    );
+  });
 
-  return {
-    withCommandLock,
-  } satisfies ProviderMaintenanceCommandCoordinatorShape<E>;
+  const withCommandLock = <A, R>(lockKey: string, run: Effect.Effect<A, E, R>) =>
+    locks.withLock(lockKey, withMachineLock(lockKey, run));
+
+  return { withTarget, withCommandLock };
 });
 
 const INSTALLING_STALE_MS = 20_000;
