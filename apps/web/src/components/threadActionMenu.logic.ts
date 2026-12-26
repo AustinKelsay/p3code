@@ -30,6 +30,7 @@ export type ThreadActionMenuId =
   | "mark-unread"
   | "organize"
   | "hand-off"
+  | "agent-home"
   | "share-guest"
   | "move-workspace"
   | "continue-elsewhere"
@@ -138,6 +139,8 @@ export interface ThreadActionMenuState {
     readonly titleRegeneration: boolean;
   };
   readonly snoozePresets: ReadonlyArray<SnoozePreset>;
+  /** Whether this thread is currently bound as an Agent Home. */
+  readonly isAgentHome?: boolean;
   /** Guest links need their own grant, so the caller checks it instead of `canOperate`. */
   readonly canShareWithGuest?: boolean;
   /** The thread's machine offers links, this client may move threads, and no move is under way. */
@@ -175,6 +178,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "new-thread-on-branch",
     "project-settings",
     "mark-unread",
+    "agent-home",
     "share-guest",
     "copy",
     "copy-path",
@@ -470,6 +474,12 @@ export function buildSidebarThreadMenuItems(
           },
         ]
       : []),
+    {
+      id: "agent-home" as const,
+      label: state.isAgentHome
+        ? resolve(msg("Manage Agent Home…"))
+        : resolve(msg("Set up Agent Home…")),
+    },
     ...(state.canShareWithGuest
       ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest…")) }]
       : []),
@@ -644,6 +654,13 @@ export function buildThreadActionMenuItems(
     ...(state.hasCompletedRun && !state.isRunning
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")), icon: "mail-open" }]
       : []),
+    {
+      id: "agent-home" as const,
+      label: state.isAgentHome
+        ? resolve(msg("Manage Agent Home…"))
+        : resolve(msg("Set up Agent Home…")),
+      icon: "bot",
+    },
     ...(state.canShareWithGuest
       ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest")), icon: "user-plus" }]
       : []),

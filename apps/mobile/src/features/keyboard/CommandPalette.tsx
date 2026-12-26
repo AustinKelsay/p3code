@@ -1,7 +1,12 @@
 import {
+  buildAgentHomeBindCommand,
+  buildAgentHomeDisableCommand,
   canShareAgentHomeThreadWithGuest,
+  getAgentHome,
   isAgentHomeThread,
+  slugifyAgentHomeSlot,
 } from "@t3tools/client-runtime/state/agent-home";
+import * as Clipboard from "expo-clipboard";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
@@ -30,6 +35,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Alert,
   KeyboardAvoidingView,
   Modal,
   Pressable,
@@ -501,6 +507,34 @@ export function CommandPalette(props: {
           run: () => runCommand(command),
         })),
       );
+      if (activeThread != null) {
+        const home = getAgentHome(activeThread);
+        const slot = slugifyAgentHomeSlot(home?.name ?? activeThread.title);
+        actions.push({
+          key: "agentHome",
+          kind: "action",
+          title: home ? gt`Manage Agent Home` : gt`Set up Agent Home`,
+          searchTerms: ["agent", "home", "bot", "mailbox", "openclaw", "hermes", "bind"],
+          run: () => {
+            const command = home
+              ? buildAgentHomeDisableCommand(slot)
+              : buildAgentHomeBindCommand({
+                  slot,
+                  name: activeThread.title,
+                  threadId: activeThread.id,
+                  projectId: activeThread.projectId,
+                  instanceId: activeThread.providerInstanceId,
+                });
+            void Clipboard.setStringAsync(command).catch(() => undefined);
+            Alert.alert(
+              home ? gt`Agent Home command copied` : gt`Agent Home setup command copied`,
+              home
+                ? gt`Run on the bot host to disable this Agent Home:\n\n${{ command }}`
+                : gt`Run on the bot host to bind this thread as an Agent Home:\n\n${{ command }}`,
+            );
+          },
+        });
+      }
       if (canShareAgentHomeThreadWithGuest(activeThread, canShareWithGuest)) {
         actions.push({
           key: "shareWithGuest",

@@ -33,6 +33,8 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import { ServerConfig } from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -1165,4 +1167,182 @@ it.effect(
         ["New bot report"],
       );
     }).pipe(Effect.provide(makeLayer())),
+);
+
+it.live(
+  "delivers proactive reports from openclaw-p3/post.mjs and routes replies through openclaw-p3/acp-bridge.mjs over real ACP stdio",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const tmpDir = yield* fs.makeTempDirectoryScoped();
+      const stateDir = path.join(tmpDir, "userdata");
+      yield* fs.makeDirectory(stateDir, { recursive: true });
+      yield* fs.writeFileString(path.join(stateDir, "statev2.sqlite"), "");
+
+      const repoRoot = path.resolve(import.meta.dirname, "../../../..");
+      const bridgePath = path.join(repoRoot, "integrations/openclaw-p3/acp-bridge.mjs");
+      const postPath = path.join(repoRoot, "integrations/openclaw-p3/post.mjs");
+      const callsLog = path.join(tmpDir, "openclaw-calls.jsonl");
+      const mockBin = path.join(tmpDir, "mock-openclaw.mjs");
+
+      yield* fs.writeFileString(
+        mockBin,
+        `#!${process.execPath}
+import { appendFileSync } from "node:fs";
+const chunks = [];
+for await (const chunk of process.stdin) chunks.push(chunk);
+const prompt = Buffer.concat(chunks).toString("utf8");
+appendFileSync(${JSON.stringify(callsLog)}, JSON.stringify({ argv: process.argv.slice(2), prompt }) + "\\n");
+process.stdout.write("OpenClaw reply: " + (prompt.includes("99421") ? "saw checksum 99421" : "steady"));
+`,
+      );
+      yield* fs.chmod(mockBin, 0o755);
+
+      const bot = ProviderInstanceId.make("openclaw-e2e");
+      const adapter = yield* makeAcpRegistryAdapter({
+        instanceId: bot,
+        settings: yield* decodeAcpSettings({
+          source: "local",
+          commandPath: process.execPath,
+          commandArgs: [
+            bridgePath,
+            "--bin",
+            mockBin,
+            "--agent",
+            "ops",
+            "--session-key",
+            "agent:ops:home",
+          ],
+        }),
+        selfInvocation: yield* resolveSelfInvocation(),
+        environment: {},
+      });
+
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const threadId = ThreadId.make("thread:openclaw-home");
+        const projectId = ProjectId.make("project:openclaw-home");
+
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("create-openclaw"),
+          threadId,
+          projectId,
+          title: "OpenClaw",
+          modelSelection: { instanceId: bot, model: "default" },
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+
+        const bound = yield* bindAgentHome({
+          stateDir,
+          slot: "openclaw",
+          name: "OpenClaw",
+          threadId,
+          projectId,
+          instanceId: bot,
+        });
+
+        // Queue a proactive report using the standalone OpenClaw mailbox script.
+        const postProc = yield* spawner.spawn(
+          ChildProcess.make(process.execPath, [postPath, "Deploy finished; checksum 99421"], {
+            env: {
+              ...process.env,
+              P3_HOME_DIR: bound.directory,
+              P3_HOME_CHANNEL: threadId,
+            },
+          }),
+        );
+        const postExit = yield* postProc.exitCode;
+        assert.equal(postExit, 0);
+
+        const reconciler = yield* makeReconciler(stateDir);
+        yield* reconciler.tick();
+
+        // Proactive ingest must not invoke OpenClaw.
+        assert.isFalse(yield* fs.exists(callsLog));
+
+        const reply = (id: string, text: string) =>
+          Effect.gen(function* () {
+            const messageId = MessageId.make(id);
+            yield* orchestrator.dispatch({
+              type: "message.dispatch",
+              commandId: CommandId.make(`openclaw-reply-${id}`),
+              threadId,
+              messageId,
+              text,
+              attachments: [],
+              dispatchMode: { type: "start_immediately" },
+              createdBy: "user",
+              creationSource: "web",
+            });
+            const done = yield* orchestrator.streamDomainEventsFrom(0).pipe(
+              Stream.filter(
+                (event) =>
+                  event.type === "run.updated" &&
+                  event.payload.userMessageId === messageId &&
+                  (event.payload.status === "completed" || event.payload.status === "failed"),
+              ),
+              Stream.runHead,
+              Effect.timeout("15 seconds"),
+            );
+            assert.equal(
+              done._tag === "Some" && done.value.type === "run.updated"
+                ? done.value.payload.status
+                : null,
+              "completed",
+            );
+          });
+
+        yield* reply("oc-1", "Confirm the deploy checksum?");
+        yield* reply("oc-2", "Thanks");
+
+        const rawLog = yield* fs.readFileString(callsLog);
+        const calls = rawLog
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line) as { argv: string[]; prompt: string });
+        assert.lengthOf(calls, 2);
+        assert.deepEqual(calls[0]!.argv, [
+          "agent",
+          "--agent",
+          "ops",
+          "--session-key",
+          "agent:ops:home",
+          "--message-file",
+          "-",
+        ]);
+        assert.include(calls[0]!.prompt, "Earlier Agent Home reports");
+        assert.include(calls[0]!.prompt, "checksum 99421");
+        assert.notInclude(calls[1]!.prompt, "Earlier Agent Home reports");
+
+        const projection = yield* projections.getThreadProjection(threadId);
+        const assistantTexts = projection.messages
+          .filter((m) => m.role === "assistant")
+          .map((m) => m.text);
+        assert.deepEqual(assistantTexts, [
+          "Deploy finished; checksum 99421",
+          "OpenClaw reply: saw checksum 99421",
+          "OpenClaw reply: steady",
+        ]);
+      }).pipe(Effect.provide(makeLayer({ adapter, runEffectWorker: true })));
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          DocumentText.layer,
+          AcpRegistrySupport.layerFromHost.pipe(Layer.provide(FetchHttpClient.layer)),
+        ).pipe(
+          Layer.provideMerge(AdapterHarness.testLayer()),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
 );

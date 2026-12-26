@@ -6,12 +6,12 @@ An **Agent Home** gives any autonomous bot or persistent agent one permanent con
 - **Proactive messages (Bot → You):** travel through a durable, host-local mailbox directory (`<stateDir>/agent-homes/<slot>/`), even while P3 Code is offline.
 - **No central registry or extra network listener:** a single P3 server can host one or many Agent Homes, and existing single-bot Hermes hosts (`<stateDir>/hermes-home/`) continue working unchanged.
 
-For the Hermes-specific plugin recipe, see [`HERMES_HOME.md`](./HERMES_HOME.md).
+For the Hermes-specific plugin recipe, see [`HERMES_HOME.md`](./HERMES_HOME.md). For the OpenClaw recipe and reference ACP stdio bridge, see [`OPENCLAW_HOME.md`](./OPENCLAW_HOME.md).
 
 ## Set up a bot
 
 1. On the bot host, create a dedicated ordinary thread in P3 Code using the bot's provider (an existing provider instance or local ACP provider). Keep its project, readers, and fencing settings appropriate for all reports it will send.
-2. Fetch the thread's `threadId`, `projectId`, and `providerInstanceId` (for example with `t3 thread show "$THREAD" --json --base-dir "$P3_BASE"`).
+2. Open the thread menu or Command Palette and choose **Set up Agent Home...** to generate the ready-to-run host command, or fetch the thread's `threadId`, `projectId`, and `providerInstanceId` with `t3 thread show "$THREAD" --json --base-dir "$P3_BASE"`.
 3. Bind a host-local mailbox slot once using the local CLI:
 
 ```sh

@@ -4,12 +4,17 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
 import {
   agentHomeHasDuplicateNames,
+  agentHomeStatusSummary,
+  buildAgentHomeBindCommand,
+  buildAgentHomeDisableCommand,
+  buildAgentHomePostCommand,
   canShareAgentHomeThreadWithGuest,
   getAgentHome,
   isActiveAgentHome,
   isAgentHomeThread,
   isAgentHomeUnread,
   selectAgentHomeThreads,
+  slugifyAgentHomeSlot,
 } from "./agentHome.ts";
 import { threadCanMoveNow } from "./peerLinks.ts";
 import { canMarkThreadUnread } from "./threadSelection.ts";
@@ -138,5 +143,43 @@ describe("agentHome client-runtime state", () => {
     expect(latestResultCompletedAt(reportOnly.source as never)?.epochMilliseconds).toBe(
       Date.parse(deliveredAt),
     );
+  });
+
+  it("derives status summaries, safe slot slugs, and copyable host commands", () => {
+    const active = makeThread({
+      home: { name: "OpenClaw Ops", instanceId: botA, deliveredAt: null },
+    });
+    const mismatched = makeThread({
+      providerInstanceId: botB,
+      home: { name: "OpenClaw Ops", instanceId: botA, deliveredAt: null },
+    });
+    const archived = makeThread({
+      archivedAt: "2026-10-01T00:00:00Z",
+      home: { name: "OpenClaw Ops", instanceId: botA, deliveredAt: null },
+    });
+    const unbound = makeThread({});
+
+    expect(agentHomeStatusSummary(active)).toBe("active");
+    expect(agentHomeStatusSummary(mismatched)).toBe("paused_provider_mismatch");
+    expect(agentHomeStatusSummary(archived)).toBe("paused_archived");
+    expect(agentHomeStatusSummary(unbound)).toBe("unbound");
+
+    expect(slugifyAgentHomeSlot("OpenClaw Ops!")).toBe("openclaw-ops");
+    expect(slugifyAgentHomeSlot("hermes-home")).toBe("agent");
+    expect(slugifyAgentHomeSlot("   ")).toBe("agent");
+
+    expect(
+      buildAgentHomeBindCommand({
+        slot: "OpenClaw Ops",
+        name: "Bob's Bot",
+        threadId: "thread:1",
+        projectId: "project:1",
+        instanceId: "openclaw",
+      }),
+    ).toBe(
+      "t3 agent bind openclaw-ops --name 'Bob'\\''s Bot' --thread thread:1 --project project:1 --instance openclaw",
+    );
+    expect(buildAgentHomePostCommand()).toContain("t3 agent post -");
+    expect(buildAgentHomeDisableCommand("OpenClaw Ops")).toBe("t3 agent disable openclaw-ops");
   });
 });

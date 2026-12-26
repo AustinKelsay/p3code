@@ -9,6 +9,7 @@ For the core rule behind hard blocks vs. user warnings, see [`FENCING_PHILOSOPHY
 
 ## 2026-12-26
 
+- Added the OpenClaw Agent Home integration ([`OPENCLAW_HOME.md`](./OPENCLAW_HOME.md), [`integrations/openclaw-p3/`](../../integrations/openclaw-p3/)) with a reference ACP v1 stdio bridge and zero-dependency mailbox helper, plus a guided **Set up / Manage Agent Home** UI flow (with host-local copyable commands, provider/fencing/paused status, and provider icons in the Agents sidebar).
 - Generalized Hermes Home into multi-bot **Agent Home** ([`AGENT_HOME.md`](./AGENT_HOME.md)): a single P3 server can now host multiple bot mailboxes under `agent-homes/<slot>/` alongside legacy `hermes-home/` hosts with zero migration, hot-reloads binding changes without restarting, adds the host-local `t3 agent bind / list / post / disable` CLI, isolates retired bindings by UUID, and brings the **Agents** section and report-only unread controls to both mobile clients.
 - A Codex update requested through Update now or Update all waits for active work to finish and retries automatically. Other providers can update while it waits. The queue lasts until the P3 Code server stops.
 

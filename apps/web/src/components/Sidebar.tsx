@@ -89,7 +89,7 @@ import {
 } from "@t3tools/client-runtime/environment";
 import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
 
-import { ChevronDownIcon, ListFilterIcon, PlusIcon, XIcon } from "lucide-react";
+import { BotIcon, ChevronDownIcon, ListFilterIcon, PlusIcon, XIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -194,7 +194,9 @@ import {
 } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
+import { openAgentHomeDialog } from "./chat/agentHomeDialogState";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
+import { ProviderInstanceIcon } from "./chat/ProviderInstanceIcon";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
@@ -3504,6 +3506,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 isRegeneratingTitle,
                 isRunning: !threadRuntimeCanArchive(thread.runtime),
                 hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
+                isAgentHome: isAgentHomeThread(thread),
                 canShareWithGuest:
                   !isFenced &&
                   canShareAgentHomeThreadWithGuest(
@@ -3633,6 +3636,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           }
           case "rename":
             startThreadRename(threadRef, thread.title);
+            return;
+          case "agent-home":
+            openAgentHomeDialog(threadRef);
             return;
           case "share-guest":
             openGuestShareDialog(threadRef);
@@ -3999,6 +4005,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       const unread = isHomeUnread(thread);
                       const subtitle =
                         duplicateHomeNames.has(home.name) && label ? label : gt`Home`;
+                      const providerEntry =
+                        providerEntriesByEnvironment
+                          .get(thread.environmentId)
+                          ?.get(thread.providerInstanceId) ?? null;
                       return (
                         <button
                           type="button"
@@ -4024,6 +4034,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               connected ? "bg-success" : "bg-sidebar-muted-foreground",
                             )}
                           />
+                          {providerEntry ? (
+                            <ProviderInstanceIcon
+                              driverKind={providerEntry.driverKind}
+                              displayName={providerEntry.displayName}
+                              accentColor={providerEntry.accentColor}
+                              acpRegistryAgentId={providerEntry.acpRegistryAgentId}
+                              showBadge={false}
+                              size="compact"
+                              iconClassName="opacity-70"
+                            />
+                          ) : (
+                            <BotIcon aria-hidden className="size-3 shrink-0 opacity-60" />
+                          )}
                           <span className="truncate">{home.name}</span>
                           <span className="ml-auto truncate text-2xs text-sidebar-muted-foreground">
                             {subtitle}

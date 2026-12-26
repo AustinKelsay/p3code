@@ -98,3 +98,68 @@ export function agentHomeHasDuplicateNames(
   }
   return duplicates;
 }
+
+export type AgentHomeStatus = "unbound" | "active" | "paused_archived" | "paused_provider_mismatch";
+
+export function agentHomeStatusSummary(
+  thread:
+    | (Pick<EnvironmentThreadShell, "providerInstanceId" | "archivedAt"> & AgentHomeThreadLike)
+    | null
+    | undefined,
+): AgentHomeStatus {
+  const home = getAgentHome(thread);
+  if (home === undefined || !thread) return "unbound";
+  if (thread.archivedAt !== null) return "paused_archived";
+  if (thread.providerInstanceId !== home.instanceId) return "paused_provider_mismatch";
+  return "active";
+}
+
+export function slugifyAgentHomeSlot(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^[-_]+|[-_]+$/g, "")
+    .slice(0, 64);
+  if (cleaned.length === 0 || cleaned === "hermes-home") return "agent";
+  return cleaned;
+}
+
+function shellQuote(value: string): string {
+  if (/^[A-Za-z0-9_./:@=-]+$/.test(value)) return value;
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+export function buildAgentHomeBindCommand(input: {
+  readonly slot: string;
+  readonly name: string;
+  readonly threadId: string;
+  readonly projectId: string;
+  readonly instanceId: string;
+  readonly baseDir?: string | undefined;
+}): string {
+  const parts = [
+    "t3 agent bind",
+    shellQuote(slugifyAgentHomeSlot(input.slot)),
+    "--name",
+    shellQuote(input.name.trim() || "Agent"),
+    "--thread",
+    shellQuote(input.threadId),
+    "--project",
+    shellQuote(input.projectId),
+    "--instance",
+    shellQuote(input.instanceId),
+  ];
+  if (input.baseDir && input.baseDir.trim().length > 0) {
+    parts.push("--base-dir", shellQuote(input.baseDir.trim()));
+  }
+  return parts.join(" ");
+}
+
+export function buildAgentHomePostCommand(): string {
+  return "printf '%s\\n' 'Status update from my bot' | t3 agent post -";
+}
+
+export function buildAgentHomeDisableCommand(slot: string): string {
+  return `t3 agent disable ${shellQuote(slugifyAgentHomeSlot(slot))}`;
+}

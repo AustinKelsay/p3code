@@ -11,6 +11,7 @@ import {
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
+import { openAgentHomeDialog } from "../components/chat/agentHomeDialogState";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
 import {
   type AtomCommandResult,
@@ -185,6 +186,7 @@ export function useThreadActionMenu(input: {
         hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
         supports,
         snoozePresets,
+        isAgentHome: isAgentHomeThread(thread),
         canShareWithGuest: !isFenced && canShareAgentHomeThreadWithGuest(thread, canShareWithGuest),
         canMoveWorkspace: canMoveThreadWorkspace(thread),
         canContinueElsewhere:
@@ -384,6 +386,9 @@ export function useThreadActionMenu(input: {
           return;
         case "continue-elsewhere":
           openThreadHandoffDialog(threadRef);
+          return;
+        case "agent-home":
+          openAgentHomeDialog(threadRef);
           return;
         case "share-guest":
           openGuestShareDialog(threadRef);
