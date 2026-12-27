@@ -1,5 +1,6 @@
 import { getMessages, msg, mSource } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
+import { getAgentHome } from "@t3tools/client-runtime/state/agent-home";
 import {
   type EnvironmentThreadShell,
   type PendingSubagentRequest,
@@ -460,11 +461,12 @@ export function startThreadNotifications(
     entry.gate.retain(new Set(next.keys()));
     const now = Date.now();
     for (const [prior, state] of changed) {
-      const home = state.raw.hermesHome;
+      const home = getAgentHome({ source: state.raw });
+      const priorHome = prior ? getAgentHome({ source: prior.raw }) : undefined;
       if (
         prior &&
         home?.deliveredAt &&
-        prior.raw.hermesHome?.deliveredAt !== home.deliveredAt &&
+        priorHome?.deliveredAt !== home.deliveredAt &&
         !state.thread.archivedAt &&
         Date.parse(home.deliveredAt) > visitedAtMs(state.thread) &&
         !isSnoozedForNotification(state.thread, Date.parse(home.deliveredAt), now)
@@ -474,10 +476,10 @@ export function startThreadNotifications(
           const current = entry.previous.get(state.thread.id);
           if (
             watched.get(environmentId) === entry &&
-            current?.raw.hermesHome?.deliveredAt === at &&
-            visitedAtMs(current.thread) < Date.parse(at)
+            getAgentHome(current ? { source: current.raw } : undefined)?.deliveredAt === at &&
+            visitedAtMs(current!.thread) < Date.parse(at)
           ) {
-            present(environmentId, current, "completion", m, home.name);
+            present(environmentId, current!, "completion", m, home.name);
           }
         });
       }

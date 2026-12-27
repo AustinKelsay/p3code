@@ -1,3 +1,9 @@
+import {
+  agentHomeHasDuplicateNames,
+  getAgentHome,
+  isAgentHomeUnread,
+  selectAgentHomeThreads,
+} from "@t3tools/client-runtime/state/agent-home";
 import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import { foldSearchText } from "@t3tools/shared/path";
 import { useAtomValue } from "@effect/atom-react";
@@ -184,6 +190,8 @@ import {
 import { openPendingTask, PendingTaskRow } from "./PendingTaskRow.tsx";
 import { useScreenSize } from "../thread/embedWidth.ts";
 import {
+  AgentHomeRow,
+  AgentHomesHeader,
   HomeEmptyState,
   ListEmptyCard,
   ProjectFolderHeader,
@@ -220,6 +228,22 @@ const NO_HARDWARE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [];
 type Rows = {
   shelfGap: null;
   chips: { readonly groups: ReadonlyArray<FilterGroup | ChipButton> };
+  agentHomesHeader: {
+    readonly count: number;
+    readonly expanded: boolean;
+    readonly hasUnread: boolean;
+    readonly onToggle: () => void;
+    readonly sidebarPane: boolean;
+  };
+  agentHome: {
+    readonly name: string;
+    readonly subtitle: string | null;
+    readonly connected: boolean;
+    readonly selected: boolean;
+    readonly unread: boolean;
+    readonly onPress: () => void;
+    readonly sidebarPane: boolean;
+  };
   group: Parameters<typeof ThreadGroupHeader>[0] & { readonly sidebarPane: boolean };
   thread: ThreadRowData;
   threadGroup: ThreadRowData;
@@ -275,6 +299,8 @@ const SHELF_PREFERENCE = {
 const chatRenderers: ListRenderers<Rows> = {
   shelfGap: ({ item }) => <View layout={{ height: item.height }} />,
   chips: ({ item }) => <MenuChips groups={item.data.groups} inset={20} />,
+  agentHomesHeader: ({ item }) => <AgentHomesHeader {...item.data} />,
+  agentHome: ({ item }) => <AgentHomeRow {...item.data} />,
   group: ({ item }) => <ThreadGroupHeader {...item.data} />,
   thread: ({ item }) => <ThreadListRow {...item.data} />,
   threadGroup: ({ item }) => <ThreadListRow {...item.data} />,
@@ -400,6 +426,18 @@ function threadRowCellType(
 const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]> = {
   shelfGap: () => true,
   chips: (left, right) => left.key === right.key,
+  agentHomesHeader: (left, right) =>
+    left.data.count === right.data.count &&
+    left.data.expanded === right.data.expanded &&
+    left.data.hasUnread === right.data.hasUnread &&
+    left.data.sidebarPane === right.data.sidebarPane,
+  agentHome: (left, right) =>
+    left.data.name === right.data.name &&
+    left.data.subtitle === right.data.subtitle &&
+    left.data.connected === right.data.connected &&
+    left.data.selected === right.data.selected &&
+    left.data.unread === right.data.unread &&
+    left.data.sidebarPane === right.data.sidebarPane,
   group: (left, right) =>
     threadGroupHeadingsEqual(left.data.heading, right.data.heading) &&
     left.data.sharedWakeLabelText === right.data.sharedWakeLabelText &&
@@ -1062,6 +1100,22 @@ function ChatsContent() {
     olderSettledShelf,
     layout.listedSettledThreads,
   );
+  const [agentsExpanded, setAgentsExpanded] = useState(true);
+  const toggleAgentsExpanded = useCallback(() => setAgentsExpanded((expanded) => !expanded), []);
+  const agentHomes = useMemo(() => {
+    const scopedProjectKeys =
+      projectRefs === null
+        ? null
+        : new Set(projectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`));
+    return selectAgentHomeThreads(threads, {
+      environmentId: environmentFilter,
+      scopedProjectKeys,
+    });
+  }, [threads, environmentFilter, projectRefs]);
+  const duplicateAgentHomeNames = useMemo(
+    () => agentHomeHasDuplicateNames(agentHomes),
+    [agentHomes],
+  );
   const pendingTasks = useMemo(() => {
     const scopedProjectKeys =
       projectRefs === null
@@ -1648,7 +1702,46 @@ function ChatsContent() {
         },
       });
     }
-    const next: ListItem<Rows>[] = [...chips, ...listRows];
+    const agentHomeRows: ListItem<Rows>[] = [];
+    if (query.trim() === "" && agentHomes.length > 0) {
+      agentHomeRows.push({
+        type: "agentHomesHeader",
+        key: "agent-homes-header",
+        data: {
+          count: agentHomes.length,
+          expanded: agentsExpanded,
+          hasUnread: agentHomes.some((thread) => isAgentHomeUnread(thread, selectedThreadKey)),
+          onToggle: toggleAgentsExpanded,
+          sidebarPane: inSidebar,
+        },
+      });
+      if (agentsExpanded) {
+        for (const thread of agentHomes) {
+          const home = getAgentHome(thread)!;
+          const envLabel = labelByEnvironmentId.get(thread.environmentId);
+          const subtitle = duplicateAgentHomeNames.has(home.name) ? (envLabel ?? null) : null;
+          agentHomeRows.push({
+            type: "agentHome",
+            key: `agent-home:${thread.environmentId}:${thread.id}`,
+            data: {
+              name: home.name,
+              subtitle,
+              connected: connectedEnvironmentIds.has(thread.environmentId),
+              selected: `${thread.environmentId}:${thread.id}` === selectedThreadKey,
+              unread: isAgentHomeUnread(thread, selectedThreadKey),
+              onPress: () =>
+                openAppLink({
+                  kind: "thread",
+                  environmentId: thread.environmentId,
+                  threadId: thread.id,
+                }),
+              sidebarPane: inSidebar,
+            },
+          });
+        }
+      }
+    }
+    const next: ListItem<Rows>[] = [...chips, ...agentHomeRows, ...listRows];
     if (gap > 0) {
       const firstShelf = next.findIndex((row) => row.type === "shelf");
       if (firstShelf >= 0) {
@@ -1710,6 +1803,13 @@ function ChatsContent() {
     showMoreSettled,
     rows,
     inSidebar,
+    query,
+    agentHomes,
+    duplicateAgentHomeNames,
+    agentsExpanded,
+    toggleAgentsExpanded,
+    connectedEnvironmentIds,
+    selectedThreadKey,
   ]);
 
   // Cancel and the clear button empty the field in one step; apps/mobile remembers the search then.

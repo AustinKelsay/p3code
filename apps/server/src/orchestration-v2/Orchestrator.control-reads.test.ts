@@ -1,7 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import { makeInbox } from "./HermesHome.ts";
+import { makeInbox } from "./AgentHome.ts";
 import * as NodeSqlite from "node:sqlite";
 
 import { assert, it } from "@effect/vitest";
@@ -5365,5 +5365,5 @@ it.effect("Hermes Home commits queued reports once without prompting a provider"
     assert.ok(disabled);
     yield* disabled.drain();
     assert.isUndefined((yield* projections.getThreadShell(threadId))?.hermesHome);
-  }).pipe(Effect.provide(Layer.merge(layerTest, NodeServices.layer))),
+  }).pipe(Effect.provide(Layer.mergeAll(layerTest, NodeServices.layer, NodeCrypto.layer))),
 );

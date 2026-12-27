@@ -1,3 +1,4 @@
+import { isAgentHomeReport } from "@t3tools/client-runtime/state/agent-home";
 import { useAtomValue } from "@effect/atom-react";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -989,6 +990,11 @@ const AssistantMessage = memo(function AssistantMessage(props: {
   if (!hasText && attachments.length === 0) return null;
   return (
     <View layout={props.showMeta ? ASSISTANT_OUTER_META : ASSISTANT_OUTER_COMPACT}>
+      {isAgentHomeReport(message.projectedItem?.item) ? (
+        <Text fontSize={12} fontWeight="medium" color={theme.muted} layout={{ marginBottom: 4 }}>
+          {m(msg("Agent report"))}
+        </Text>
+      ) : null}
       {hasText ? (
         <MessageMarkdown
           threadRef={threadRef}

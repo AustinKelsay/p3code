@@ -1,4 +1,11 @@
 import {
+  agentHomeHasDuplicateNames,
+  canShareAgentHomeThreadWithGuest,
+  getAgentHome,
+  isAgentHomeThread,
+  isAgentHomeUnread,
+} from "@t3tools/client-runtime/state/agent-home";
+import {
   threadGroupRowLayout,
   type ThreadGroupDestination,
   type ThreadGroupRow,
@@ -531,6 +538,113 @@ const SHELF_COPY = {
     expand: msg("Expands the settled threads."),
   },
 } as const;
+
+export function ThreadListAgentsSection(props: {
+  readonly homes: ReadonlyArray<EnvironmentThreadShell>;
+  readonly connectedEnvironmentIds: ReadonlySet<EnvironmentId>;
+  readonly environmentLabelsById: ReadonlyMap<EnvironmentId, string>;
+  readonly selectedThreadKey: string | null;
+  readonly expanded: boolean;
+  readonly onToggle: () => void;
+  readonly onSelectThread: (thread: EnvironmentThreadShell) => void;
+  readonly pane?: "screen" | "sidebar";
+}) {
+  const gt = useGT();
+  const sidebarPane = props.pane === "sidebar";
+  const textToneClassName = sidebarPane ? "text-drawer-foreground-muted" : "text-foreground-muted";
+  const primaryTextClassName = sidebarPane ? "text-drawer-foreground" : "text-foreground";
+  const duplicateNames = agentHomeHasDuplicateNames(props.homes);
+  const hasUnread = props.homes.some((thread) =>
+    isAgentHomeUnread(thread, props.selectedThreadKey),
+  );
+  return (
+    <View className="mb-1 border-b border-border/60 pb-1">
+      <Pressable
+        accessibilityLabel={gt`Agents`}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: props.expanded }}
+        className={cn("min-h-8 flex-row items-center gap-2", sidebarPane ? "px-3" : "px-5")}
+        onPress={props.onToggle}
+        style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+      >
+        <Text
+          className={cn("min-w-0 flex-1 text-xs font-t3-medium", textToneClassName)}
+          numberOfLines={1}
+        >
+          {gt`Agents`}
+        </Text>
+        {!props.expanded && hasUnread ? (
+          <View className="size-2 shrink-0 rounded-full bg-primary" />
+        ) : null}
+        <Text className={cn("shrink-0 text-xs tabular-nums", textToneClassName)}>
+          {props.homes.length}
+        </Text>
+        <SymbolView
+          name="chevron.down"
+          size={12}
+          tintColorClassName={
+            sidebarPane ? "accent-drawer-foreground-muted" : "accent-foreground-muted"
+          }
+          type="monochrome"
+          style={{ transform: [{ rotate: props.expanded ? "0deg" : "-90deg" }] }}
+        />
+      </Pressable>
+      {props.expanded ? (
+        <View>
+          {props.homes.map((thread) => {
+            const home = getAgentHome(thread)!;
+            const connected = props.connectedEnvironmentIds.has(thread.environmentId);
+            const envLabel = props.environmentLabelsById.get(thread.environmentId);
+            const key = `${thread.environmentId}:${thread.id}`;
+            const selected = key === props.selectedThreadKey;
+            const unread = isAgentHomeUnread(thread, props.selectedThreadKey);
+            const subtitle = duplicateNames.has(home.name) ? envLabel : null;
+            return (
+              <Pressable
+                key={key}
+                accessibilityLabel={[home.name, envLabel, connected ? gt`Connected` : gt`Offline`]
+                  .filter(Boolean)
+                  .join(" · ")}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                className={cn(
+                  "min-h-9 flex-row items-center gap-2",
+                  sidebarPane ? "px-3" : "px-5",
+                  selected && "bg-surface-elevated/80",
+                )}
+                onPress={() => props.onSelectThread(thread)}
+                style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+              >
+                <View
+                  className={cn(
+                    "size-1.5 shrink-0 rounded-full",
+                    connected ? "bg-success" : "bg-foreground-muted/50",
+                  )}
+                />
+                <Text
+                  className={cn(
+                    "min-w-0 flex-1 text-sm",
+                    primaryTextClassName,
+                    unread && "font-t3-semibold",
+                  )}
+                  numberOfLines={1}
+                >
+                  {home.name}
+                </Text>
+                {subtitle ? (
+                  <Text className={cn("max-w-[40%] text-xs", textToneClassName)} numberOfLines={1}>
+                    {subtitle}
+                  </Text>
+                ) : null}
+                {unread ? <View className="size-2 shrink-0 rounded-full bg-primary" /> : null}
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+    </View>
+  );
+}
 
 function ThreadListShelfHeader(
   props: ThreadListShelfHeaderProps & { readonly kind: keyof typeof SHELF_COPY },
@@ -1731,8 +1845,10 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
 
   const handleDelete = useCallback(() => onDeleteThread(thread), [onDeleteThread, thread]);
   const handleRename = useCallback(() => onRenameThread(thread), [onRenameThread, thread]);
-  const { canOperateThread, triageOnly, canShareWithGuest } = props;
-  const canContinueElsewhere = props.canMoveThreads && threadCanStartHandoff(thread.handoff);
+  const { canOperateThread, triageOnly } = props;
+  const canShareWithGuest = canShareAgentHomeThreadWithGuest(thread, props.canShareWithGuest);
+  const canContinueElsewhere =
+    !isAgentHomeThread(thread) && props.canMoveThreads && threadCanStartHandoff(thread.handoff);
   const canMoveWorkspace =
     useCanMoveThreadWorkspace(thread.environmentId) &&
     threadCanChangeProject(thread) &&

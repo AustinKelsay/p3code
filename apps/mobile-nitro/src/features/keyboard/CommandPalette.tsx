@@ -1,3 +1,7 @@
+import {
+  canShareAgentHomeThreadWithGuest,
+  getAgentHome,
+} from "@t3tools/client-runtime/state/agent-home";
 import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { threadCanChangeProject } from "@t3tools/client-runtime/state/peerLinks";
@@ -81,6 +85,7 @@ import {
 } from "../../state/threads.ts";
 import { launchingChatsAtom, withLaunchingThreads } from "../../state/threadOutbox.ts";
 import { Icon } from "../../ui/Icon.tsx";
+import { openAgentHomeCommandPrompt } from "../thread/agentHomePrompt.ts";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ProjectFavicon } from "../../ui/ProjectFavicon.tsx";
 import { useBottomInset } from "../../ui/bottomInsets.ts";
@@ -582,7 +587,17 @@ function OpenCommandPaletteContent() {
           run: () => runCommand(command),
         })),
       );
-      if (shareWithGuestAllowed) {
+      if (activeThread != null) {
+        const home = getAgentHome(activeThread);
+        actions.push({
+          key: "agentHome",
+          kind: "action",
+          title: home ? m(msg("Manage Agent Home")) : m(msg("Set up Agent Home")),
+          searchTerms: ["agent", "home", "bot", "mailbox", "openclaw", "hermes", "bind"],
+          run: () => void openAgentHomeCommandPrompt(activeThread, m),
+        });
+      }
+      if (canShareAgentHomeThreadWithGuest(activeThread, shareWithGuestAllowed)) {
         actions.push({
           key: "shareWithGuest",
           kind: "action",

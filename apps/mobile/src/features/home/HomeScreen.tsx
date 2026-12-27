@@ -1,3 +1,4 @@
+import { selectAgentHomeThreads } from "@t3tools/client-runtime/state/agent-home";
 import {
   createListedThreadGroupsCache,
   createThreadGroupDestinationsCache,
@@ -99,6 +100,7 @@ import { showMoreOlderSettled } from "../../state/olderSettledShelf";
 import { useThreadRowLayout, useThreadSwipes } from "../threads/thread-row-layout";
 import {
   renderThreadListProjectFolderRow,
+  ThreadListAgentsSection,
   ThreadListGroupHeader,
   ThreadListPendingRow,
   ThreadListRow,
@@ -996,6 +998,34 @@ export function HomeScreen(props: HomeScreenProps) {
     />
   );
 
+  const [agentsExpanded, setAgentsExpanded] = useState(true);
+  const scopedProjectKeys = useMemo(
+    () =>
+      scopedProjectGroup === null
+        ? null
+        : new Set(
+            scopedProjectGroup.projectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`),
+          ),
+    [scopedProjectGroup],
+  );
+  const agentHomes = useMemo(
+    () =>
+      selectAgentHomeThreads(props.threads, {
+        environmentId: props.selectedEnvironmentId ?? "all",
+        scopedProjectKeys,
+      }),
+    [props.threads, props.selectedEnvironmentId, scopedProjectKeys],
+  );
+  const connectedEnvironmentIds = useMemo(
+    () =>
+      new Set(
+        props.environments
+          .filter((environment) => environment.connectionState === "connected")
+          .map((environment) => environment.environmentId),
+      ),
+    [props.environments],
+  );
+
   if (!hasAnyThreads) {
     return (
       <View className={containerClassName}>
@@ -1078,6 +1108,18 @@ export function HomeScreen(props: HomeScreenProps) {
               ? () => (selectionMode ? cancelSelection() : startSelection())
               : undefined
           }
+        />
+      ) : null}
+      {!hasSearchQuery && agentHomes.length > 0 ? (
+        <ThreadListAgentsSection
+          homes={agentHomes}
+          connectedEnvironmentIds={connectedEnvironmentIds}
+          environmentLabelsById={environmentLabelsById}
+          selectedThreadKey={selectedThreadKey}
+          expanded={agentsExpanded}
+          onToggle={() => setAgentsExpanded((expanded) => !expanded)}
+          onSelectThread={selectThread}
+          pane={sidebarSurface ? "sidebar" : "screen"}
         />
       ) : null}
     </>

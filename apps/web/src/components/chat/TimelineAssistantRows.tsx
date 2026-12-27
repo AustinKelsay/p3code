@@ -1,3 +1,4 @@
+import { isAgentHomeReport } from "@t3tools/client-runtime/state/agent-home";
 import { htmlRenderCitation } from "@t3tools/client-runtime/html-render-citation";
 import {
   ReadAloudButton,
@@ -58,7 +59,11 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   return (
     <>
       <div className="relative min-w-0 px-1 py-0.5">
-        <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
+        {isAgentHomeReport(row.projectedItem?.item) ? (
+          <h3 className="mb-1 text-xs font-medium text-muted-foreground">{gt`Agent report`}</h3>
+        ) : (
+          <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
+        )}
         <div
           data-thread-find-text="true"
           ref={readAloudHighlightRoot(readAloudId)}

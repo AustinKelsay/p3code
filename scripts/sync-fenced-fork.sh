@@ -548,6 +548,8 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
     apps/server/src/mcpApps/McpSignIn.test.ts \
     apps/server/src/peer/PeerForwarding.test.ts \
     apps/server/src/peer/RemoteDelegation.test.ts \
+    apps/server/src/orchestration-v2/AgentHome.test.ts \
+    packages/client-runtime/src/state/agentHome.test.ts \
     apps/server/src/orchestration-v2/BackgroundCompaction.test.ts \
     apps/server/src/orchestration-v2/IdleCompaction.test.ts \
     apps/server/src/orchestration-v2/ProviderSessionManager.test.ts \

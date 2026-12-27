@@ -686,6 +686,7 @@ export interface ProjectionRecordFilter {
   readonly fullHandoffOmittingItemId?: TurnItemId;
   readonly turnItemId?: TurnItemId;
   readonly homeReportsBefore?: TurnItemId;
+  readonly homeReportBindingId?: string;
   readonly homeContextBoundary?: number;
   readonly homeSlashCommands?: ReadonlyArray<MessageId>;
   readonly turnItemRunId?: RunId;
@@ -5437,7 +5438,27 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           filter?.homeReportsBefore === undefined
             ? sql``
             : sql`
-          AND run_id IS NULL AND type = 'assistant_message' AND turn_item_id GLOB 'home:report:*'
+          AND run_id IS NULL AND type = 'assistant_message'
+          AND ${
+            filter.homeReportBindingId === undefined
+              ? sql`turn_item_id GLOB 'home:report:*' AND (
+                  SELECT CASE
+                    WHEN command_id GLOB 'home:bind:*'
+                      THEN substr(turn_item_id, 1, length('home:report:') + length(substr(command_id, 11)) + 1)
+                        = 'home:report:' || substr(command_id, 11) || ':'
+                    ELSE 0
+                  END
+                  FROM orchestration_command_receipts
+                  WHERE aggregate_kind = 'thread'
+                    AND aggregate_id = ${threadId}
+                    AND command_type IN ('hermes.home', 'agent.home')
+                    AND status = 'accepted'
+                    AND (command_id GLOB 'home:bind:*' OR command_id GLOB 'home:unbind:*')
+                  ORDER BY result_sequence DESC, rowid DESC
+                  LIMIT 1
+                ) = 1`
+              : sql`substr(turn_item_id, 1, ${`home:report:${filter.homeReportBindingId}:`.length}) = ${`home:report:${filter.homeReportBindingId}:`}`
+          }
           AND ordinal < (SELECT ordinal FROM orchestration_v2_projection_turn_items
             WHERE thread_id = ${threadId} AND turn_item_id = ${filter.homeReportsBefore})
           AND ordinal > COALESCE((
@@ -8792,6 +8813,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ${mode === "turn-start" && runIds !== undefined ? sql`INDEXED BY orchestration_v2_projection_turn_items_thread_run_idx` : sql``}
             WHERE thread_id = ${threadId}
               ${mode === "turn-start" ? sql`AND ${eligible}` : sql``}
+              AND NOT (run_id IS NULL AND turn_item_id GLOB 'home:report:*')
               ${runIds === undefined ? sql`` : turnItemRunIdsMatch(threadId, runIds)}
             ORDER BY ${runIds === undefined ? sql`ordinal` : sql`+ordinal`} ASC, turn_item_id ASC
           `;
@@ -8818,6 +8840,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           FROM orchestration_v2_projection_turn_items
             ${seeksRuns ? sql`INDEXED BY orchestration_v2_projection_turn_items_fold_run_idx` : sql`INDEXED BY orchestration_v2_projection_turn_items_window_ordinal_idx`}
           WHERE thread_id = ${threadId} AND inline_work_output >= 0
+            AND NOT (run_id IS NULL AND turn_item_id GLOB 'home:report:*')
             ${runIds === undefined ? sql`` : sql`AND ${runIdsMatchOnIndex(runIds)}`}
           ORDER BY ordinal ASC, turn_item_id ASC
         `;
@@ -8958,6 +8981,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             INDEXED BY orchestration_v2_projection_turn_items_window_ordinal_idx
           WHERE thread_id = ${threadId}
             AND inline_work_output >= 0
+            AND NOT (run_id IS NULL AND turn_item_id GLOB 'home:report:*')
             AND type IN (SELECT value FROM json_each(${encodeIdList(input.types)}))
             AND ${runIdsMatchOnIndex(input.runIds)}
             ${input.before === undefined ? sql`` : sql`AND (ordinal, turn_item_id) < (${input.before.ordinal}, ${input.before.id})`}

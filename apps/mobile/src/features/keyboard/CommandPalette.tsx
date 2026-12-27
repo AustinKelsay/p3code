@@ -1,3 +1,8 @@
+import {
+  canShareAgentHomeThreadWithGuest,
+  getAgentHome,
+  isAgentHomeThread,
+} from "@t3tools/client-runtime/state/agent-home";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
@@ -42,6 +47,7 @@ import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { AppText as Text } from "../../components/ui/AppText";
+import { openAgentHomeCommandPrompt } from "../threads/agentHomePrompt";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { cn } from "../../lib/cn";
 import { deriveBottomControlInsets } from "../../lib/reserved-regions";
@@ -251,6 +257,7 @@ export function CommandPalette(props: {
 }) {
   const navigation = useNavigation();
   const gt = useGT();
+  const m = useMessages();
   const selectTab = useSelectWorkspaceTab();
   const { themeVariables } = useAppearancePreferences();
   const selectDetail = useSelectWorkspaceDetail();
@@ -497,7 +504,17 @@ export function CommandPalette(props: {
           run: () => runCommand(command),
         })),
       );
-      if (canShareWithGuest) {
+      if (activeThread != null) {
+        const home = getAgentHome(activeThread);
+        actions.push({
+          key: "agentHome",
+          kind: "action",
+          title: home ? gt`Manage Agent Home` : gt`Set up Agent Home`,
+          searchTerms: ["agent", "home", "bot", "mailbox", "openclaw", "hermes", "bind"],
+          run: () => openAgentHomeCommandPrompt(activeThread, m),
+        });
+      }
+      if (canShareAgentHomeThreadWithGuest(activeThread, canShareWithGuest)) {
         actions.push({
           key: "shareWithGuest",
           kind: "action",
@@ -524,6 +541,7 @@ export function CommandPalette(props: {
       if (
         canMoveThreads &&
         activeThread != null &&
+        !isAgentHomeThread(activeThread) &&
         threadCanStartHandoff(activeThread.handoff) &&
         threadRuntimeCanArchive(activeThread.runtime)
       ) {
@@ -619,6 +637,7 @@ export function CommandPalette(props: {
     threads,
     triageEnvironmentId,
     gt,
+    m,
   ]);
   const rankedMessageKeys = useMemo(() => {
     const subjectByKey = new Map(

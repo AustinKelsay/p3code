@@ -1,4 +1,11 @@
-import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
+import {
+  agentHomeHasDuplicateNames,
+  canShareAgentHomeThreadWithGuest,
+  getAgentHome,
+  isAgentHomeThread,
+  isAgentHomeUnread,
+  selectAgentHomeThreads,
+} from "@t3tools/client-runtime/state/agent-home";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
@@ -82,7 +89,7 @@ import {
 } from "@t3tools/client-runtime/environment";
 import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
 
-import { ChevronDownIcon, ListFilterIcon, PlusIcon, XIcon } from "lucide-react";
+import { BotIcon, ChevronDownIcon, ListFilterIcon, PlusIcon, XIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -187,7 +194,9 @@ import {
 } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
+import { openAgentHomeDialog } from "./chat/agentHomeDialogState";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
+import { ProviderInstanceIcon } from "./chat/ProviderInstanceIcon";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
@@ -1282,7 +1291,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? null
       : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
   const isHomeUnread = (thread: EnvironmentThreadShell) =>
-    threadShellKey(thread) !== routeRowThreadKey && hasUnseenCompletion(thread);
+    isAgentHomeUnread(thread, routeRowThreadKey);
   // The open draft's first send names its thread in place; a finalized draft reached by
   // navigation resolves through its redirect instead, and still reveals.
   const routeKeyInPlace = routeDraftThread?.promotedTo != null;
@@ -1338,16 +1347,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   } = widenedProjectScopeKeys === null
     ? chosenProjectScope
     : resolveProjectScope(widenedProjectScopeKeys);
-  const homes = threads
-    .filter(
-      (thread) =>
-        (scopedProjectKeys === null ||
-          scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)) &&
-        thread.source.hermesHome &&
-        thread.providerInstanceId === thread.source.hermesHome.instanceId &&
-        !thread.archivedAt,
-    )
-    .sort((a, b) => a.source.hermesHome!.name.localeCompare(b.source.hermesHome!.name));
+  const homes = selectAgentHomeThreads(threads, { scopedProjectKeys });
+  const duplicateHomeNames = agentHomeHasDuplicateNames(homes);
   const projectScopeKey = JSON.stringify([projectScopeKeys, excludedIds]);
   const changeEnvironmentFilter = useStableCallback((next: ReadonlySet<EnvironmentId>) => {
     const keys = filterSidebarProjectScopeKeysByEnvironment({
@@ -3505,13 +3506,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 isRegeneratingTitle,
                 isRunning: !threadRuntimeCanArchive(thread.runtime),
                 hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
+                isAgentHome: isAgentHomeThread(thread),
                 canShareWithGuest:
-                  !thread.source.hermesHome &&
                   !isFenced &&
-                  appAtomRegistry.get(canShareWithGuestAtom(threadRef.environmentId)),
+                  canShareAgentHomeThreadWithGuest(
+                    thread,
+                    appAtomRegistry.get(canShareWithGuestAtom(threadRef.environmentId)),
+                  ),
                 canMoveWorkspace: canMoveThreadWorkspace(thread),
                 canContinueElsewhere:
-                  !thread.source.hermesHome &&
+                  !isAgentHomeThread(thread) &&
                   threadCanStartHandoff(thread.handoff) &&
                   readCanMoveThreads(threadRef.environmentId),
                 canTurnIntoProject: canTurnThreadIntoProject(threadRef),
@@ -3632,6 +3636,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           }
           case "rename":
             startThreadRename(threadRef, thread.title);
+            return;
+          case "agent-home":
+            openAgentHomeDialog(threadRef);
             return;
           case "share-guest":
             openGuestShareDialog(threadRef);
@@ -3991,25 +3998,56 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 {agentsExpanded && (
                   <div className="mb-2 max-h-[30dvh] overflow-y-auto">
                     {homes.map((thread) => {
+                      const home = getAgentHome(thread)!;
                       const connected = connectedEnvironmentIds.includes(thread.environmentId);
                       const label = environmentLabelById.get(thread.environmentId);
                       const selected = threadShellKey(thread) === routeRowThreadKey;
                       const unread = isHomeUnread(thread);
+                      const subtitle = duplicateHomeNames.has(home.name) ? label : null;
+                      const providerEntry =
+                        providerEntriesByEnvironment
+                          .get(thread.environmentId)
+                          ?.get(thread.providerInstanceId) ?? null;
                       return (
-                        <button
-                          type="button"
+                        <SharedTooltipTrigger
                           key={threadShellKey(thread)}
-                          aria-current={selected ? "page" : undefined}
-                          aria-description={[label, connected ? gt`Connected` : gt`Offline`]
-                            .filter(Boolean)
-                            .join(" · ")}
-                          className={cn(
-                            "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-xs hover:bg-sidebar-row-hover",
-                            selected && "bg-sidebar-row-hover",
-                            unread && "font-semibold",
-                          )}
-                          onClick={() =>
-                            void navigateToThread(scopeThreadRef(thread.environmentId, thread.id))
+                          side="right"
+                          label={
+                            <div>
+                              <div dir="auto">{home.name}</div>
+                              <div className="text-muted-foreground">
+                                {providerEntry && (
+                                  <>
+                                    <bdi>{providerEntry.displayName}</bdi> ·{" "}
+                                  </>
+                                )}
+                                {label && (
+                                  <>
+                                    <bdi>{label}</bdi> ·{" "}
+                                  </>
+                                )}
+                                {connected ? gt`Connected` : gt`Offline`}
+                              </div>
+                            </div>
+                          }
+                          render={
+                            <button
+                              type="button"
+                              aria-current={selected ? "page" : undefined}
+                              aria-description={[label, connected ? gt`Connected` : gt`Offline`]
+                                .filter(Boolean)
+                                .join(" · ")}
+                              className={cn(
+                                "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-sidebar-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                                selected && "bg-sidebar-row-hover",
+                                unread && "font-semibold",
+                              )}
+                              onClick={() =>
+                                void navigateToThread(
+                                  scopeThreadRef(thread.environmentId, thread.id),
+                                )
+                              }
+                            />
                           }
                         >
                           <span
@@ -4020,15 +4058,38 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               connected ? "bg-success" : "bg-sidebar-muted-foreground",
                             )}
                           />
-                          <span className="truncate">{thread.source.hermesHome!.name}</span>
-                          <span className="ml-auto truncate text-2xs text-sidebar-muted-foreground">{gt`Home`}</span>
+                          {providerEntry ? (
+                            <ProviderInstanceIcon
+                              driverKind={providerEntry.driverKind}
+                              displayName={providerEntry.displayName}
+                              accentColor={providerEntry.accentColor}
+                              acpRegistryAgentId={providerEntry.acpRegistryAgentId}
+                              acpRegistryIconUrl={providerEntry.acpRegistryIconUrl}
+                              showBadge={false}
+                              size="compact"
+                              iconClassName="opacity-70"
+                            />
+                          ) : (
+                            <BotIcon aria-hidden className="size-3 shrink-0 opacity-60" />
+                          )}
+                          <span className="min-w-0 flex-1 truncate text-start" dir="auto">
+                            {home.name}
+                          </span>
+                          {subtitle && (
+                            <span
+                              dir="auto"
+                              className="max-w-2/5 truncate text-2xs font-normal text-sidebar-muted-foreground"
+                            >
+                              {subtitle}
+                            </span>
+                          )}
                           {unread && (
                             <span
                               className="size-2 shrink-0 rounded-full bg-primary"
                               data-testid="home-unread"
                             />
                           )}
-                        </button>
+                        </SharedTooltipTrigger>
                       );
                     })}
                   </div>

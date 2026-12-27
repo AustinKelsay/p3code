@@ -1,3 +1,9 @@
+import {
+  agentHomePauseReason,
+  agentHomeStatusSummary,
+  canShareAgentHomeThreadWithGuest,
+  isAgentHomeThread,
+} from "@t3tools/client-runtime/state/agent-home";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { cutOffRun } from "@t3tools/client-runtime/state/thread-history-merge";
 import { hasPendingMergeBack } from "@t3tools/client-runtime/state/thread-workflows";
@@ -166,6 +172,7 @@ import { ThreadReviewScreen } from "../review/ThreadReviewScreen.tsx";
 import { settingsTargetsAtom } from "../settings/EnvironmentPicker.tsx";
 import { ThreadTerminalScreen } from "../terminal/ThreadTerminalScreen.tsx";
 import { useThreadTerminalMenu } from "../terminal/useThreadTerminalMenu.ts";
+import { openAgentHomeCommandPrompt } from "./agentHomePrompt.ts";
 import { ChildThreadApprovals } from "./ChildThreadApprovals.tsx";
 import { Composer, insertComposerCitation, useComposerQuoteLocked } from "./Composer.tsx";
 import { useThreadContentInsets, useTimelineEmbedWidth } from "./embedWidth.ts";
@@ -705,7 +712,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         }
       : {}),
   });
-  const canShareWithGuest = useCanShareWithGuest(environmentId);
+  const environmentAllowsGuestShare = useCanShareWithGuest(environmentId);
+  const canShareWithGuest = canShareAgentHomeThreadWithGuest(shell, environmentAllowsGuestShare);
   const { totalCount: linkedPullRequests, hasOverflow: hasLinkedPullRequestOverflow } =
     gitMenu.linkedPullRequests;
   const hasSubagents = useThreadHasSubagents(threadRef);
@@ -749,6 +757,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     canMoveThreads &&
     shell !== null &&
     !isProviderSubagent &&
+    !isAgentHomeThread(shell) &&
     shell.handoff?.state !== "departed" &&
     shell.handoff?.state !== "departing";
 
@@ -868,6 +877,18 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             icon: "arrow.up.right",
             disabled: !threadRuntimeCanArchive(shell.runtime),
             onPress: () => navigation.push("ThreadHandoff", threadRef),
+          },
+        ]
+      : []),
+    ...(shell
+      ? [
+          {
+            id: "thread-agent-home",
+            title: isAgentHomeThread(shell)
+              ? m(msg("Manage Agent Home"))
+              : m(msg("Set up Agent Home")),
+            icon: "person.2",
+            onPress: () => void openAgentHomeCommandPrompt(shell, m),
           },
         ]
       : []),
@@ -1241,14 +1262,17 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       : null;
 
   const title = shell?.title ?? params.title;
+  const pauseReason = agentHomePauseReason(agentHomeStatusSummary(shell));
   // A running git action shows here, like apps/mobile's progress toast.
   const subtitle =
     gitMenu.busy ??
     (syncingMessages
       ? m(msg("Syncing messages…"))
-      : environmentLabel !== undefined
-        ? `${projectTitle} · ${environmentLabel}`
-        : projectTitle);
+      : pauseReason
+        ? m(msg("Reports paused"))
+        : environmentLabel !== undefined
+          ? `${projectTitle} · ${environmentLabel}`
+          : projectTitle);
   const header =
     titleMenu && Platform.OS === "ios" && !posture.startsWith("duo")
       ? iosThreadMenuTitle(

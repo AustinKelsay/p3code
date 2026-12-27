@@ -22,6 +22,7 @@ import {
   parseScopedThreadKey,
   scopeThreadRef,
 } from "../environment/scoped.ts";
+import { isAgentHomeThread } from "./agentHome.ts";
 import {
   followLinkedThread,
   keepLinkedThreadView,
@@ -318,7 +319,7 @@ export const threadCanMoveNow = (
   >,
 ): boolean =>
   thread.archivedAt === null &&
-  !thread.source.hermesHome &&
+  !isAgentHomeThread(thread) &&
   (thread.source.linkOrigin === undefined || !linkOriginIsFenced(thread.source.linkOrigin)) &&
   threadCanStartHandoff(thread.handoff) &&
   !threadRuntimeIsActive(thread.runtime) &&

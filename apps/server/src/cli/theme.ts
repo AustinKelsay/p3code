@@ -219,6 +219,7 @@ export const resolveSettingsPaths = Effect.fn(function* (explicitBaseDir: Option
     if (yield* hasLiveServer(devPaths.serverRuntimeStatePath)) derivedPaths = devPaths;
   }
   return {
+    stateDir: derivedPaths.stateDir,
     settingsPath: derivedPaths.settingsPath,
     themesDir: derivedPaths.environmentThemesDir,
   };

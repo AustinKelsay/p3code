@@ -1,3 +1,4 @@
+import { getAgentHome } from "./agentHome.ts";
 import { resolveThreadConnectionStatus, type EnvironmentThreadShell } from "./models.ts";
 import { hasUnseenPermissionDenial, hasUnseenRunFailure } from "./threadSettled.ts";
 
@@ -43,7 +44,7 @@ export type ThreadListRowStatusInput = ThreadListStatusInput &
   Parameters<typeof hasUnseenPermissionDenial>[0];
 
 export function hasUnseenCompletion(thread: ThreadUnseenCompletionInput): boolean {
-  const delivery = thread.source?.hermesHome?.deliveredAt;
+  const delivery = getAgentHome(thread)?.deliveredAt;
   if (
     delivery &&
     (!thread.lastVisitedAt || Date.parse(delivery) > Date.parse(thread.lastVisitedAt))

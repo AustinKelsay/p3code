@@ -3,6 +3,11 @@ import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { contextMenuSourceOf } from "~/contextMenuSource";
+import {
+  agentHomePauseReason,
+  agentHomeStatusSummary,
+  getAgentHome,
+} from "@t3tools/client-runtime/state/agent-home";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -16,7 +21,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
-import { ChevronDownIcon } from "lucide-react";
+import { BotIcon, ChevronDownIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -245,6 +250,8 @@ export const ChatHeader = memo(function ChatHeader({
     });
   };
   const activeThreadShell = useQuietThreadShell(isServerThread ? activeThreadRef : null);
+  const home = getAgentHome(activeThreadShell);
+  const pauseReason = agentHomePauseReason(agentHomeStatusSummary(activeThreadShell));
   const fencingSnapshot = useFencingSnapshot(activeThreadEnvironmentId);
   const threadFence = activeThreadShell
     ? resolveThreadFenceInSnapshot(fencingSnapshot, activeThreadShell)
@@ -453,18 +460,33 @@ export const ChatHeader = memo(function ChatHeader({
                   ref={titleButtonRef}
                   type="button"
                   aria-label={gt`Thread actions for ${{ title: activeThreadTitle }}`}
+                  aria-description={
+                    pauseReason ? m(pauseReason) : home ? gt`Agent Home` : undefined
+                  }
                   aria-haspopup="menu"
                   onClick={openMenuFromTitle}
                   onDoubleClick={canOperateThread ? handleTitleDoubleClick : undefined}
                   className="group/thread-title inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 />
               }
-              label={<div dir={textDirection(activeThreadTitle)}>{activeThreadTitle}</div>}
+              label={
+                <>
+                  <div dir={textDirection(activeThreadTitle)}>{activeThreadTitle}</div>
+                  {home && (
+                    <div>
+                      {gt`Agent Home`} · <bdi>{home.name}</bdi>
+                    </div>
+                  )}
+                  {pauseReason && <div>{m(pauseReason)}</div>}
+                </>
+              }
             >
               <FenceBadge reason={threadFence.reason} className="size-3.5 shrink-0" />
+              {home && <BotIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />}
               <h2 className="min-w-0" dir={textDirection(activeThreadTitle)}>
                 <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
               </h2>
+              {pauseReason && <Badge variant="warning" size="sm">{gt`Reports paused`}</Badge>}
               <ChevronDownIcon
                 aria-hidden
                 data-thread-title-chevron

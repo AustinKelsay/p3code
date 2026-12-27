@@ -79,6 +79,10 @@ export interface CommandReceiptStoreV2Shape {
   readonly getProjectByCommandId: (
     commandId: CommandId,
   ) => Effect.Effect<Option.Option<ProjectCommandReceiptV2>, CommandReceiptStoreV2Error>;
+  /** Latest accepted `home:bind:*` or `home:unbind:*` receipt for a thread. */
+  readonly getLatestAcceptedHomeLifecycle: (
+    threadId: ThreadId,
+  ) => Effect.Effect<Option.Option<CommandReceiptV2>, CommandReceiptStoreV2Error>;
 }
 
 export class CommandReceiptStoreV2 extends Context.Service<
@@ -192,6 +196,25 @@ const layerBase: Layer.Layer<
                 }).pipe(Effect.asSome),
           ),
           Effect.mapError((cause) => new CommandReceiptStoreReadError({ commandId, cause })),
+        ),
+      getLatestAcceptedHomeLifecycle: (threadId) =>
+        receipts.getLatestAcceptedHomeLifecycle({ threadId }).pipe(
+          Effect.flatMap(
+            Option.match({
+              onNone: () => Effect.succeedNone,
+              onSome: (receipt) =>
+                receipt.aggregateKind !== "thread"
+                  ? Effect.succeedNone
+                  : fromApplicationReceipt(receipt).pipe(Effect.asSome),
+            }),
+          ),
+          Effect.mapError(
+            (cause) =>
+              new CommandReceiptStoreReadError({
+                commandId: CommandId.make(`home:lifecycle:${threadId}`),
+                cause,
+              }),
+          ),
         ),
     } satisfies CommandReceiptStoreV2Shape);
   }),

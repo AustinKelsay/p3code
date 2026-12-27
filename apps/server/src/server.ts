@@ -275,7 +275,7 @@ import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
 import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementService.ts";
-import * as HermesHome from "./orchestration-v2/HermesHome.ts";
+import * as AgentHome from "./orchestration-v2/AgentHome.ts";
 import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService.ts";
 import { OrchestratorV2 } from "./orchestration-v2/Orchestrator.ts";
 import * as BackgroundCompactionService from "./orchestration-v2/BackgroundCompactionService.ts";
@@ -1521,7 +1521,7 @@ export const layerApplication = Layer.unwrap(
     const layerServerApplication = Layer.mergeAll(
       // Discard unused forks before runtime shutdown closes the provider connections.
       layerBackgroundCompactionWorker,
-      Layer.effectDiscard(HermesHome.start).pipe(Layer.provide(ProjectionStoreV2.layer)),
+      Layer.effectDiscard(AgentHome.start).pipe(Layer.provide(ProjectionStoreV2.layer)),
       layerRoutes,
       layerHttpListening,
       layerDesktopReadySignal,

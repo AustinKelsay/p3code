@@ -618,14 +618,17 @@ export const sameThreadGroup = (
   b: ThreadGroup | null | undefined,
 ) => a?.id === b?.id && a?.name === b?.name && iconKey(a?.icon) === iconKey(b?.icon);
 
-const HermesHome = Schema.Struct({
+export const AgentHome = Schema.Struct({
   name: TrimmedNonEmptyString,
   instanceId: ProviderInstanceId,
   deliveredAt: Schema.NullOr(Schema.String),
+  bindingId: Schema.optional(Schema.String),
+  slot: Schema.optional(Schema.String),
 });
+export type AgentHome = typeof AgentHome.Type;
 
 export const OrchestrationV2AppThread = Schema.Struct({
-  hermesHome: Schema.optional(HermesHome),
+  hermesHome: Schema.optional(AgentHome),
   ...OrchestrationV2CreationFields,
   id: ThreadId,
   projectId: ProjectId,
@@ -2846,7 +2849,7 @@ export type OrchestrationV2LatestVisibleMessageSummary =
   typeof OrchestrationV2LatestVisibleMessageSummary.Type;
 
 export const OrchestrationV2ThreadShell = Schema.Struct({
-  hermesHome: Schema.optional(HermesHome),
+  hermesHome: Schema.optional(AgentHome),
   ...OrchestrationV2CreationFields,
   id: ThreadId,
   projectId: ProjectId,
@@ -2954,9 +2957,28 @@ export const latestResultCompletedAt = (
   shell: Pick<
     OrchestrationV2ThreadShell,
     "latestRunQuiet" | "lastResultAt" | "latestRunCompletedAt"
-  >,
-) =>
-  (shell.latestRunQuiet === true ? shell.lastResultAt : null) ?? shell.latestRunCompletedAt ?? null;
+  > & {
+    readonly status?: OrchestrationV2ShellThreadStatus | undefined;
+    readonly hermesHome?: OrchestrationV2ThreadShell["hermesHome"];
+  },
+) => {
+  const runCompleted =
+    (shell.latestRunQuiet === true ? shell.lastResultAt : null) ??
+    shell.latestRunCompletedAt ??
+    null;
+  const delivery = shell.hermesHome?.deliveredAt;
+  if (!delivery) return runCompleted;
+  const deliveredMs = Date.parse(delivery);
+  if (Number.isNaN(deliveredMs)) return runCompleted;
+  const report = DateTime.makeUnsafe(deliveredMs);
+  if (shell.status === "interrupted" || shell.status === "cancelled") return report;
+  // On a report-backed Home, a quiet scheduled run with no prior result must not mask the report.
+  const eligibleRun =
+    shell.latestRunQuiet === true
+      ? (shell.lastResultAt ?? null)
+      : (shell.latestRunCompletedAt ?? null);
+  return eligibleRun ? DateTime.max(eligibleRun, report) : report;
+};
 
 export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   hermesHome: OrchestrationV2ThreadShell.fields.hermesHome,
@@ -4289,10 +4311,12 @@ export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
 // Excluded from dispatchCommand so only the server can send these.
 const OrchestrationV2InternalCommand = Schema.Union([
-  // Only the bot host binds a Home and accepts its gateway's deliveries.
+  // Only the bot host binds an Agent Home and accepts its mailbox deliveries.
   Schema.Struct({
-    type: Schema.Literal("hermes.home"),
+    type: Schema.Literal("agent.home"),
     commandId: CommandId,
+    bindingId: Schema.optional(Schema.String),
+    slot: Schema.optional(Schema.String),
     threadId: ThreadId,
     projectId: ProjectId,
     instanceId: ProviderInstanceId,

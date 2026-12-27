@@ -2,6 +2,7 @@ import {
   composerRequiresModifier,
   composerShortcutEmpty,
 } from "@t3tools/client-runtime/composer-shortcut-context";
+import { isAgentHomeThread } from "@t3tools/client-runtime/state/agent-home";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
@@ -1426,7 +1427,7 @@ export default function ChatView(props: ChatViewProps) {
             canOperateThread &&
             activeThreadShell?.archivedAt === null &&
             activeThreadShell.lineage.relationshipToParent !== "subagent" &&
-            !activeThreadShell.source.hermesHome &&
+            !isAgentHomeThread(activeThreadShell) &&
             threadCanStartHandoff(activeThreadShell.handoff),
         }
       : null;
