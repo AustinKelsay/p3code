@@ -64,7 +64,7 @@ function CopyableCommand({ label, command }: { readonly label: string; readonly 
           {isCopied ? gt`Copied` : gt`Copy`}
         </Button>
       </div>
-      <pre className="overflow-x-auto rounded-md border border-border bg-muted/50 px-3 py-2 font-mono text-xs text-foreground select-all">
+      <pre className="whitespace-pre-wrap [overflow-wrap:anywhere] rounded-md border border-border bg-muted/50 px-3 py-2 font-mono text-xs leading-relaxed text-foreground select-all">
         <code>{command}</code>
       </pre>
     </div>
@@ -190,17 +190,6 @@ function AgentHomeDialog({
               </div>
             ) : null}
 
-            <div className="space-y-1">
-              <label className="block text-xs font-medium text-muted-foreground">
-                {gt`Host base directory (optional)`}
-              </label>
-              <Input
-                value={baseDir}
-                onChange={(event) => setBaseDir(event.target.value)}
-                placeholder="~/.t3"
-              />
-            </div>
-
             {home ? (
               <div className="space-y-4">
                 <div className="rounded-md border border-border bg-muted/30 p-3 text-xs space-y-1">
@@ -224,6 +213,17 @@ function AgentHomeDialog({
                       <span className="font-mono text-foreground">{home.deliveredAt}</span>
                     </div>
                   ) : null}
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-xs font-medium text-muted-foreground">
+                    {gt`Host base directory (optional)`}
+                  </label>
+                  <Input
+                    value={baseDir}
+                    onChange={(event) => setBaseDir(event.target.value)}
+                    placeholder="~/.t3"
+                  />
                 </div>
 
                 <CopyableCommand
@@ -273,6 +273,17 @@ function AgentHomeDialog({
                       placeholder="openclaw"
                     />
                   </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-xs font-medium text-muted-foreground">
+                    {gt`Host base directory (optional)`}
+                  </label>
+                  <Input
+                    value={baseDir}
+                    onChange={(event) => setBaseDir(event.target.value)}
+                    placeholder="~/.t3"
+                  />
                 </div>
 
                 <CopyableCommand
