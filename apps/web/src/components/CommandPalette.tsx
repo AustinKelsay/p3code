@@ -1813,7 +1813,7 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  if (activeThread !== null) {
+  if (activeThread != null) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
     const bound = isAgentHomeThread(activeThread);
     actionItems.push({
@@ -1829,7 +1829,7 @@ function OpenCommandPaletteDialog(props: {
   }
 
   if (
-    activeThread !== null &&
+    activeThread != null &&
     canShareAgentHomeThreadWithGuest(activeThread, canShareActiveThreadWithGuest)
   ) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
