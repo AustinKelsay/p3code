@@ -1,0 +1,105 @@
+{
+  "provider-endpoint": {
+    "image": "provider-endpoint.png",
+    "width": 1010,
+    "height": 214
+  },
+  "provider-private-toggle": {
+    "image": "provider-private-toggle.png",
+    "width": 630,
+    "height": 352
+  },
+  "provider-text-generators": {
+    "image": "provider-text-generators.png",
+    "width": 914,
+    "height": 262
+  },
+  "project-sidebar-lock": {
+    "image": "project-sidebar-lock.png",
+    "width": 260,
+    "height": 486
+  },
+  "project-context-menu": {
+    "image": "project-context-menu.png",
+    "width": 220,
+    "height": 162
+  },
+  "project-fresh-draft": {
+    "image": "project-fresh-draft.png",
+    "width": 296,
+    "height": 284
+  },
+  "switch-thread-menu": {
+    "image": "switch-thread-menu.png",
+    "width": 244,
+    "height": 306
+  },
+  "switch-guard-warning": {
+    "image": "switch-guard-warning.png",
+    "width": 588,
+    "height": 284
+  },
+  "switch-stay-fenced": {
+    "image": "switch-stay-fenced.png",
+    "width": 798,
+    "height": 326
+  },
+  "helpers-threads-nav": {
+    "image": "helpers-threads-nav.png",
+    "width": 1256,
+    "height": 292
+  },
+  "helpers-model-rows": {
+    "image": "helpers-model-rows.png",
+    "width": 914,
+    "height": 308
+  },
+  "helpers-private-automatic": {
+    "image": "helpers-private-automatic.png",
+    "width": 906,
+    "height": 172
+  },
+  "access-network-only": {
+    "image": "access-network-only.png",
+    "width": 912,
+    "height": 124
+  },
+  "access-relay-disabled": {
+    "image": "access-relay-disabled.png",
+    "width": 912,
+    "height": 186
+  },
+  "access-authorized-clients": {
+    "image": "access-authorized-clients.png",
+    "width": 912,
+    "height": 202
+  },
+  "web palette": {
+    "top": "acmelytics",
+    "tag": "web palette",
+    "lines": ["01  New thread in acmelytics", "02  project: acmelytics", "03  Model rollout"],
+    "mark": 2,
+    "command": "node evals/thread-search/run.ts --out evals/results/search-example"
+  },
+  "thread list": {
+    "top": "acmelytics",
+    "tag": "thread list",
+    "lines": ["01  Model rollout", "02  Default model visibility", "03  Flash model data"],
+    "mark": 0,
+    "command": "node evals/thread-search/run.ts --out evals/results/search-example"
+  },
+  "mobile palette": {
+    "top": "acmelytics",
+    "tag": "mobile palette",
+    "lines": ["01  project: acmelytics", "02  Model rollout", "03  Default model visibility"],
+    "mark": 1,
+    "command": "node evals/thread-search/run.ts --out evals/results/search-example"
+  },
+  "nitro palette": {
+    "top": "acmelytics",
+    "tag": "nitro palette",
+    "lines": ["01  project: acmelytics", "02  Model rollout", "03  Default model visibility"],
+    "mark": 1,
+    "command": "node evals/thread-search/run.ts --out evals/results/search-example"
+  }
+}

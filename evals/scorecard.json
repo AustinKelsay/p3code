@@ -1,20 +1,26 @@
 {
   "schema": 1,
   "project": "p3code",
-  "commit": "cb51576970cfe9fc37ce5629aafe3dc4d05a9b24",
-  "evaluatedAt": "2026-12-26T16:55:06.373Z",
+  "commit": "c7eed893186e506ec4429f10600a84266daf855a",
+  "evaluatedAt": "2026-12-26T23:51:16.325Z",
   "status": "pass",
-  "summary": "Synthetic thread search on four surfaces and local fence decisions. No live threads, inference or provider calls.",
-  "environment": "darwin/arm64 v26.15.1 guide-v1",
+  "summary": "Hermetic 4-surface thread search IR benchmark, live server/SQLite/MCP/text-gen fencing enforcement suites, and full fencing policy matrix.",
+  "environment": "darwin/arm64 v26.15.1 p3code-eval-v2",
   "gates": {
     "passed": 3,
     "failed": 0
   },
   "metrics": [
-    ["ranking_ms", 1928],
+    ["thread_search_ranking_ms", 1441],
     ["top_five", 40],
-    ["inheritance_ms", 0],
-    ["unavailable_ms", 0]
+    ["hit_at_1", 0.275],
+    ["mrr", 0.5729],
+    ["fencing_server_enforcement_ms", 2881],
+    ["server_fencing_suites_passed", 4],
+    ["server_fencing_tests_passed", 26],
+    ["fencing_policy_matrix_ms", 0],
+    ["policy_matrix_scenarios", 21],
+    ["grader_calibration", "9/9"]
   ],
-  "reportPath": "evals/REPORT.md"
+  "reportPath": "evals/report.md"
 }

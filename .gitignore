@@ -54,3 +54,10 @@ node_modules/
 
 # Disposable evaluation traces and checkpoints
 /evals/results/
+
+# Guide tooling dependencies and heavy rendered media outputs
+/guides/node_modules/
+/guides/video/out/
+/guides/video/*.mp4
+/guides/video/*.m4a
+/guides/*.pdf

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Check who can connect · P3 Code</title>
+    <link rel="stylesheet" href="src/guide.css" />
+    <style>
+      :root {
+        --ink: #231c29;
+        --deep: #503034;
+        --accent: #ffcc74;
+        --warm: #ff9569;
+      }
+    </style>
+    <script src="src/guide.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="index.html">P3 Code</a>
+      <nav>
+        <a class="" href="index.html#chapters">Chapters</a
+        ><a class="" href="start.html">Search lab ↗</a><a class="" href="p3code.pdf">PDF ↗</a>
+      </nav>
+    </header>
+    <main>
+      <section class="hero">
+        <div>
+          <span class="label">Sample workspace / 06 of 06</span>
+          <h1>Check who can connect</h1>
+          <p>
+            Before pairing a second machine, inspect which services and clients already have access.
+          </p>
+          <div class="actions">
+            <a class="solid" href="#steps">Follow the steps ↓</a
+            ><a class="" href="video/out/access.mp4">Open film ↗</a>
+          </div>
+        </div>
+        <figure>
+          <video
+            controls
+            playsinline
+            preload="metadata"
+            aria-label="Check who can connect"
+            poster="video/access.jpg"
+            src="video/out/access.mp4"
+          ></video>
+          <figcaption>
+            <span class="label">Task film / 00:18</span
+            ><span>Music only · All steps on screen</span>
+          </figcaption>
+        </figure>
+      </section>
+      <div id="steps">
+        <aside>
+          <span class="label">Before you begin</span>
+          <p>
+            Use a sample project with no sensitive information. The examples combine focused
+            workspace captures with the local thread-search fixture. To reproduce the rankings,
+            install workspace dependencies and run the search command with Node 24 or later.
+          </p>
+          <a class="" href="start.html">Search lab ↗</a>
+        </aside>
+        <section class="step">
+          <div>
+            <span class="label">Step 01</span>
+            <h3>Inspect network access</h3>
+            <p>
+              In Settings, select Sharing &amp; access. Read Network access for this workstation.
+              The sample limits connections to this machine only. Leave remote access off for a
+              local-only setup.
+            </p>
+          </div>
+          <figure>
+            <a class="capture" href="assets/access-network-only.png"
+              ><img
+                src="assets/access-network-only.png"
+                alt="Inspect network access. Open Sharing &amp; access and check Network access."
+            /></a>
+            <figcaption>
+              Open Sharing &amp; access and check Network access. · Open image to enlarge
+            </figcaption>
+          </figure>
+        </section>
+        <section class="step">
+          <div>
+            <span class="label">Step 02</span>
+            <h3>Check the relay</h3>
+            <p>
+              The default fork build displays Disabled in P3 Code for the third-party cloud relay,
+              keeping access on loopback or your own tunnel. Review your own network and MCP
+              settings independently.
+            </p>
+          </div>
+          <figure>
+            <a class="capture" href="assets/access-relay-disabled.png"
+              ><img
+                src="assets/access-relay-disabled.png"
+                alt="Check the relay. Read the T3 Connect status and local MCP URL."
+            /></a>
+            <figcaption>
+              Read the T3 Connect status and local MCP URL. · Open image to enlarge
+            </figcaption>
+          </figure>
+        </section>
+        <section class="step">
+          <div>
+            <span class="label">Step 03</span>
+            <h3>Review paired clients</h3>
+            <p>
+              Check Authorized clients against the devices you expect. Leave Create link alone while
+              auditing. If you see an unfamiliar client, verify its identity or revoke access before
+              making changes.
+            </p>
+          </div>
+          <figure>
+            <a class="capture" href="assets/access-authorized-clients.png"
+              ><img
+                src="assets/access-authorized-clients.png"
+                alt="Review paired clients. Inspect Preview tunnel and Authorized clients."
+            /></a>
+            <figcaption>
+              Inspect Preview tunnel and Authorized clients. · Open image to enlarge
+            </figcaption>
+          </figure>
+        </section>
+      </div>
+      <section
+        class="quiz"
+        data-right="0"
+        data-answer="Provider trust and machine access have separate controls. Check both before sharing a workspace."
+      >
+        <span class="label">Quick check</span>
+        <h2>Does a private provider control remote pairing as well?</h2>
+        <div class="actions">
+          <button aria-pressed="false" type="button">No</button
+          ><button aria-pressed="false" type="button">Yes</button>
+        </div>
+        <p role="status" aria-live="polite"></p>
+        <noscript
+          >No. Provider trust and machine access have separate controls. Check both before sharing a
+          workspace.</noscript
+        >
+      </section>
+      <nav class="pager">
+        <a class="" href="helpers.html">← Choose background helpers</a
+        ><a class="" href="start.html">Search lab →</a>
+      </nav>
+    </main>
+    <footer>
+      <a class="" href="index.html">P3 Code / Field guide</a
+      ><a class="" href="README.md">Text edition</a
+      ><a class="" href="../evals/report.md">Eval report</a
+      ><a class="" href="start.html">Search lab ↗</a>
+    </footer>
+  </body>
+</html>

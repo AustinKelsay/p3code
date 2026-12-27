@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Recover the right thread · P3 Code</title>
+    <link rel="stylesheet" href="src/guide.css" />
+    <style>
+      :root {
+        --ink: #231c29;
+        --deep: #503034;
+        --accent: #ffcc74;
+        --warm: #ff9569;
+      }
+    </style>
+    <script src="src/guide.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="index.html">P3 Code</a>
+      <nav>
+        <a class="" href="index.html#chapters">Chapters</a
+        ><a class="" href="start.html">Search lab ↗</a><a class="" href="p3code.pdf">PDF ↗</a>
+      </nav>
+    </header>
+    <main>
+      <section class="hero">
+        <div>
+          <span class="label">Sample workspace / 03 of 06</span>
+          <h1>Recover the right thread</h1>
+          <p>
+            You remember the project name acmelytics. The conversation you need is called Model
+            rollout.
+          </p>
+          <div class="actions">
+            <a class="solid" href="#steps">Follow the steps ↓</a
+            ><a class="" href="video/out/search.mp4">Open film ↗</a>
+          </div>
+        </div>
+        <figure>
+          <video
+            controls
+            playsinline
+            preload="metadata"
+            aria-label="Recover the right thread"
+            poster="video/search.jpg"
+            src="video/out/search.mp4"
+          ></video>
+          <figcaption>
+            <span class="label">Task film / 00:18</span
+            ><span>Music only · All steps on screen</span>
+          </figcaption>
+        </figure>
+      </section>
+      <div id="steps">
+        <aside>
+          <span class="label">Before you begin</span>
+          <p>
+            Use a sample project with no sensitive information. The examples combine focused
+            workspace captures with the local thread-search fixture. To reproduce the rankings,
+            install workspace dependencies and run the search command with Node 24 or later.
+          </p>
+          <a class="" href="start.html">Search lab ↗</a>
+        </aside>
+        <section class="step">
+          <div>
+            <span class="label">Step 01</span>
+            <h3>Search by project</h3>
+            <p>
+              Run the bundled search example or try the same approach with your project. In the
+              synthetic results, New thread and the project shortcut precede Model rollout. Choose
+              the third row to reopen the conversation.
+            </p>
+            <div class="command">
+              <pre><code>node evals/thread-search/run.ts --out evals/results/search-example</code></pre>
+              <button type="button">Copy command</button>
+            </div>
+          </div>
+          <figure>
+            <div class="terminal">
+              <span class="label">web palette</span><strong>acmelytics</strong>
+              <pre><code class="">01  New thread in acmelytics</code></pre>
+              <pre><code class="">02  project: acmelytics</code></pre>
+              <pre><code class="mark">03  Model rollout</code></pre>
+            </div>
+            <figcaption>Enter acmelytics in the web palette.</figcaption>
+          </figure>
+        </section>
+        <section class="step">
+          <div>
+            <span class="label">Step 02</span>
+            <h3>Filter the thread list</h3>
+            <p>
+              Use the same query in the thread list. Project actions no longer occupy the first
+              rows, so Model rollout moves to the first position. Check the title and project
+              together.
+            </p>
+            <div class="command">
+              <pre><code>node evals/thread-search/run.ts --out evals/results/search-example</code></pre>
+              <button type="button">Copy command</button>
+            </div>
+          </div>
+          <figure>
+            <div class="terminal">
+              <span class="label">thread list</span><strong>acmelytics</strong>
+              <pre><code class="mark">01  Model rollout</code></pre>
+              <pre><code class="">02  Default model visibility</code></pre>
+              <pre><code class="">03  Flash model data</code></pre>
+            </div>
+            <figcaption>Look for the title at the top of the list.</figcaption>
+          </figure>
+        </section>
+        <section class="step">
+          <div>
+            <span class="label">Step 03</span>
+            <h3>Compare mobile results</h3>
+            <p>
+              The mobile and Nitro test palettes both show Model rollout second. These positions
+              describe this fixture. With your own history, match the title and check the lock again
+              after opening.
+            </p>
+            <div class="command">
+              <pre><code>node evals/thread-search/run.ts --out evals/results/search-example</code></pre>
+              <button type="button">Copy command</button>
+            </div>
+          </div>
+          <figure>
+            <div class="terminal">
+              <span class="label">mobile palette</span><strong>acmelytics</strong>
+              <pre><code class="">01  project: acmelytics</code></pre>
+              <pre><code class="mark">02  Model rollout</code></pre>
+              <pre><code class="">03  Default model visibility</code></pre>
+            </div>
+            <figcaption>On mobile, look below the project shortcut.</figcaption>
+          </figure>
+        </section>
+      </div>
+      <section
+        class="quiz"
+        data-right="1"
+        data-answer="Project and creation shortcuts can precede a conversation. Match the title before opening it."
+      >
+        <span class="label">Quick check</span>
+        <h2>Which web palette result opens the existing conversation?</h2>
+        <div class="actions">
+          <button aria-pressed="false" type="button">New thread in acmelytics</button
+          ><button aria-pressed="false" type="button">Model rollout</button>
+        </div>
+        <p role="status" aria-live="polite"></p>
+        <noscript
+          >Model rollout. Project and creation shortcuts can precede a conversation. Match the title
+          before opening it.</noscript
+        >
+      </section>
+      <nav class="pager">
+        <a class="" href="project.html">← Fence a whole project</a
+        ><a class="" href="switch.html">Keep a thread private →</a>
+      </nav>
+    </main>
+    <footer>
+      <a class="" href="index.html">P3 Code / Field guide</a
+      ><a class="" href="README.md">Text edition</a
+      ><a class="" href="../evals/report.md">Eval report</a
+      ><a class="" href="start.html">Search lab ↗</a>
+    </footer>
+  </body>
+</html>

@@ -1,11 +1,12 @@
 {
   "schema": 1,
   "project": "p3code",
-  "formats": ["html", "md"],
-  "entry": "guides/index.html",
-  "guideCount": 3,
+  "commit": "c7eed893186e506ec4429f10600a84266daf855a",
+  "builtAt": "2026-12-26T23:51:30Z",
   "qaPassed": true,
-  "summary": "You remember the project, but the thread has a different title. Find the right conversation, then check its privacy before adding context.",
-  "commit": "cb51576970cfe9fc37ce5629aafe3dc4d05a9b24",
-  "builtAt": "2026-12-26T16:55:06.944Z"
+  "formats": ["html", "md", "pdf", "video"],
+  "guideCount": 6,
+  "entry": "guides/index.html",
+  "video": "guides/video/out/p3code.mp4",
+  "summary": "Six-chapter interactive guide, Search lab, print-ready 6-page PDF, and 108-second 1080p walkthrough film covering private providers, project and thread fencing, thread recovery, private text generators, and local access controls."
 }

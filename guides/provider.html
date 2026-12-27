@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Choose a private provider · P3 Code</title>
+    <link rel="stylesheet" href="src/guide.css" />
+    <style>
+      :root {
+        --ink: #231c29;
+        --deep: #503034;
+        --accent: #ffcc74;
+        --warm: #ff9569;
+      }
+    </style>
+    <script src="src/guide.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="index.html">P3 Code</a>
+      <nav>
+        <a class="" href="index.html#chapters">Chapters</a
+        ><a class="" href="start.html">Search lab ↗</a><a class="" href="p3code.pdf">PDF ↗</a>
+      </nav>
+    </header>
+    <main>
+      <section class="hero">
+        <div>
+          <span class="label">Sample workspace / 01 of 06</span>
+          <h1>Choose a private provider</h1>
+          <p>
+            You want to discuss a private repository. First establish which service will receive the
+            conversation.
+          </p>
+          <div class="actions">
+            <a class="solid" href="#steps">Follow the steps ↓</a
+            ><a class="" href="video/out/provider.mp4">Open film ↗</a>
+          </div>
+        </div>
+        <figure>
+          <video
+            controls
+            playsinline
+            preload="metadata"
+            aria-label="Choose a private provider"
+            poster="video/provider.jpg"
+            src="video/out/provider.mp4"
+          ></video>
+          <figcaption>
+            <span class="label">Task film / 00:18</span
+            ><span>Music only · All steps on screen</span>
+          </figcaption>
+        </figure>
+      </section>
+      <div id="steps">
+        <aside>
+          <span class="label">Before you begin</span>
+          <p>
+            Use a sample project with no sensitive information. The examples combine focused
+            workspace captures with the local thread-search fixture. To reproduce the rankings,
+            install workspace dependencies and run the search command with Node 24 or later.
+          </p>
+          <a class="" href="start.html">Search lab ↗</a>
+        </aside>
+        <section class="step">
+          <div>
+            <span class="label">Step 01</span>
+            <h3>Start with the endpoint</h3>
+            <p>
+              Open Settings and choose Providers. Select the instance you intend to use. Check who
+              runs its service and what it forwards. In this sample the provider is named Local
+              Ollama. The name alone cannot verify where it sends requests.
+            </p>
+          </div>
+          <figure>
+            <a class="capture" href="assets/provider-endpoint.png"
+              ><img
+                src="assets/provider-endpoint.png"
+                alt="Start with the endpoint. Inspect the provider before opting in."
+            /></a>
+            <figcaption>Inspect the provider before opting in. · Open image to enlarge</figcaption>
+          </figure>
+        </section>
+        <section class="step">
+          <div>
+            <span class="label">Step 02</span>
+            <h3>Make trust explicit</h3>
+            <p>
+              Enable the switch only on a provider you have verified. Threads that use a private
+              provider are fenced automatically. Leave the switch off when the endpoint or its
+              upstream routing is unclear.
+            </p>
+          </div>
+          <figure>
+            <a class="capture" href="assets/provider-private-toggle.png"
+              ><img
+                src="assets/provider-private-toggle.png"
+                alt="Make trust explicit. Find Private provider (fenced)."
+            /></a>
+            <figcaption>Find Private provider (fenced). · Open image to enlarge</figcaption>
+          </figure>
+        </section>
+        <section class="step">
+          <div>
+            <span class="label">Step 03</span>
+            <h3>Check the generator</h3>
+            <p>
+              Under Text generators, inspect the label beside each endpoint. A generator handles
+              tasks such as titles. Its trust setting is separate from the conversation provider.
+              Keep cloud generators labelled Cloud.
+            </p>
+          </div>
+          <figure>
+            <a class="capture" href="assets/provider-text-generators.png"
+              ><img
+                src="assets/provider-text-generators.png"
+                alt="Check the generator. Read the Private and Cloud labels separately."
+            /></a>
+            <figcaption>
+              Read the Private and Cloud labels separately. · Open image to enlarge
+            </figcaption>
+          </figure>
+        </section>
+      </div>
+      <section
+        class="quiz"
+        data-right="1"
+        data-answer="The endpoint and its operator determine whether to trust a service. The private switch records your decision."
+      >
+        <span class="label">Quick check</span>
+        <h2>Does a local-sounding display name establish trust?</h2>
+        <div class="actions">
+          <button aria-pressed="false" type="button">Yes</button
+          ><button aria-pressed="false" type="button">No</button>
+        </div>
+        <p role="status" aria-live="polite"></p>
+        <noscript
+          >No. The endpoint and its operator determine whether to trust a service. The private
+          switch records your decision.</noscript
+        >
+      </section>
+      <nav class="pager">
+        <a class="" href="index.html">← All chapters</a
+        ><a class="" href="project.html">Fence a whole project →</a>
+      </nav>
+    </main>
+    <footer>
+      <a class="" href="index.html">P3 Code / Field guide</a
+      ><a class="" href="README.md">Text edition</a
+      ><a class="" href="../evals/report.md">Eval report</a
+      ><a class="" href="start.html">Search lab ↗</a>
+    </footer>
+  </body>
+</html>
