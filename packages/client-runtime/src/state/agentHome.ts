@@ -160,6 +160,26 @@ export function buildAgentHomePostCommand(): string {
   return "printf '%s\\n' 'Status update from my bot' | t3 agent post -";
 }
 
-export function buildAgentHomeDisableCommand(slot: string): string {
-  return `t3 agent disable ${shellQuote(slugifyAgentHomeSlot(slot))}`;
+export function buildAgentHomeListCommand(baseDir?: string | undefined): string {
+  if (baseDir && baseDir.trim().length > 0) {
+    return `t3 agent list --base-dir ${shellQuote(baseDir.trim())}`;
+  }
+  return "t3 agent list";
+}
+
+export function buildAgentHomeDisableCommand(input: {
+  readonly slot?: string | undefined;
+  readonly bindingId?: string | undefined;
+  readonly baseDir?: string | undefined;
+}): string | null {
+  const slot = input.slot?.trim();
+  const bindingId = input.bindingId?.trim();
+  if (!slot && !bindingId) return null;
+  const parts = ["t3 agent disable"];
+  if (slot) parts.push(shellQuote(slot));
+  if (bindingId) parts.push("--binding", shellQuote(bindingId));
+  if (input.baseDir && input.baseDir.trim().length > 0) {
+    parts.push("--base-dir", shellQuote(input.baseDir.trim()));
+  }
+  return parts.join(" ");
 }

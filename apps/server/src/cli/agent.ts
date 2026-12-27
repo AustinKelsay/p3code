@@ -177,8 +177,13 @@ const agentDisableCommand = Command.make("disable", {
   baseDir: baseDirFlag,
   slot: Argument.String("slot").pipe(
     Argument.withDescription(
-      'Slot name to disable (or "hermes-home" for a legacy Hermes binding).',
+      'Slot name to disable (or "hermes-home" for a legacy Hermes binding). Optional when --binding is given.',
     ),
+    Argument.optional,
+  ),
+  binding: Flag.String("binding").pipe(
+    Flag.withDescription("Expected binding UUID to verify (or locate) before disabling."),
+    Flag.optional,
   ),
   json: jsonFlag,
 }).pipe(
@@ -188,7 +193,11 @@ const agentDisableCommand = Command.make("disable", {
   Command.withHandler((flags) =>
     Effect.gen(function* () {
       const { stateDir } = yield* resolveSettingsPaths(flags.baseDir);
-      const disabled = yield* disableAgentHome({ stateDir, slot: flags.slot });
+      const disabled = yield* disableAgentHome({
+        stateDir,
+        slot: Option.getOrUndefined(flags.slot),
+        bindingId: Option.getOrUndefined(flags.binding),
+      });
       if (flags.json) {
         yield* Console.log(
           yield* encodeJson({
@@ -200,7 +209,7 @@ const agentDisableCommand = Command.make("disable", {
         return;
       }
       yield* Console.log(
-        `Disabled Agent Home "${disabled.slot}". A running P3 server will remove the shortcut automatically; history and outbox files are kept.`,
+        `Disabled Agent Home "${disabled.slot}" (${disabled.binding.id}). A running P3 server will remove the shortcut automatically; history and outbox files are kept.`,
       );
     }).pipe(mapStoreError),
   ),

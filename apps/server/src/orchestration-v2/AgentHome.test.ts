@@ -1346,3 +1346,329 @@ process.stdout.write("OpenClaw reply: " + (prompt.includes("99421") ? "saw check
       ),
     ),
 );
+
+it.live(
+  "survives stray files in agent-homes, adopts moved legacy Hermes Homes, retires moved-away slots via tombstone, and serializes concurrent binds",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const stateDir = yield* fs.makeTempDirectoryScoped();
+      yield* fs.writeFileString(path.join(stateDir, "statev2.sqlite"), "");
+
+      const projectA = ProjectId.make("project:upgrade-a");
+      const projectB = ProjectId.make("project:upgrade-b");
+      const legacyThread = ThreadId.make("thread:legacy-moved");
+      const slotThread = ThreadId.make("thread:slot-retired");
+      const raceThread = ThreadId.make("thread:race-bind");
+
+      for (const id of [legacyThread, slotThread, raceThread]) {
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(`create:${id}`),
+          threadId: id,
+          projectId: projectA,
+          title: id,
+          modelSelection,
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+      }
+
+      // 1. Pre-upgrade legacy Hermes Home bound to projectA, then moved locally to projectB.
+      const legacyId = "80000000-1111-4111-8111-111111111111";
+      const legacyDir = path.join(stateDir, "hermes-home");
+      yield* fs.makeDirectory(path.join(legacyDir, legacyId), { recursive: true });
+      yield* fs.writeFileString(
+        path.join(legacyDir, "binding.json"),
+        JSON.stringify({
+          id: legacyId,
+          name: "Legacy Studio",
+          threadId: legacyThread,
+          projectId: projectA,
+          instanceId,
+          enabled: true,
+        }),
+      );
+      yield* orchestrator.dispatch({
+        type: "agent.home",
+        commandId: CommandId.make(`home:bind:${legacyId}`),
+        threadId: legacyThread,
+        projectId: projectA,
+        instanceId,
+        name: "Legacy Studio",
+        action: { type: "bind" },
+      });
+      const movedProj = yield* projections.getThreadProjection(legacyThread);
+      const now = yield* DateTime.now;
+      yield* projections.apply({
+        id: EventId.make("event:legacy-move-project-b"),
+        type: "thread.metadata-updated",
+        threadId: legacyThread,
+        occurredAt: now,
+        payload: { ...movedProj.thread, projectId: projectB, updatedAt: now },
+      });
+      yield* postAgentHomeReport({
+        homeDir: legacyDir,
+        channel: legacyThread,
+        text: "Report after local project move",
+      });
+
+      // 2. Stray regular file (like .DS_Store) inside agent-homes/ must never break discovery.
+      yield* fs.makeDirectory(path.join(stateDir, "agent-homes"), { recursive: true });
+      yield* fs.writeFileString(path.join(stateDir, "agent-homes", ".DS_Store"), "finder-meta");
+
+      // 3. Bind slot, reconcile, disable while P3 is stopped, and move slot dir away to backup.
+      const bound = yield* bindAgentHome({
+        stateDir,
+        slot: "studio",
+        name: "Studio Bot",
+        threadId: slotThread,
+        projectId: projectA,
+        instanceId,
+      });
+      const reconciler = yield* makeReconciler(stateDir);
+      yield* reconciler.tick();
+
+      // Legacy moved thread adopted cleanly with slot + bindingId and received its queued report.
+      const legacyShell = yield* projections.getThreadShell(legacyThread);
+      assert.equal(legacyShell?.hermesHome?.bindingId, legacyId);
+      assert.equal(legacyShell?.hermesHome?.slot, "hermes-home");
+      assert.deepEqual(
+        (yield* projections.getThreadProjection(legacyThread)).messages
+          .filter((m) => m.role === "assistant")
+          .map((m) => m.text),
+        ["Report after local project move"],
+      );
+
+      // Mismatched --binding UUID refuses to disable the wrong slot.
+      const wrongDisable = yield* Effect.result(
+        disableAgentHome({
+          stateDir,
+          slot: "studio",
+          bindingId: "99999999-1111-4111-8111-111111111111",
+        }),
+      );
+      assert.isTrue(wrongDisable._tag === "Failure");
+
+      // Disable with matching UUID, then move the disabled slot directory away before P3 reconciles.
+      yield* disableAgentHome({ stateDir, slot: "studio", bindingId: bound.binding.id });
+      yield* fs.rename(bound.directory, path.join(stateDir, "studio-backup"));
+      yield* reconciler.tick();
+      assert.isUndefined((yield* projections.getThreadShell(slotThread))?.hermesHome);
+
+      // 4. Concurrent binds to the same thread across two slots: exactly one succeeds.
+      const [r1, r2] = yield* Effect.all(
+        [
+          Effect.result(
+            bindAgentHome({
+              stateDir,
+              slot: "race-a",
+              name: "Race A",
+              threadId: raceThread,
+              projectId: projectA,
+              instanceId,
+            }),
+          ),
+          Effect.result(
+            bindAgentHome({
+              stateDir,
+              slot: "race-b",
+              name: "Race B",
+              threadId: raceThread,
+              projectId: projectA,
+              instanceId,
+            }),
+          ),
+        ],
+        { concurrency: "unbounded" },
+      );
+      const successes = [r1, r2].filter((outcome) => outcome._tag === "Success");
+      assert.equal(successes.length, 1);
+
+      // 5. Reconciler bounds each tick's batch and stops draining immediately if disabled mid-backlog.
+      const winner = successes[0]!._tag === "Success" ? successes[0]!.success : null;
+      assert.ok(winner);
+      for (let i = 0; i < 30; i += 1) {
+        yield* postAgentHomeReport({
+          homeDir: winner.directory,
+          channel: raceThread,
+          text: `Batch report ${i}`,
+        });
+      }
+      yield* reconciler.tick();
+      // First tick delivers at most 25 reports, leaving 5 queued for subsequent ticks.
+      const afterBatch = (yield* projections.getThreadProjection(raceThread)).messages.filter(
+        (m) => m.role === "assistant",
+      );
+      assert.equal(afterBatch.length, 25);
+      // Disabling before the next tick keeps the remaining 5 reports untouched on disk.
+      yield* disableAgentHome({ stateDir, slot: winner.slot, bindingId: winner.binding.id });
+      yield* reconciler.tick();
+      assert.isUndefined((yield* projections.getThreadShell(raceThread))?.hermesHome);
+      const remainingFiles = (yield* fs.readDirectory(winner.outbox)).filter((entry) =>
+        entry.endsWith(".json"),
+      );
+      assert.equal(remainingFiles.length, 5);
+    }).pipe(Effect.provide(makeLayer())),
+);
+
+it.live(
+  "isolates OpenClaw ACP bridge sessions by default, rejects duplicate fixed-key sessions, and settles cancel when a grandchild holds stdout open",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tmpDir = yield* fs.makeTempDirectoryScoped();
+      const repoRoot = path.resolve(import.meta.dirname, "../../../..");
+      const bridgePath = path.join(repoRoot, "integrations/openclaw-p3/acp-bridge.mjs");
+
+      const leakyBin = path.join(tmpDir, "leaky-openclaw.mjs");
+      yield* fs.writeFileString(
+        leakyBin,
+        `#!${process.execPath}
+import * as NodeChildProcess from "node:child_process";
+const chunks = [];
+for await (const chunk of process.stdin) chunks.push(chunk);
+const prompt = Buffer.concat(chunks).toString("utf8");
+if (prompt.includes("LEAK_CANCEL")) {
+  // Spawn a grandchild inheriting stdout so naive single-PID kill would hang close.
+  NodeChildProcess.spawn(${JSON.stringify(process.execPath)}, ["-e", "setTimeout(() => {}, 30000)"], { stdio: ["ignore", 1, 2] });
+  process.stdout.write("starting slow turn");
+  setTimeout(() => {}, 30000);
+} else {
+  process.stdout.write("args=" + process.argv.slice(2).join(" "));
+}
+`,
+      );
+      yield* fs.chmod(leakyBin, 0o755);
+
+      // Interactive stdio helper for multi-request ACP bridge verification.
+      const runInteractive = (
+        extraArgs: ReadonlyArray<string>,
+        script: (ctx: {
+          send: (msg: unknown) => void;
+          waitForId: (id: string) => Promise<Record<string, unknown>>;
+          waitForText: (needle: string) => Promise<void>;
+        }) => Promise<void>,
+      ) =>
+        Effect.promise(async () => {
+          const cp = await import("node:child_process");
+          const readline = await import("node:readline");
+          const child = cp.spawn(process.execPath, [bridgePath, "--bin", leakyBin, ...extraArgs], {
+            stdio: ["pipe", "pipe", "pipe"],
+          });
+          const lines: Array<Record<string, unknown>> = [];
+          const idWaiters = new Map<string, (msg: Record<string, unknown>) => void>();
+          const textWaiters: Array<{ needle: string; resolve: () => void }> = [];
+          const rl = readline.createInterface({ input: child.stdout });
+          rl.on("line", (line) => {
+            if (!line.trim()) return;
+            const parsed = JSON.parse(line) as Record<string, unknown>;
+            lines.push(parsed);
+            if (typeof parsed.id === "string" && idWaiters.has(parsed.id)) {
+              const resolve = idWaiters.get(parsed.id)!;
+              idWaiters.delete(parsed.id);
+              resolve(parsed);
+            }
+            for (let i = textWaiters.length - 1; i >= 0; i -= 1) {
+              const waiter = textWaiters[i]!;
+              if (line.includes(waiter.needle)) {
+                textWaiters.splice(i, 1);
+                waiter.resolve();
+              }
+            }
+          });
+          const send = (msg: unknown) => {
+            child.stdin.write(`${JSON.stringify(msg)}\n`);
+          };
+          const waitForId = (id: string) => {
+            const existing = lines.find((entry) => entry.id === id);
+            if (existing) return Promise.resolve(existing);
+            return new Promise<Record<string, unknown>>((resolve) => {
+              idWaiters.set(id, resolve);
+            });
+          };
+          const waitForText = (needle: string) => {
+            if (lines.some((entry) => JSON.stringify(entry).includes(needle))) {
+              return Promise.resolve();
+            }
+            return new Promise<void>((resolve) => {
+              textWaiters.push({ needle, resolve });
+            });
+          };
+          try {
+            await script({ send, waitForId, waitForText });
+          } finally {
+            child.stdin.end();
+            child.kill("SIGTERM");
+          }
+        }).pipe(Effect.timeout("10 seconds"));
+
+      // 1. Default mode: distinct session IDs, resume works, cancel settles cleanly despite leaky grandchild.
+      yield* runInteractive(["--agent", "ops"], async ({ send, waitForId, waitForText }) => {
+        send({ jsonrpc: "2.0", id: "init", method: "initialize", params: { protocolVersion: 1 } });
+        const initRes = await waitForId("init");
+        const caps = (initRes.result as { agentCapabilities?: Record<string, unknown> })
+          .agentCapabilities;
+        assert.isUndefined(caps?.loadSession);
+        assert.deepEqual(caps?.sessionCapabilities, { resume: {} });
+
+        send({ jsonrpc: "2.0", id: "s1", method: "session/new", params: { cwd: tmpDir } });
+        send({ jsonrpc: "2.0", id: "s2", method: "session/new", params: { cwd: tmpDir } });
+        const r1 = (await waitForId("s1")).result as { sessionId: string };
+        const r2 = (await waitForId("s2")).result as { sessionId: string };
+        assert.notEqual(r1.sessionId, r2.sessionId);
+
+        send({
+          jsonrpc: "2.0",
+          id: "resume",
+          method: "session/resume",
+          params: { sessionId: r1.sessionId, cwd: tmpDir },
+        });
+        assert.deepEqual((await waitForId("resume")).result, {});
+
+        send({
+          jsonrpc: "2.0",
+          id: "slow",
+          method: "session/prompt",
+          params: { sessionId: r1.sessionId, prompt: [{ type: "text", text: "LEAK_CANCEL" }] },
+        });
+        await waitForText("starting slow turn");
+        send({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: r1.sessionId } });
+        const slowRes = await waitForId("slow");
+        assert.deepEqual(slowRes.result, { stopReason: "cancelled" });
+
+        // Next prompt on the same session must succeed immediately after cancel.
+        send({
+          jsonrpc: "2.0",
+          id: "after",
+          method: "session/prompt",
+          params: { sessionId: r1.sessionId, prompt: [{ type: "text", text: "ping" }] },
+        });
+        const afterRes = await waitForId("after");
+        assert.deepEqual(afterRes.result, { stopReason: "end_turn" });
+      });
+
+      // 2. Fixed --session-key mode rejects a second distinct session/new.
+      yield* runInteractive(
+        ["--agent", "ops", "--session-key", "agent:ops:home"],
+        async ({ send, waitForId }) => {
+          send({ jsonrpc: "2.0", id: "s1", method: "session/new", params: { cwd: tmpDir } });
+          assert.equal(
+            ((await waitForId("s1")).result as { sessionId: string }).sessionId,
+            "agent:ops:home",
+          );
+          send({ jsonrpc: "2.0", id: "s2", method: "session/new", params: { cwd: tmpDir } });
+          const s2 = await waitForId("s2");
+          assert.ok(s2.error);
+        },
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

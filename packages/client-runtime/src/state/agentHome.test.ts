@@ -1,12 +1,14 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { latestResultCompletedAt } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 import {
   agentHomeHasDuplicateNames,
   agentHomeStatusSummary,
   buildAgentHomeBindCommand,
   buildAgentHomeDisableCommand,
+  buildAgentHomeListCommand,
   buildAgentHomePostCommand,
   canShareAgentHomeThreadWithGuest,
   getAgentHome,
@@ -18,6 +20,7 @@ import {
 } from "./agentHome.ts";
 import { threadCanMoveNow } from "./peerLinks.ts";
 import { canMarkThreadUnread } from "./threadSelection.ts";
+import { hasUnseenCompletion } from "./threadStatus.ts";
 
 const envA = EnvironmentId.make("env-a");
 const envB = EnvironmentId.make("env-b");
@@ -180,6 +183,43 @@ describe("agentHome client-runtime state", () => {
       "t3 agent bind openclaw-ops --name 'Bob'\\''s Bot' --thread thread:1 --project project:1 --instance openclaw",
     );
     expect(buildAgentHomePostCommand()).toContain("t3 agent post -");
-    expect(buildAgentHomeDisableCommand("OpenClaw Ops")).toBe("t3 agent disable openclaw-ops");
+    expect(
+      buildAgentHomeDisableCommand({
+        slot: "hermes-home",
+        bindingId: "11111111-1111-4111-8111-111111111111",
+        baseDir: "/var/lib/t3-bot",
+      }),
+    ).toBe(
+      "t3 agent disable hermes-home --binding 11111111-1111-4111-8111-111111111111 --base-dir /var/lib/t3-bot",
+    );
+    expect(
+      buildAgentHomeDisableCommand({ bindingId: "11111111-1111-4111-8111-111111111111" }),
+    ).toBe("t3 agent disable --binding 11111111-1111-4111-8111-111111111111");
+    expect(buildAgentHomeDisableCommand({})).toBeNull();
+    expect(buildAgentHomeListCommand("/var/lib/t3-bot")).toBe(
+      "t3 agent list --base-dir /var/lib/t3-bot",
+    );
+  });
+
+  it("excludes cancelled and interrupted runs from latestResultCompletedAt so report-backed Homes stay unread", () => {
+    const reportIso = "2026-10-01T10:00:00.000Z";
+    const cancelledIso = "2026-10-01T12:00:00.000Z";
+    const shell = {
+      status: "cancelled" as const,
+      latestRunQuiet: false,
+      lastResultAt: null,
+      latestRunCompletedAt: { epochMilliseconds: Date.parse(cancelledIso) },
+      hermesHome: { name: "Studio", instanceId: botA, deliveredAt: reportIso },
+    };
+    const resultAt = latestResultCompletedAt(shell as never);
+    expect(resultAt?.epochMilliseconds).toBe(Date.parse(reportIso));
+    const rewoundVisitedAt = DateTime.formatIso(DateTime.subtract(resultAt!, { milliseconds: 1 }));
+    expect(
+      hasUnseenCompletion({
+        latestRun: { status: "cancelled", completedAt: cancelledIso } as never,
+        lastVisitedAt: rewoundVisitedAt,
+        source: shell as never,
+      }),
+    ).toBe(true);
   });
 });

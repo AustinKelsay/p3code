@@ -623,6 +623,7 @@ export const AgentHome = Schema.Struct({
   instanceId: ProviderInstanceId,
   deliveredAt: Schema.NullOr(Schema.String),
   bindingId: Schema.optional(Schema.String),
+  slot: Schema.optional(Schema.String),
 });
 export type AgentHome = typeof AgentHome.Type;
 
@@ -2956,12 +2957,17 @@ export const latestResultCompletedAt = (
   shell: Pick<
     OrchestrationV2ThreadShell,
     "latestRunQuiet" | "lastResultAt" | "latestRunCompletedAt"
-  > & { readonly hermesHome?: OrchestrationV2ThreadShell["hermesHome"] },
+  > & {
+    readonly status?: OrchestrationV2ShellThreadStatus | undefined;
+    readonly hermesHome?: OrchestrationV2ThreadShell["hermesHome"];
+  },
 ) => {
-  const runCompleted =
-    (shell.latestRunQuiet === true ? shell.lastResultAt : null) ??
-    shell.latestRunCompletedAt ??
-    null;
+  const runStopped = shell.status === "interrupted" || shell.status === "cancelled";
+  const runCompleted = runStopped
+    ? null
+    : ((shell.latestRunQuiet === true ? shell.lastResultAt : null) ??
+      shell.latestRunCompletedAt ??
+      null);
   const delivery = shell.hermesHome?.deliveredAt;
   if (!delivery) return runCompleted;
   const deliveredMs = Date.parse(delivery);
@@ -4306,6 +4312,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     type: Schema.Literal("agent.home"),
     commandId: CommandId,
     bindingId: Schema.optional(Schema.String),
+    slot: Schema.optional(Schema.String),
     threadId: ThreadId,
     projectId: ProjectId,
     instanceId: ProviderInstanceId,

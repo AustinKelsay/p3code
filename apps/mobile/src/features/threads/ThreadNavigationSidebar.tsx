@@ -1,3 +1,4 @@
+import { selectAgentHomeThreads } from "@t3tools/client-runtime/state/agent-home";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import {
@@ -101,6 +102,7 @@ import {
   ThreadListGroupHeader,
   ThreadListPendingRow,
   ThreadListRow,
+  ThreadListAgentsSection,
   ThreadListSettledShelfHeader,
   ThreadListShowMoreRow,
   ThreadListSnoozedShelfHeader,
@@ -892,6 +894,47 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     />
   );
 
+  const [agentsExpanded, setAgentsExpanded] = useState(true);
+  const agentHomeScopedProjectKeys = useMemo(
+    () =>
+      selectedProjectScope === null
+        ? null
+        : new Set(
+            selectedProjectScope.projectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`),
+          ),
+    [selectedProjectScope],
+  );
+  const agentHomes = useMemo(
+    () =>
+      selectAgentHomeThreads(threads, {
+        environmentId: options.selectedEnvironmentId ?? "all",
+        scopedProjectKeys: agentHomeScopedProjectKeys,
+      }),
+    [threads, options.selectedEnvironmentId, agentHomeScopedProjectKeys],
+  );
+  const connectedAgentEnvironmentIds = useMemo(
+    () =>
+      new Set(
+        environments
+          .filter((environment) => environment.connectionState === "connected")
+          .map((environment) => environment.environmentId),
+      ),
+    [environments],
+  );
+  const agentsListHeader =
+    props.searchQuery.trim().length === 0 && agentHomes.length > 0 ? (
+      <ThreadListAgentsSection
+        homes={agentHomes}
+        connectedEnvironmentIds={connectedAgentEnvironmentIds}
+        environmentLabelsById={environmentLabelsById}
+        selectedThreadKey={selectedThreadKey}
+        expanded={agentsExpanded}
+        onToggle={() => setAgentsExpanded((expanded) => !expanded)}
+        onSelectThread={handleSelectThread}
+        pane="sidebar"
+      />
+    ) : null;
+
   if (Platform.OS === "ios") {
     return (
       <>
@@ -933,6 +976,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
+                ListHeaderComponent={agentsListHeader}
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>
@@ -997,6 +1041,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
+                ListHeaderComponent={agentsListHeader}
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>

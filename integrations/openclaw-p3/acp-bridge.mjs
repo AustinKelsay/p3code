@@ -3,7 +3,12 @@
 
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
+import * as NodeOS from "node:os";
 import * as NodeReadline from "node:readline";
+
+// oxlint-disable-next-line t3code/no-global-process-runtime -- standalone zero-dependency Node bridge outside the workspace runtime
+const isPosix = NodeOS.platform() !== "win32";
+const GENERATED_SESSION_PATTERN = /^openclaw-[0-9a-f-]{36}$/;
 
 function parseArgs(argv) {
   const config = {
@@ -76,13 +81,35 @@ function buildAgentArgs(sessionId) {
   if (config.agent) {
     args.push("--agent", config.agent);
   }
-  if (config.sessionKey) {
+  if (config.sessionKey && sessionId === config.sessionKey) {
     args.push("--session-key", config.sessionKey);
   } else {
     args.push("--session-id", sessionId);
   }
   args.push(...config.extraArgs, "--message-file", "-");
   return args;
+}
+
+function signalProcessTree(child, signal) {
+  if (typeof child.pid === "number" && isPosix) {
+    try {
+      process.kill(-child.pid, signal);
+      return;
+    } catch {
+      // Fall back to signaling the direct child if no process group exists.
+    }
+  }
+  try {
+    child.kill(signal);
+  } catch {
+    // Ignore already-exited child errors.
+  }
+}
+
+function destroyChildStreams(child) {
+  child.stdin?.destroy();
+  child.stdout?.destroy();
+  child.stderr?.destroy();
 }
 
 function runPrompt(id, params) {
@@ -106,26 +133,54 @@ function runPrompt(id, params) {
   const child = NodeChildProcess.spawn(config.bin, buildAgentArgs(sessionId), {
     cwd,
     env: process.env,
+    detached: isPosix,
     stdio: ["pipe", "pipe", "pipe"],
   });
+
+  let stderr = "";
+  let settled = false;
+  let exitOutcome = null;
 
   const turn = {
     child,
     cancelled: false,
     killTimer: null,
+    exitDrainTimer: null,
+    settleCancelled: () => {},
   };
-  activeTurns.set(sessionId, turn);
-
-  let stderr = "";
-  let settled = false;
 
   const finish = (cb) => {
     if (settled) return;
     settled = true;
     if (turn.killTimer) clearTimeout(turn.killTimer);
+    if (turn.exitDrainTimer) clearTimeout(turn.exitDrainTimer);
     if (activeTurns.get(sessionId) === turn) activeTurns.delete(sessionId);
     cb();
   };
+
+  const completeFromExit = (code, signal) => {
+    finish(() => {
+      if (turn.cancelled) {
+        sendResult(id, { stopReason: "cancelled" });
+        return;
+      }
+      if (code === 0) {
+        sendResult(id, { stopReason: "end_turn" });
+        return;
+      }
+      const detail = stderr.trim() || (signal ? `terminated by ${signal}` : `exit code ${code}`);
+      sendError(id, -32000, `OpenClaw exited with an error: ${detail}`);
+    });
+  };
+
+  turn.settleCancelled = () => {
+    destroyChildStreams(child);
+    finish(() => {
+      sendResult(id, { stopReason: "cancelled" });
+    });
+  };
+
+  activeTurns.set(sessionId, turn);
 
   child.stdout.setEncoding("utf8");
   child.stdout.on("data", (chunk) => {
@@ -152,19 +207,24 @@ function runPrompt(id, params) {
     });
   });
 
+  child.on("exit", (code, signal) => {
+    exitOutcome = { code, signal };
+    if (turn.cancelled) {
+      turn.settleCancelled();
+      return;
+    }
+    // Bound pipe drain after the direct child exits so a grandchild holding stdio cannot hang turns.
+    turn.exitDrainTimer = setTimeout(() => {
+      destroyChildStreams(child);
+      completeFromExit(code, signal);
+    }, 250);
+    turn.exitDrainTimer.unref();
+  });
+
   child.on("close", (code, signal) => {
-    finish(() => {
-      if (turn.cancelled) {
-        sendResult(id, { stopReason: "cancelled" });
-        return;
-      }
-      if (code === 0) {
-        sendResult(id, { stopReason: "end_turn" });
-        return;
-      }
-      const detail = stderr.trim() || (signal ? `terminated by ${signal}` : `exit code ${code}`);
-      sendError(id, -32000, `OpenClaw exited with an error: ${detail}`);
-    });
+    const finalCode = exitOutcome ? exitOutcome.code : code;
+    const finalSignal = exitOutcome ? exitOutcome.signal : signal;
+    completeFromExit(finalCode, finalSignal);
   });
 
   child.stdin.on("error", () => {
@@ -177,11 +237,18 @@ function cancelTurn(sessionId) {
   const turn = activeTurns.get(sessionId);
   if (!turn || turn.cancelled) return;
   turn.cancelled = true;
-  turn.child.kill("SIGTERM");
+  signalProcessTree(turn.child, "SIGTERM");
   turn.killTimer = setTimeout(() => {
-    turn.child.kill("SIGKILL");
-  }, 2000);
+    signalProcessTree(turn.child, "SIGKILL");
+    turn.settleCancelled();
+  }, 1500);
   turn.killTimer.unref();
+}
+
+function canResumeSessionId(sessionId) {
+  if (sessions.has(sessionId)) return true;
+  if (config.sessionKey) return sessionId === config.sessionKey;
+  return GENERATED_SESSION_PATTERN.test(sessionId);
 }
 
 function handleMessage(message) {
@@ -199,8 +266,8 @@ function handleMessage(message) {
     case "initialize": {
       sendResult(id, {
         protocolVersion: 1,
-        agentCapabilities: { loadSession: true },
-        agentInfo: { name: "openclaw-p3-bridge", version: "0.1.0" },
+        agentCapabilities: { sessionCapabilities: { resume: {} } },
+        agentInfo: { name: "openclaw-p3-bridge", version: "0.2.0" },
       });
       return;
     }
@@ -209,18 +276,30 @@ function handleMessage(message) {
       return;
     }
     case "session/new": {
+      if (config.sessionKey && sessions.has(config.sessionKey)) {
+        sendError(
+          id,
+          -32000,
+          `Fixed --session-key "${config.sessionKey}" is already bound to an active session. Omit --session-key to isolate multiple P3 threads.`,
+        );
+        return;
+      }
       const sessionId = config.sessionKey || `openclaw-${NodeCrypto.randomUUID()}`;
       const cwd = typeof params?.cwd === "string" && params.cwd ? params.cwd : process.cwd();
       sessions.set(sessionId, { cwd });
       sendResult(id, { sessionId });
       return;
     }
-    case "session/load": {
-      const sessionId =
-        typeof params?.sessionId === "string" && params.sessionId
-          ? params.sessionId
-          : config.sessionKey || `openclaw-${NodeCrypto.randomUUID()}`;
-      const cwd = typeof params?.cwd === "string" && params.cwd ? params.cwd : process.cwd();
+    case "session/resume": {
+      const sessionId = typeof params?.sessionId === "string" ? params.sessionId : "";
+      if (!sessionId || !canResumeSessionId(sessionId)) {
+        sendError(id, -32602, `Cannot resume unknown session: ${sessionId}`);
+        return;
+      }
+      const cwd =
+        typeof params?.cwd === "string" && params.cwd
+          ? params.cwd
+          : sessions.get(sessionId)?.cwd || process.cwd();
       sessions.set(sessionId, { cwd });
       sendResult(id, {});
       return;

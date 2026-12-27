@@ -678,6 +678,7 @@
   "868c5b6078e25d1c": "Agent Home command copied",
   "9f04476b9610686a": "Agent Home setup command copied",
   "2c1c10b17be8ae63": ["Run on the bot host to disable this Agent Home:\n\n", ["command"]],
+  "b82781884027f8a9": ["Run on the bot host to inspect Agent Home slots before disabling:\n\n", ["command"]],
   "c6d43280587164a4": ["Run on the bot host to bind this thread as an Agent Home:\n\n", ["command"]],
   "4e5476e3ca5fb3ab": ["New thread · ", ["environment"]],
   "02158996aa76f7f1": "Searching…",

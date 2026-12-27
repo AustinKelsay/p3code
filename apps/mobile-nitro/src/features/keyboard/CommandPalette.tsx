@@ -1,6 +1,7 @@
 import {
   buildAgentHomeBindCommand,
   buildAgentHomeDisableCommand,
+  buildAgentHomeListCommand,
   canShareAgentHomeThreadWithGuest,
   getAgentHome,
   slugifyAgentHomeSlot,
@@ -592,17 +593,19 @@ function OpenCommandPaletteContent() {
       );
       if (activeThread != null) {
         const home = getAgentHome(activeThread);
-        const slot = slugifyAgentHomeSlot(home?.name ?? activeThread.title);
         actions.push({
           key: "agentHome",
           kind: "action",
           title: home ? m(msg("Manage Agent Home")) : m(msg("Set up Agent Home")),
           searchTerms: ["agent", "home", "bot", "mailbox", "openclaw", "hermes", "bind"],
           run: () => {
+            const disableCmd = home
+              ? buildAgentHomeDisableCommand({ slot: home.slot, bindingId: home.bindingId })
+              : null;
             const command = home
-              ? buildAgentHomeDisableCommand(slot)
+              ? (disableCmd ?? buildAgentHomeListCommand())
               : buildAgentHomeBindCommand({
-                  slot,
+                  slot: slugifyAgentHomeSlot(activeThread.title),
                   name: activeThread.title,
                   threadId: activeThread.id,
                   projectId: activeThread.projectId,
@@ -614,7 +617,11 @@ function OpenCommandPaletteContent() {
                 ? m(msg("Agent Home command copied"))
                 : m(msg("Agent Home setup command copied")),
               home
-                ? m(msg`Run on the bot host to disable this Agent Home:\n\n${{ command }}`)
+                ? disableCmd
+                  ? m(msg`Run on the bot host to disable this Agent Home:\n\n${{ command }}`)
+                  : m(
+                      msg`Run on the bot host to inspect Agent Home slots before disabling:\n\n${{ command }}`,
+                    )
                 : m(
                     msg`Run on the bot host to bind this thread as an Agent Home:\n\n${{ command }}`,
                   ),

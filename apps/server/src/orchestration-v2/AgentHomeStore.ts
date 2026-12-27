@@ -4,12 +4,19 @@ import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
 const LEGACY_HOME_DIR_NAME = "hermes-home";
 const AGENT_HOMES_DIR_NAME = "agent-homes";
+const RETIRED_DIR_NAME = ".retired";
+const BIND_LOCK_DIR_NAME = ".agent-home.lock";
+const LOCK_STALE_MS = 30_000;
+const LOCK_MAX_ATTEMPTS = 50;
+const LOCK_RETRY_DELAY = "50 millis";
+
 export const BINDING_FILENAME = "binding.json";
 export const REPORT_FILENAME_PATTERN = /^\d+-[a-f0-9]{32}\.json$/;
 
@@ -54,6 +61,22 @@ export interface DiscoveredBindingDir {
   readonly bindingPath: string;
 }
 
+export interface DiscoveryErrorEntry {
+  readonly slot: string;
+  readonly directory: string;
+  readonly reason: string;
+}
+
+export interface BindingDiscoveryResult {
+  readonly bindings: ReadonlyArray<DiscoveredBindingDir>;
+  readonly errors: ReadonlyArray<DiscoveryErrorEntry>;
+}
+
+export interface RetiredBindingEntry {
+  readonly filePath: string;
+  readonly binding: AgentHomeBinding;
+}
+
 export type ListedAgentHome =
   | {
       readonly slot: string;
@@ -81,43 +104,176 @@ const nextReportKey = Effect.gen(function* () {
   return `${lastReportNs.toString()}-${hex}`;
 });
 
+// Serialize host-local bind/disable mutations across concurrent CLI processes using
+// atomic directory creation (`mkdir` without recursive).
+const withStateDirLock = <A, E, R>(stateDir: string, effect: Effect.Effect<A, E, R>) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const lockDir = path.join(stateDir, BIND_LOCK_DIR_NAME);
+
+      const acquire = Effect.gen(function* () {
+        for (let attempt = 0; attempt < LOCK_MAX_ATTEMPTS; attempt += 1) {
+          const created = yield* Effect.result(fs.makeDirectory(lockDir, { mode: 0o700 }));
+          if (created._tag === "Success") return lockDir;
+          if (created.failure.reason._tag !== "AlreadyExists") {
+            return yield* new AgentHomeStoreError({
+              detail: `Could not acquire Agent Home lock at ${lockDir}.`,
+              cause: created.failure,
+            });
+          }
+          const stat = yield* Effect.result(fs.stat(lockDir));
+          if (stat._tag === "Success") {
+            const mtime = Option.getOrUndefined(stat.success.mtime);
+            const now = yield* Clock.currentTimeMillis;
+            if (mtime && now - mtime.getTime() > LOCK_STALE_MS) {
+              yield* fs.remove(lockDir, { recursive: true }).pipe(Effect.ignore);
+              continue;
+            }
+          }
+          yield* Effect.sleep(LOCK_RETRY_DELAY);
+        }
+        return yield* new AgentHomeStoreError({
+          detail: `Timed out waiting for another Agent Home operation on ${stateDir}. Try again.`,
+        });
+      });
+
+      yield* Effect.acquireRelease(acquire, (dir) =>
+        fs.remove(dir, { recursive: true }).pipe(Effect.ignore),
+      );
+      return yield* effect;
+    }),
+  );
+
+const writeNewFileExclusively = Effect.fn("AgentHomeStore.writeNewFileExclusively")(function* (
+  filePath: string,
+  contents: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  yield* Effect.scoped(
+    Effect.gen(function* () {
+      const handle = yield* fs.open(filePath, { flag: "wx", mode: 0o600 });
+      const data = new TextEncoder().encode(contents);
+      let offset = 0;
+      while (offset < data.byteLength) {
+        const written = yield* handle.write(data.subarray(offset));
+        offset += Number(written);
+      }
+      yield* handle.sync;
+    }),
+  );
+});
+
 export const discoverBindingDirs = Effect.fn("AgentHomeStore.discoverBindingDirs")(function* (
   stateDir: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const discovered: DiscoveredBindingDir[] = [];
+  const bindings: DiscoveredBindingDir[] = [];
+  const errors: DiscoveryErrorEntry[] = [];
 
   const legacyDir = path.join(stateDir, LEGACY_HOME_DIR_NAME);
-  const legacyBindingPath = path.join(legacyDir, BINDING_FILENAME);
-  if (yield* fs.exists(legacyBindingPath)) {
-    discovered.push({
+  const legacyStat = yield* Effect.result(fs.stat(legacyDir));
+  if (legacyStat._tag === "Success" && legacyStat.success.type === "Directory") {
+    const legacyBindingPath = path.join(legacyDir, BINDING_FILENAME);
+    const exists = yield* Effect.result(fs.exists(legacyBindingPath));
+    if (exists._tag === "Success" && exists.success) {
+      bindings.push({
+        slot: LEGACY_HOME_DIR_NAME,
+        source: "legacy",
+        directory: legacyDir,
+        bindingPath: legacyBindingPath,
+      });
+    } else if (exists._tag === "Failure") {
+      errors.push({
+        slot: LEGACY_HOME_DIR_NAME,
+        directory: legacyDir,
+        reason: String(exists.failure),
+      });
+    }
+  } else if (legacyStat._tag === "Failure" && legacyStat.failure.reason._tag !== "NotFound") {
+    errors.push({
       slot: LEGACY_HOME_DIR_NAME,
-      source: "legacy",
       directory: legacyDir,
-      bindingPath: legacyBindingPath,
+      reason: String(legacyStat.failure),
     });
   }
 
   const slotsRoot = path.join(stateDir, AGENT_HOMES_DIR_NAME);
-  if (yield* fs.exists(slotsRoot)) {
-    const entries = (yield* fs.readDirectory(slotsRoot)).sort();
-    for (const entry of entries) {
-      const directory = path.join(slotsRoot, entry);
-      const bindingPath = path.join(directory, BINDING_FILENAME);
-      if (yield* fs.exists(bindingPath)) {
-        discovered.push({
-          slot: entry,
-          source: "slot",
-          directory,
-          bindingPath,
-        });
+  const rootStat = yield* Effect.result(fs.stat(slotsRoot));
+  if (rootStat._tag === "Success" && rootStat.success.type === "Directory") {
+    const readDir = yield* Effect.result(fs.readDirectory(slotsRoot));
+    if (readDir._tag === "Failure") {
+      errors.push({
+        slot: AGENT_HOMES_DIR_NAME,
+        directory: slotsRoot,
+        reason: String(readDir.failure),
+      });
+    } else {
+      for (const entry of [...readDir.success].sort()) {
+        if (entry === RETIRED_DIR_NAME) continue;
+        const directory = path.join(slotsRoot, entry);
+        const entryStat = yield* Effect.result(fs.stat(directory));
+        if (entryStat._tag === "Failure") {
+          errors.push({ slot: entry, directory, reason: String(entryStat.failure) });
+          continue;
+        }
+        // Ignore stray files (e.g. .DS_Store) inside agent-homes/.
+        if (entryStat.success.type !== "Directory") continue;
+        const bindingPath = path.join(directory, BINDING_FILENAME);
+        const exists = yield* Effect.result(fs.exists(bindingPath));
+        if (exists._tag === "Failure") {
+          errors.push({ slot: entry, directory, reason: String(exists.failure) });
+          continue;
+        }
+        if (exists.success) {
+          bindings.push({
+            slot: entry,
+            source: "slot",
+            directory,
+            bindingPath,
+          });
+        }
       }
     }
+  } else if (rootStat._tag === "Failure" && rootStat.failure.reason._tag !== "NotFound") {
+    errors.push({
+      slot: AGENT_HOMES_DIR_NAME,
+      directory: slotsRoot,
+      reason: String(rootStat.failure),
+    });
   }
 
-  return discovered;
+  return { bindings, errors };
 });
+
+export const discoverRetiredBindings = Effect.fn("AgentHomeStore.discoverRetiredBindings")(
+  function* (stateDir: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const retiredDir = path.join(stateDir, AGENT_HOMES_DIR_NAME, RETIRED_DIR_NAME);
+    const stat = yield* Effect.result(fs.stat(retiredDir));
+    if (stat._tag === "Failure" || stat.success.type !== "Directory") {
+      return [] as ReadonlyArray<RetiredBindingEntry>;
+    }
+    const entries = yield* fs
+      .readDirectory(retiredDir)
+      .pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<string>));
+    const retired: RetiredBindingEntry[] = [];
+    for (const entry of [...entries].sort()) {
+      if (!entry.endsWith(".json")) continue;
+      const filePath = path.join(retiredDir, entry);
+      const decoded = yield* Effect.result(
+        fs.readFileString(filePath).pipe(Effect.flatMap(decodeAgentHomeBinding)),
+      );
+      if (decoded._tag === "Success") {
+        retired.push({ filePath, binding: decoded.success });
+      }
+    }
+    return retired;
+  },
+);
 
 export const bindAgentHome = Effect.fn("AgentHomeStore.bindAgentHome")(function* (input: {
   readonly stateDir: string;
@@ -148,91 +304,157 @@ export const bindAgentHome = Effect.fn("AgentHomeStore.bindAgentHome")(function*
     });
   }
 
-  const slotDir = path.join(resolvedStateDir, AGENT_HOMES_DIR_NAME, trimmedSlot);
-  const bindingPath = path.join(slotDir, BINDING_FILENAME);
-  if (yield* fs.exists(bindingPath)) {
-    return yield* new AgentHomeStoreError({
-      detail: `Slot "${trimmedSlot}" already has a binding. Disable and retire it, or choose another slot.`,
-    });
-  }
+  return yield* withStateDirLock(
+    resolvedStateDir,
+    Effect.gen(function* () {
+      const slotDir = path.join(resolvedStateDir, AGENT_HOMES_DIR_NAME, trimmedSlot);
+      const bindingPath = path.join(slotDir, BINDING_FILENAME);
+      if (yield* fs.exists(bindingPath)) {
+        return yield* new AgentHomeStoreError({
+          detail: `Slot "${trimmedSlot}" already has a binding. Disable and retire it, or choose another slot.`,
+        });
+      }
 
-  const existing = yield* discoverBindingDirs(resolvedStateDir);
-  for (const entry of existing) {
-    const decoded = yield* Effect.result(
-      fs.readFileString(entry.bindingPath).pipe(Effect.flatMap(decodeAgentHomeBinding)),
-    );
-    if (
-      decoded._tag === "Success" &&
-      decoded.success.enabled &&
-      decoded.success.threadId === input.threadId
-    ) {
-      return yield* new AgentHomeStoreError({
-        detail: `Thread ${input.threadId} already has an active Agent Home binding in slot "${entry.slot}".`,
-      });
-    }
-  }
+      const { bindings: existing } = yield* discoverBindingDirs(resolvedStateDir);
+      for (const entry of existing) {
+        const decoded = yield* Effect.result(
+          fs.readFileString(entry.bindingPath).pipe(Effect.flatMap(decodeAgentHomeBinding)),
+        );
+        if (
+          decoded._tag === "Success" &&
+          decoded.success.enabled &&
+          decoded.success.threadId === input.threadId
+        ) {
+          return yield* new AgentHomeStoreError({
+            detail: `Thread ${input.threadId} already has an active Agent Home binding in slot "${entry.slot}".`,
+          });
+        }
+      }
 
-  const binding: AgentHomeBinding = {
-    id: yield* (yield* SecureRandom.SecureRandom).uuidV4(),
-    name: trimmedName,
-    threadId: input.threadId,
-    projectId: input.projectId,
-    instanceId: input.instanceId,
-    enabled: true,
-  };
+      const binding: AgentHomeBinding = {
+        id: yield* (yield* SecureRandom.SecureRandom).uuidV4(),
+        name: trimmedName,
+        threadId: input.threadId,
+        projectId: input.projectId,
+        instanceId: input.instanceId,
+        enabled: true,
+      };
 
-  const homesRoot = path.join(resolvedStateDir, AGENT_HOMES_DIR_NAME);
-  yield* fs.makeDirectory(homesRoot, { recursive: true, mode: 0o700 });
-  yield* fs.makeDirectory(slotDir, { recursive: true, mode: 0o700 });
-  const outbox = path.join(slotDir, binding.id);
-  yield* fs.makeDirectory(outbox, { mode: 0o700 });
-  yield* writeFileStringAtomically({
-    filePath: bindingPath,
-    contents: yield* encodeAgentHomeBinding(binding),
-  });
+      const homesRoot = path.join(resolvedStateDir, AGENT_HOMES_DIR_NAME);
+      yield* fs.makeDirectory(homesRoot, { recursive: true, mode: 0o700 });
+      yield* fs.makeDirectory(slotDir, { recursive: true, mode: 0o700 });
+      const outbox = path.join(slotDir, binding.id);
+      yield* fs.makeDirectory(outbox, { mode: 0o700 });
+      const encoded = yield* encodeAgentHomeBinding(binding);
+      yield* writeNewFileExclusively(bindingPath, encoded).pipe(
+        Effect.mapError((cause) =>
+          cause.reason._tag === "AlreadyExists"
+            ? new AgentHomeStoreError({
+                detail: `Slot "${trimmedSlot}" already has a binding. Disable and retire it, or choose another slot.`,
+                cause,
+              })
+            : new AgentHomeStoreError({
+                detail: `Could not write Agent Home binding at ${bindingPath}.`,
+                cause,
+              }),
+        ),
+      );
 
-  return { slot: trimmedSlot, directory: slotDir, outbox, binding };
+      return { slot: trimmedSlot, directory: slotDir, outbox, binding };
+    }),
+  );
 });
 
 export const disableAgentHome = Effect.fn("AgentHomeStore.disableAgentHome")(function* (input: {
   readonly stateDir: string;
-  readonly slot: string;
+  readonly slot?: string | undefined;
+  readonly bindingId?: string | undefined;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const trimmedSlot = input.slot.trim();
-  const resolvedStateDir = path.resolve(input.stateDir);
-  const directory =
-    trimmedSlot === LEGACY_HOME_DIR_NAME
-      ? path.join(resolvedStateDir, LEGACY_HOME_DIR_NAME)
-      : isAgentHomeSlot(trimmedSlot)
-        ? path.join(resolvedStateDir, AGENT_HOMES_DIR_NAME, trimmedSlot)
-        : null;
-  if (directory === null) {
-    return yield* new AgentHomeStoreError({ detail: `Invalid slot "${input.slot}".` });
-  }
-  const bindingPath = path.join(directory, BINDING_FILENAME);
-  if (!(yield* fs.exists(bindingPath))) {
+  const trimmedSlot = input.slot?.trim();
+  const trimmedBindingId = input.bindingId?.trim();
+  if (!trimmedSlot && !trimmedBindingId) {
     return yield* new AgentHomeStoreError({
-      detail: `No Agent Home binding found for slot "${trimmedSlot}".`,
+      detail: "Supply a slot name or --binding <uuid> to disable an Agent Home.",
     });
   }
-  const binding = yield* fs.readFileString(bindingPath).pipe(
-    Effect.flatMap(decodeAgentHomeBinding),
-    Effect.mapError(
-      (cause) =>
-        new AgentHomeStoreError({
-          detail: `Binding file for slot "${trimmedSlot}" is invalid JSON or schema.`,
-          cause,
-        }),
-    ),
+
+  const resolvedStateDir = path.resolve(input.stateDir);
+  return yield* withStateDirLock(
+    resolvedStateDir,
+    Effect.gen(function* () {
+      let targetSlot = trimmedSlot;
+      let directory: string | null = null;
+      if (trimmedSlot) {
+        directory =
+          trimmedSlot === LEGACY_HOME_DIR_NAME
+            ? path.join(resolvedStateDir, LEGACY_HOME_DIR_NAME)
+            : isAgentHomeSlot(trimmedSlot)
+              ? path.join(resolvedStateDir, AGENT_HOMES_DIR_NAME, trimmedSlot)
+              : null;
+        if (directory === null) {
+          return yield* new AgentHomeStoreError({ detail: `Invalid slot "${input.slot}".` });
+        }
+      } else if (trimmedBindingId) {
+        const { bindings } = yield* discoverBindingDirs(resolvedStateDir);
+        for (const entry of bindings) {
+          const decoded = yield* Effect.result(
+            fs.readFileString(entry.bindingPath).pipe(Effect.flatMap(decodeAgentHomeBinding)),
+          );
+          if (decoded._tag === "Success" && decoded.success.id === trimmedBindingId) {
+            targetSlot = entry.slot;
+            directory = entry.directory;
+            break;
+          }
+        }
+        if (directory === null || !targetSlot) {
+          return yield* new AgentHomeStoreError({
+            detail: `No Agent Home binding found with UUID "${trimmedBindingId}".`,
+          });
+        }
+      }
+
+      const bindingPath = path.join(directory!, BINDING_FILENAME);
+      if (!(yield* fs.exists(bindingPath))) {
+        return yield* new AgentHomeStoreError({
+          detail: `No Agent Home binding found for slot "${targetSlot}".`,
+        });
+      }
+      const binding = yield* fs.readFileString(bindingPath).pipe(
+        Effect.flatMap(decodeAgentHomeBinding),
+        Effect.mapError(
+          (cause) =>
+            new AgentHomeStoreError({
+              detail: `Binding file for slot "${targetSlot}" is invalid JSON or schema.`,
+              cause,
+            }),
+        ),
+      );
+      if (trimmedBindingId && binding.id !== trimmedBindingId) {
+        return yield* new AgentHomeStoreError({
+          detail: `Slot "${targetSlot}" holds binding ${binding.id}, not ${trimmedBindingId}. Refusing to disable a different bot.`,
+        });
+      }
+      const updated: AgentHomeBinding = { ...binding, enabled: false };
+      const encoded = yield* encodeAgentHomeBinding(updated);
+      yield* writeFileStringAtomically({
+        filePath: bindingPath,
+        contents: encoded,
+      });
+
+      // Record a retirement tombstone so moving the disabled slot to a backup while P3 is
+      // stopped still lets P3 unbind the thread on next startup without weakening missing-dir safety.
+      const retiredDir = path.join(resolvedStateDir, AGENT_HOMES_DIR_NAME, RETIRED_DIR_NAME);
+      yield* fs.makeDirectory(retiredDir, { recursive: true, mode: 0o700 });
+      yield* writeFileStringAtomically({
+        filePath: path.join(retiredDir, `${updated.id}.json`),
+        contents: encoded,
+      });
+
+      return { slot: targetSlot!, directory: directory!, binding: updated };
+    }),
   );
-  const updated: AgentHomeBinding = { ...binding, enabled: false };
-  yield* writeFileStringAtomically({
-    filePath: bindingPath,
-    contents: yield* encodeAgentHomeBinding(updated),
-  });
-  return { slot: trimmedSlot, directory, binding: updated };
 });
 
 export const listAgentHomes = Effect.fn("AgentHomeStore.listAgentHomes")(function* (
@@ -240,8 +462,16 @@ export const listAgentHomes = Effect.fn("AgentHomeStore.listAgentHomes")(functio
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const discovered = yield* discoverBindingDirs(path.resolve(stateDir));
+  const { bindings: discovered, errors } = yield* discoverBindingDirs(path.resolve(stateDir));
   const results: ListedAgentHome[] = [];
+  for (const error of errors) {
+    results.push({
+      slot: error.slot,
+      source: error.slot === LEGACY_HOME_DIR_NAME ? "legacy" : "slot",
+      directory: error.directory,
+      error: error.reason,
+    });
+  }
   for (const entry of discovered) {
     const decoded = yield* Effect.result(
       fs.readFileString(entry.bindingPath).pipe(Effect.flatMap(decodeAgentHomeBinding)),

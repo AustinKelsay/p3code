@@ -11,16 +11,20 @@ Open **Settings -> Providers -> Add provider -> ACP** (choose **Local command**)
 Recent OpenClaw versions speak ACP over stdio directly:
 
 - **Command:** `openclaw`
-- **Arguments:** `["acp", "--session", "agent:main:main"]`
+- **Arguments:** `["acp"]` (each P3 thread gets its own OpenClaw session; add `--session agent:main:main` only if this provider instance is dedicated to a single Home thread)
 
 ### Option B: Reference CLI ACP bridge (for `openclaw agent` or custom wrappers)
 
 If you want to bridge through `openclaw agent` (or adapt the bridge for another CLI bot like GrokBot, Dots, Duet, or OpenBot):
 
 - **Command:** `node`
-- **Arguments:** `["/path/to/t3code/integrations/openclaw-p3/acp-bridge.mjs", "--agent", "main", "--session-key", "agent:main:main"]`
+- **Arguments:** `["/path/to/t3code/integrations/openclaw-p3/acp-bridge.mjs", "--agent", "main"]`
 
-The bridge streams stdout chunks back over ACP, maps session continuity across turns, cancels the running turn cleanly on `session/cancel`, and never double-posts solicited replies into the mailbox.
+By default, each new P3 thread gets its own persistent OpenClaw `--session-id` (reopened via ACP `session/resume`) so independent threads and fresh-context restarts stay isolated.
+
+> **Dedicated fixed-session mode:** Passing `--session-key agent:main:main` pins the provider instance to one existing OpenClaw Gateway conversation. Only use `--session-key` on a dedicated single-thread provider instance; the bridge refuses a second concurrent session on the same fixed key so threads cannot share or overwrite conversation state.
+
+The bridge streams stdout chunks back over ACP, terminates the child process tree cleanly on `session/cancel`, and never double-posts solicited replies into the mailbox.
 
 ## 2. Bind an Agent Home thread on the host
 

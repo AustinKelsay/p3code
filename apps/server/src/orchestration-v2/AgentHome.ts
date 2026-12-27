@@ -10,11 +10,14 @@ import {
   decodeAgentHomeBinding,
   decodeAgentHomeReport,
   discoverBindingDirs,
+  discoverRetiredBindings,
   type AgentHomeBinding,
 } from "./AgentHomeStore.ts";
 import { OrchestratorV2 } from "./Orchestrator.ts";
 import { ProjectionStoreV2 } from "./ProjectionStore.ts";
 import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
+
+const MAX_REPORTS_PER_TICK = 25;
 
 // Both processes run under the host's service account. Only the local binding,
 // never a report, chooses the destination. Each Home has its own UUID spool so
@@ -22,15 +25,19 @@ import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
 const drainBinding = Effect.fn("AgentHome.drainBinding")(function* (
   directory: string,
   binding: AgentHomeBinding,
+  options?: { readonly slot?: string | undefined; readonly maxReports?: number | undefined },
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const orchestrator = yield* OrchestratorV2;
   const store = yield* ProjectionStoreV2;
   const { threadId, projectId, instanceId, name, id } = binding;
+  const slot = options?.slot ?? path.basename(directory);
+  const bindingPath = path.join(directory, BINDING_FILENAME);
   const destination = {
     type: "agent.home" as const,
     bindingId: id,
+    slot,
     threadId,
     projectId,
     instanceId,
@@ -76,8 +83,8 @@ const drainBinding = Effect.fn("AgentHome.drainBinding")(function* (
       commandId: CommandId.make(`home:bind:${id}`),
       action: { type: "bind" },
     });
-  } else if (thread.hermesHome.bindingId === undefined) {
-    // Legacy Hermes Homes already consumed `home:bind:<id>` before bindingId
+  } else if (thread.hermesHome.bindingId === undefined || thread.hermesHome.slot !== slot) {
+    // Legacy Hermes Homes already consumed `home:bind:<id>` before bindingId/slot
     // existed, so adoption uses a distinct idempotent receipt key.
     yield* orchestrator.dispatch({
       ...destination,
@@ -85,7 +92,20 @@ const drainBinding = Effect.fn("AgentHome.drainBinding")(function* (
       action: { type: "bind" },
     });
   }
-  for (const entry of files) {
+  const batch = options?.maxReports === undefined ? files : files.slice(0, options.maxReports);
+  for (const entry of batch) {
+    // Recheck binding state before every report so disabling mid-backlog halts immediately.
+    const currentBinding = yield* Effect.result(
+      fs.readFileString(bindingPath).pipe(Effect.flatMap(decodeAgentHomeBinding)),
+    );
+    if (
+      currentBinding._tag === "Failure" ||
+      !currentBinding.success.enabled ||
+      currentBinding.success.id !== id
+    ) {
+      break;
+    }
+
     const report = path.join(outbox, entry);
     const decoded = yield* Effect.result(decodeAgentHomeReport(yield* fs.readFileString(report)));
     if (decoded._tag === "Failure") {
@@ -122,6 +142,8 @@ function formatCause(cause: unknown): string {
 
 export const makeReconciler = Effect.fn("AgentHome.makeReconciler")(function* (stateDir: string) {
   const fs = yield* FileSystem.FileSystem;
+  const orchestrator = yield* OrchestratorV2;
+  const store = yield* ProjectionStoreV2;
   const lastWarnings = new Map<string, string>();
   const settledDisabled = new Map<string, string>();
 
@@ -132,14 +154,62 @@ export const makeReconciler = Effect.fn("AgentHome.makeReconciler")(function* (s
     return Effect.logWarning(message, details);
   };
 
+  const reconcileRetired = Effect.fn("AgentHome.reconcileRetired")(function* () {
+    const retired = yield* discoverRetiredBindings(stateDir);
+    for (const entry of retired) {
+      const { binding, filePath } = entry;
+      const thread = yield* store.findThread(binding.threadId);
+      if (!thread || thread.deletedAt || !thread.hermesHome) {
+        yield* fs.remove(filePath).pipe(Effect.ignore);
+        continue;
+      }
+      if (thread.hermesHome.bindingId !== undefined && thread.hermesHome.bindingId !== binding.id) {
+        // Already rebound to a newer mailbox; drop the obsolete tombstone.
+        yield* fs.remove(filePath).pipe(Effect.ignore);
+        continue;
+      }
+      if (thread.hermesHome.instanceId !== binding.instanceId) {
+        yield* fs.remove(filePath).pipe(Effect.ignore);
+        continue;
+      }
+      const unbind = yield* Effect.result(
+        orchestrator.dispatch({
+          type: "agent.home",
+          bindingId: binding.id,
+          threadId: binding.threadId,
+          projectId: binding.projectId,
+          instanceId: binding.instanceId,
+          name: binding.name,
+          commandId: CommandId.make(`home:unbind:${binding.id}`),
+          action: { type: "unbind" },
+        }),
+      );
+      if (unbind._tag === "Success") {
+        yield* fs.remove(filePath).pipe(Effect.ignore);
+      }
+    }
+  });
+
   const tick = Effect.fn("AgentHome.tick")(function* () {
-    const discovered = yield* discoverBindingDirs(stateDir);
-    const activeDirs = new Set(discovered.map((entry) => entry.directory));
+    yield* reconcileRetired();
+
+    const { bindings: discovered, errors: discoveryErrors } = yield* discoverBindingDirs(stateDir);
+    const activeKeys = new Set([
+      ...discovered.map((entry) => entry.directory),
+      ...discoveryErrors.map((entry) => entry.directory),
+    ]);
     for (const key of lastWarnings.keys()) {
-      if (!activeDirs.has(key)) lastWarnings.delete(key);
+      if (!activeKeys.has(key)) lastWarnings.delete(key);
     }
     for (const key of settledDisabled.keys()) {
-      if (!activeDirs.has(key)) settledDisabled.delete(key);
+      if (!activeKeys.has(key)) settledDisabled.delete(key);
+    }
+
+    for (const error of discoveryErrors) {
+      yield* warnOnce(error.directory, "Unable to inspect Agent Home directory.", {
+        slot: error.slot,
+        reason: error.reason,
+      });
     }
 
     const loaded: Array<{
@@ -213,7 +283,12 @@ export const makeReconciler = Effect.fn("AgentHome.makeReconciler")(function* (s
       if (!item.binding.enabled && settledDisabled.get(item.directory) === item.raw) {
         continue;
       }
-      const outcome = yield* Effect.result(drainBinding(item.directory, item.binding));
+      const outcome = yield* Effect.result(
+        drainBinding(item.directory, item.binding, {
+          slot: item.slot,
+          maxReports: MAX_REPORTS_PER_TICK,
+        }),
+      );
       if (outcome._tag === "Success") {
         lastWarnings.delete(item.directory);
         if (!item.binding.enabled) {

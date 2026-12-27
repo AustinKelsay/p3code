@@ -1,6 +1,7 @@
 import {
   buildAgentHomeBindCommand,
   buildAgentHomeDisableCommand,
+  buildAgentHomeListCommand,
   canShareAgentHomeThreadWithGuest,
   getAgentHome,
   isAgentHomeThread,
@@ -509,17 +510,19 @@ export function CommandPalette(props: {
       );
       if (activeThread != null) {
         const home = getAgentHome(activeThread);
-        const slot = slugifyAgentHomeSlot(home?.name ?? activeThread.title);
         actions.push({
           key: "agentHome",
           kind: "action",
           title: home ? gt`Manage Agent Home` : gt`Set up Agent Home`,
           searchTerms: ["agent", "home", "bot", "mailbox", "openclaw", "hermes", "bind"],
           run: () => {
+            const disableCmd = home
+              ? buildAgentHomeDisableCommand({ slot: home.slot, bindingId: home.bindingId })
+              : null;
             const command = home
-              ? buildAgentHomeDisableCommand(slot)
+              ? (disableCmd ?? buildAgentHomeListCommand())
               : buildAgentHomeBindCommand({
-                  slot,
+                  slot: slugifyAgentHomeSlot(activeThread.title),
                   name: activeThread.title,
                   threadId: activeThread.id,
                   projectId: activeThread.projectId,
@@ -529,7 +532,9 @@ export function CommandPalette(props: {
             Alert.alert(
               home ? gt`Agent Home command copied` : gt`Agent Home setup command copied`,
               home
-                ? gt`Run on the bot host to disable this Agent Home:\n\n${{ command }}`
+                ? disableCmd
+                  ? gt`Run on the bot host to disable this Agent Home:\n\n${{ command }}`
+                  : gt`Run on the bot host to inspect Agent Home slots before disabling:\n\n${{ command }}`
                 : gt`Run on the bot host to bind this thread as an Agent Home:\n\n${{ command }}`,
             );
           },

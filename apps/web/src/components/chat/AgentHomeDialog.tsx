@@ -3,6 +3,7 @@ import {
   agentHomeStatusSummary,
   buildAgentHomeBindCommand,
   buildAgentHomeDisableCommand,
+  buildAgentHomeListCommand,
   buildAgentHomePostCommand,
   getAgentHome,
   slugifyAgentHomeSlot,
@@ -90,6 +91,7 @@ function AgentHomeDialog({
   const [name, setName] = useState(initialName);
   const [slot, setSlot] = useState(() => slugifyAgentHomeSlot(initialName));
   const [slotEdited, setSlotEdited] = useState(false);
+  const [baseDir, setBaseDir] = useState("");
 
   if (!thread) {
     return (
@@ -109,6 +111,7 @@ function AgentHomeDialog({
     );
   }
 
+  const trimmedBaseDir = baseDir.trim() || undefined;
   const effectiveSlot = slugifyAgentHomeSlot(slot);
   const bindCommand = buildAgentHomeBindCommand({
     slot: effectiveSlot,
@@ -116,9 +119,17 @@ function AgentHomeDialog({
     threadId: thread.id,
     projectId: thread.projectId,
     instanceId: thread.providerInstanceId,
+    baseDir: trimmedBaseDir,
   });
   const postCommand = buildAgentHomePostCommand();
-  const disableCommand = buildAgentHomeDisableCommand(effectiveSlot);
+  const disableCommand = home
+    ? buildAgentHomeDisableCommand({
+        slot: home.slot,
+        bindingId: home.bindingId,
+        baseDir: trimmedBaseDir,
+      })
+    : null;
+  const listCommand = buildAgentHomeListCommand(trimmedBaseDir);
 
   const statusLabel =
     status === "active"
@@ -179,6 +190,17 @@ function AgentHomeDialog({
               </div>
             ) : null}
 
+            <div className="space-y-1">
+              <label className="block text-xs font-medium text-muted-foreground">
+                {gt`Host base directory (optional)`}
+              </label>
+              <Input
+                value={baseDir}
+                onChange={(event) => setBaseDir(event.target.value)}
+                placeholder="~/.t3"
+              />
+            </div>
+
             {home ? (
               <div className="space-y-4">
                 <div className="rounded-md border border-border bg-muted/30 p-3 text-xs space-y-1">
@@ -190,6 +212,12 @@ function AgentHomeDialog({
                     <span className="text-muted-foreground">{gt`Bound provider:`} </span>
                     <span className="font-mono text-foreground">{home.instanceId}</span>
                   </div>
+                  {home.slot ? (
+                    <div>
+                      <span className="text-muted-foreground">{gt`Host slot:`} </span>
+                      <span className="font-mono text-foreground">{home.slot}</span>
+                    </div>
+                  ) : null}
                   {home.deliveredAt ? (
                     <div>
                       <span className="text-muted-foreground">{gt`Last report:`} </span>
@@ -203,23 +231,17 @@ function AgentHomeDialog({
                   command={postCommand}
                 />
 
-                <div className="space-y-2">
-                  <label className="block text-xs font-medium text-muted-foreground">
-                    {gt`Host slot name (to retire this binding)`}
-                  </label>
-                  <Input
-                    value={slot}
-                    onChange={(event) => {
-                      setSlot(event.target.value);
-                      setSlotEdited(true);
-                    }}
-                    placeholder="studio"
-                  />
+                {disableCommand ? (
                   <CopyableCommand
                     label={gt`Disable this binding on the bot host`}
                     command={disableCommand}
                   />
-                </div>
+                ) : (
+                  <CopyableCommand
+                    label={gt`Inspect bindings on the bot host before disabling`}
+                    command={listCommand}
+                  />
+                )}
               </div>
             ) : (
               <div className="space-y-4">

@@ -10615,7 +10615,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const latestHandoffRun = projection.runs.findLast(isHandoffSourceRun);
     const legacyImportItems =
       projection.thread.historyOrigin === "v1_import" && contextBoundary === 0
-        ? yield* readHandoffItems(command.threadId, [null])
+        ? (yield* readHandoffItems(command.threadId, [null])).filter(
+            (item) => !item.id.startsWith("home:report:"),
+          )
         : [];
     const isProviderSwitch =
       activeProviderThread !== undefined &&
@@ -20114,7 +20116,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       case "agent.home": {
         const thread = yield* findThread(command.threadId);
-        const { action, threadId, instanceId, bindingId } = command;
+        const { action, threadId, instanceId, bindingId, slot } = command;
         const now = yield* DateTime.now;
         const refuseHome = (cause: string) =>
           new OrchestratorDispatchError({
@@ -20124,7 +20126,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           });
         if (!thread || thread.deletedAt)
           return yield* refuseHome("Home thread not found or deleted");
-        if (action.type === "bind" && thread.projectId !== command.projectId) {
+        // First bind enforces project ownership; adopting an already-bound legacy Home
+        // allows threads that were moved between local projects before upgrading.
+        if (
+          action.type === "bind" &&
+          !thread.hermesHome &&
+          thread.projectId !== command.projectId
+        ) {
           return yield* refuseHome("Home thread project does not match binding");
         }
         if (action.type !== "unbind") {
@@ -20160,6 +20168,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const emitEvent = emit(events, command);
         const common = { threadId, providerInstanceId: instanceId, occurredAt: now };
         const effectiveBindingId = bindingId ?? thread.hermesHome?.bindingId;
+        const effectiveSlot = slot ?? thread.hermesHome?.slot;
         const hermesHome =
           action.type === "unbind"
             ? undefined
@@ -20171,6 +20180,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     ? DateTime.formatIso(now)
                     : (thread.hermesHome?.deliveredAt ?? null),
                 ...(effectiveBindingId !== undefined ? { bindingId: effectiveBindingId } : {}),
+                ...(effectiveSlot !== undefined ? { slot: effectiveSlot } : {}),
               };
         yield* emitEvent({
           ...common,

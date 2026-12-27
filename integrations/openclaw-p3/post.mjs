@@ -18,6 +18,35 @@ function fail(message) {
   process.exit(1);
 }
 
+function writeAllSync(fd, buffer) {
+  let offset = 0;
+  while (offset < buffer.length) {
+    const written = NodeFS.writeSync(fd, buffer, offset, buffer.length - offset);
+    if (written <= 0) {
+      throw new Error("Short write while publishing report");
+    }
+    offset += written;
+  }
+}
+
+function syncDirectoryBestEffort(directory) {
+  let dirFd = -1;
+  try {
+    dirFd = NodeFS.openSync(directory, "r");
+    NodeFS.fsyncSync(dirFd);
+  } catch {
+    // Some filesystems do not support fsync on directory descriptors.
+  } finally {
+    if (dirFd !== -1) {
+      try {
+        NodeFS.closeSync(dirFd);
+      } catch {
+        // Ignore close error.
+      }
+    }
+  }
+}
+
 async function main() {
   const homeDir = (process.env.P3_HOME_DIR || "").trim();
   const channel = (process.env.P3_HOME_CHANNEL || "").trim();
@@ -65,11 +94,12 @@ async function main() {
   let fd = -1;
   try {
     fd = NodeFS.openSync(tmpPath, "wx", 0o600);
-    NodeFS.writeSync(fd, payload);
+    writeAllSync(fd, payload);
     NodeFS.fsyncSync(fd);
     NodeFS.closeSync(fd);
     fd = -1;
     NodeFS.renameSync(tmpPath, finalPath);
+    syncDirectoryBestEffort(outbox);
   } catch (err) {
     if (fd !== -1) {
       try {
