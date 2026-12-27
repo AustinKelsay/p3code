@@ -4003,27 +4003,51 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       const label = environmentLabelById.get(thread.environmentId);
                       const selected = threadShellKey(thread) === routeRowThreadKey;
                       const unread = isHomeUnread(thread);
-                      const subtitle =
-                        duplicateHomeNames.has(home.name) && label ? label : gt`Home`;
+                      const subtitle = duplicateHomeNames.has(home.name) ? label : null;
                       const providerEntry =
                         providerEntriesByEnvironment
                           .get(thread.environmentId)
                           ?.get(thread.providerInstanceId) ?? null;
                       return (
-                        <button
-                          type="button"
+                        <SharedTooltipTrigger
                           key={threadShellKey(thread)}
-                          aria-current={selected ? "page" : undefined}
-                          aria-description={[label, connected ? gt`Connected` : gt`Offline`]
-                            .filter(Boolean)
-                            .join(" · ")}
-                          className={cn(
-                            "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-xs hover:bg-sidebar-row-hover",
-                            selected && "bg-sidebar-row-hover",
-                            unread && "font-semibold",
-                          )}
-                          onClick={() =>
-                            void navigateToThread(scopeThreadRef(thread.environmentId, thread.id))
+                          side="right"
+                          label={
+                            <div>
+                              <div dir="auto">{home.name}</div>
+                              <div className="text-muted-foreground">
+                                {providerEntry && (
+                                  <>
+                                    <bdi>{providerEntry.displayName}</bdi> ·{" "}
+                                  </>
+                                )}
+                                {label && (
+                                  <>
+                                    <bdi>{label}</bdi> ·{" "}
+                                  </>
+                                )}
+                                {connected ? gt`Connected` : gt`Offline`}
+                              </div>
+                            </div>
+                          }
+                          render={
+                            <button
+                              type="button"
+                              aria-current={selected ? "page" : undefined}
+                              aria-description={[label, connected ? gt`Connected` : gt`Offline`]
+                                .filter(Boolean)
+                                .join(" · ")}
+                              className={cn(
+                                "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-sidebar-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                                selected && "bg-sidebar-row-hover",
+                                unread && "font-semibold",
+                              )}
+                              onClick={() =>
+                                void navigateToThread(
+                                  scopeThreadRef(thread.environmentId, thread.id),
+                                )
+                              }
+                            />
                           }
                         >
                           <span
@@ -4040,6 +4064,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               displayName={providerEntry.displayName}
                               accentColor={providerEntry.accentColor}
                               acpRegistryAgentId={providerEntry.acpRegistryAgentId}
+                              acpRegistryIconUrl={providerEntry.acpRegistryIconUrl}
                               showBadge={false}
                               size="compact"
                               iconClassName="opacity-70"
@@ -4047,17 +4072,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           ) : (
                             <BotIcon aria-hidden className="size-3 shrink-0 opacity-60" />
                           )}
-                          <span className="truncate">{home.name}</span>
-                          <span className="ml-auto truncate text-2xs text-sidebar-muted-foreground">
-                            {subtitle}
+                          <span className="min-w-0 flex-1 truncate text-start" dir="auto">
+                            {home.name}
                           </span>
+                          {subtitle && (
+                            <span
+                              dir="auto"
+                              className="max-w-2/5 truncate text-2xs font-normal text-sidebar-muted-foreground"
+                            >
+                              {subtitle}
+                            </span>
+                          )}
                           {unread && (
                             <span
                               className="size-2 shrink-0 rounded-full bg-primary"
                               data-testid="home-unread"
                             />
                           )}
-                        </button>
+                        </SharedTooltipTrigger>
                       );
                     })}
                   </div>

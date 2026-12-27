@@ -598,7 +598,7 @@ export function ThreadListAgentsSection(props: {
             const key = `${thread.environmentId}:${thread.id}`;
             const selected = key === props.selectedThreadKey;
             const unread = isAgentHomeUnread(thread, props.selectedThreadKey);
-            const subtitle = duplicateNames.has(home.name) && envLabel ? envLabel : gt`Home`;
+            const subtitle = duplicateNames.has(home.name) ? envLabel : null;
             return (
               <Pressable
                 key={key}
@@ -631,9 +631,11 @@ export function ThreadListAgentsSection(props: {
                 >
                   {home.name}
                 </Text>
-                <Text className={cn("shrink-0 text-xs", textToneClassName)} numberOfLines={1}>
-                  {subtitle}
-                </Text>
+                {subtitle ? (
+                  <Text className={cn("max-w-[40%] text-xs", textToneClassName)} numberOfLines={1}>
+                    {subtitle}
+                  </Text>
+                ) : null}
                 {unread ? <View className="size-2 shrink-0 rounded-full bg-primary" /> : null}
               </Pressable>
             );

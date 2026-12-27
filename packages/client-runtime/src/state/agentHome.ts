@@ -1,3 +1,4 @@
+import { msg } from "gt-i18n";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { AgentHome } from "@t3tools/contracts/orchestrationV2";
 import type { EnvironmentThreadShell } from "./shell.ts";
@@ -11,6 +12,13 @@ export function getAgentHome(
   thread: AgentHomeThreadLike | null | undefined,
 ): AgentHome | undefined {
   return thread?.source?.hermesHome;
+}
+
+// Reports are runless assistant items. Keep their attribution even after the home is disabled.
+export function isAgentHomeReport(
+  item: { readonly id: string; readonly runId: string | null } | null | undefined,
+): boolean {
+  return item?.runId === null && item.id.startsWith("home:report:");
 }
 
 export function isAgentHomeThread(thread: AgentHomeThreadLike | null | undefined): boolean {
@@ -112,6 +120,13 @@ export function agentHomeStatusSummary(
   if (thread.archivedAt !== null) return "paused_archived";
   if (thread.providerInstanceId !== home.instanceId) return "paused_provider_mismatch";
   return "active";
+}
+
+export function agentHomePauseReason(status: AgentHomeStatus) {
+  if (status === "paused_archived") return msg("Unarchive this thread to resume reports.");
+  if (status === "paused_provider_mismatch")
+    return msg("Switch back to the original provider to resume reports.");
+  return null;
 }
 
 export function slugifyAgentHomeSlot(raw: string): string {

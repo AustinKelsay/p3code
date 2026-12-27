@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  agentHomePauseReason,
   agentHomeStatusSummary,
   buildAgentHomeBindCommand,
   buildAgentHomeDisableCommand,
@@ -9,15 +10,21 @@ import {
   slugifyAgentHomeSlot,
 } from "@t3tools/client-runtime/state/agent-home";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { msg, useGT } from "gt-react";
-import { BotIcon, CheckIcon, CopyIcon, LockIcon, TriangleAlertIcon } from "lucide-react";
-import { useState } from "react";
+import { useGT, useMessages } from "gt-react";
+import { BotIcon, ChevronRightIcon, LockIcon } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
 
-import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { usePrimarySettings } from "~/hooks/useSettings";
+import { brandProviderInstanceEntries, deriveProviderInstanceEntries } from "~/providerInstances";
+import { useEnvironmentConnected, useEnvironmentLabel } from "~/state/environments";
 import { useQuietThreadShell } from "~/state/entities";
 import { resolveThreadFenceInSnapshot, useFencingSnapshot } from "~/state/fencing";
+import { providersIgnoringCheckedAtAtom, serverEnvironment } from "~/state/server";
+import { CommandBlock } from "../CommandBlock";
 import { DialogWindow } from "../DialogWindow";
-import { Button } from "../ui/button";
+import { Badge } from "../ui/badge";
+import { Button, InlineButton } from "../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import {
   Dialog,
   DialogDescription,
@@ -28,6 +35,9 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { Label } from "../ui/label";
+import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { TimelineRowTimestamp } from "./TimelineRowParts";
 import { agentHomeDialog } from "./agentHomeDialogState";
 
 export function AgentHomeDialogHost() {
@@ -41,33 +51,17 @@ export function AgentHomeDialogHost() {
   );
 }
 
-function CopyableCommand({ label, command }: { readonly label: string; readonly command: string }) {
-  const gt = useGT();
-  const { copyToClipboard, isCopied } = useCopyToClipboard({
-    target: {
-      target: "agent home command",
-      unavailableMessage: msg("Clipboard API is unavailable while copying command."),
-      failureMessage: msg("Failed to copy command to the clipboard."),
-    },
-  });
+function Disclosure({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="space-y-1.5">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-muted-foreground">{label}</span>
-        <Button
-          size="xs"
-          variant="outline"
-          onClick={() => void copyToClipboard(command)}
-          aria-label={isCopied ? gt`Copied` : gt`Copy command`}
-        >
-          {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
-          {isCopied ? gt`Copied` : gt`Copy`}
-        </Button>
-      </div>
-      <pre className="whitespace-pre-wrap [overflow-wrap:anywhere] rounded-md border border-border bg-muted/50 px-3 py-2 font-mono text-xs leading-relaxed text-foreground select-all">
-        <code>{command}</code>
-      </pre>
-    </div>
+    <Collapsible>
+      <CollapsibleTrigger render={<InlineButton tone="muted" />} className="group">
+        <ChevronRightIcon aria-hidden className="size-3.5 group-data-panel-open:rotate-90" />
+        {label}
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <div className="space-y-3 pt-3">{children}</div>
+      </CollapsiblePanel>
+    </Collapsible>
   );
 }
 
@@ -79,18 +73,24 @@ function AgentHomeDialog({
   readonly onClose: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
+  const formId = useId();
   const thread = useQuietThreadShell(threadRef);
+  const providers = useAtomValue(providersIgnoringCheckedAtAtom(threadRef.environmentId));
+  const settings = useAtomValue(serverEnvironment.settingsValueAtom(threadRef.environmentId));
+  const machine = useEnvironmentLabel(threadRef.environmentId);
+  const connected = useEnvironmentConnected(threadRef.environmentId);
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const fencingSnapshot = useFencingSnapshot(threadRef.environmentId);
   const isFenced = thread
     ? resolveThreadFenceInSnapshot(fencingSnapshot, thread).fenced
     : fencingSnapshot.corrupt === true;
   const home = getAgentHome(thread);
-  const status = agentHomeStatusSummary(thread);
+  const pauseReason = agentHomePauseReason(agentHomeStatusSummary(thread));
 
   const initialName = home?.name ?? thread?.title ?? "Agent";
   const [name, setName] = useState(initialName);
-  const [slot, setSlot] = useState(() => slugifyAgentHomeSlot(initialName));
-  const [slotEdited, setSlotEdited] = useState(false);
+  const [slot, setSlot] = useState<string | null>(home?.slot ?? null);
   const [baseDir, setBaseDir] = useState("");
 
   if (!thread) {
@@ -112,201 +112,189 @@ function AgentHomeDialog({
   }
 
   const trimmedBaseDir = baseDir.trim() || undefined;
-  const effectiveSlot = slugifyAgentHomeSlot(slot);
-  const bindCommand = buildAgentHomeBindCommand({
-    slot: effectiveSlot,
-    name: name.trim() || thread.title,
-    threadId: thread.id,
-    projectId: thread.projectId,
-    instanceId: thread.providerInstanceId,
-    baseDir: trimmedBaseDir,
-  });
-  const postCommand = buildAgentHomePostCommand();
-  const disableCommand = home
-    ? buildAgentHomeDisableCommand({
-        slot: home.slot,
-        bindingId: home.bindingId,
-        baseDir: trimmedBaseDir,
-      })
-    : null;
-  const listCommand = buildAgentHomeListCommand(trimmedBaseDir);
-
-  const statusLabel =
-    status === "active"
-      ? gt`Active`
-      : status === "paused_provider_mismatch"
-        ? gt`Paused: provider mismatch`
-        : status === "paused_archived"
-          ? gt`Paused: thread archived`
-          : gt`Not bound`;
+  const entries = deriveProviderInstanceEntries(providers);
+  const instanceId = home?.instanceId ?? thread.providerInstanceId;
+  const provider = (settings ? brandProviderInstanceEntries(entries, settings) : entries).find(
+    (entry) => entry.instanceId === instanceId,
+  );
+  const agentName = name.trim() || thread.title;
+  const defaultSlot = slugifyAgentHomeSlot(agentName);
+  const directory = (
+    <div className="space-y-1.5">
+      <Label htmlFor={`${formId}-directory`}>{gt`Custom data directory`}</Label>
+      <Input
+        id={`${formId}-directory`}
+        font="mono"
+        dir="ltr"
+        value={baseDir}
+        onChange={(event) => setBaseDir(event.target.value)}
+        placeholder="~/.t3"
+      />
+    </div>
+  );
+  const disableCommand =
+    home &&
+    buildAgentHomeDisableCommand({
+      slot: home.slot,
+      bindingId: home.bindingId,
+      baseDir: trimmedBaseDir,
+    });
+  const testReport = (
+    <div className="space-y-2">
+      <p className="text-sm text-muted-foreground">
+        {gt`Export the three variables from t3 agent bind in your bot’s environment, then run this command.`}
+      </p>
+      <CommandBlock command={buildAgentHomePostCommand()} wrap />
+    </div>
+  );
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogPopup className="max-w-lg">
+      <DialogPopup>
         <DialogHeader>
-          <DialogTitle>
-            <span className="flex items-center gap-2">
-              <BotIcon className="size-4 shrink-0" />
-              {home ? gt`Manage Agent Home` : gt`Set up Agent Home`}
-            </span>
-          </DialogTitle>
-          <DialogDescription>
-            {gt`Bind a host-local mailbox to this thread so any bot can post proactive reports here while replies keep using this thread's provider.`}
-          </DialogDescription>
+          <DialogTitle>{home ? gt`Manage Agent Home` : gt`Set up Agent Home`}</DialogTitle>
+          {!home && (
+            <DialogDescription>
+              {gt`Get reports from your bot in this thread. Your replies still use the same provider.`}
+            </DialogDescription>
+          )}
         </DialogHeader>
         <DialogPanel>
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="rounded-md border border-border bg-muted/40 px-2 py-0.5 font-medium text-foreground">
-                {statusLabel}
-              </span>
-              <span className="rounded-md border border-border bg-muted/40 px-2 py-0.5 text-muted-foreground">
-                {thread.providerInstanceId}
-              </span>
-              {isFenced ? (
-                <span className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 text-muted-foreground">
-                  <LockIcon className="size-3" />
-                  {gt`Fenced`}
-                </span>
-              ) : null}
-            </div>
-
-            {status === "paused_provider_mismatch" && home ? (
-              <div className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-foreground">
-                <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warning" />
-                <div className="space-y-1">
-                  <p className="font-medium">{gt`Delivery is paused because this thread's provider changed.`}</p>
-                  <p className="text-muted-foreground">
-                    {gt`Switch this thread back to its bound provider (${{ provider: home.instanceId }}) to resume, or disable and rebind on the bot host to transfer ownership.`}
-                  </p>
-                </div>
-              </div>
-            ) : null}
-
-            {status === "paused_archived" ? (
-              <div className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-foreground">
-                <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warning" />
-                <p>{gt`Delivery is paused while this thread is archived. Unarchive it to resume receiving reports.`}</p>
-              </div>
-            ) : null}
-
-            {home ? (
-              <div className="space-y-4">
-                <div className="rounded-md border border-border bg-muted/30 p-3 text-xs space-y-1">
-                  <div>
-                    <span className="text-muted-foreground">{gt`Bound name:`} </span>
-                    <span className="font-medium text-foreground">{home.name}</span>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground">{gt`Bound provider:`} </span>
-                    <span className="font-mono text-foreground">{home.instanceId}</span>
-                  </div>
-                  {home.slot ? (
-                    <div>
-                      <span className="text-muted-foreground">{gt`Host slot:`} </span>
-                      <span className="font-mono text-foreground">{home.slot}</span>
-                    </div>
-                  ) : null}
-                  {home.deliveredAt ? (
-                    <div>
-                      <span className="text-muted-foreground">{gt`Last report:`} </span>
-                      <span className="font-mono text-foreground">{home.deliveredAt}</span>
-                    </div>
-                  ) : null}
-                </div>
-
-                <div className="space-y-1">
-                  <label className="block text-xs font-medium text-muted-foreground">
-                    {gt`Host base directory (optional)`}
-                  </label>
-                  <Input
-                    value={baseDir}
-                    onChange={(event) => setBaseDir(event.target.value)}
-                    placeholder="~/.t3"
-                  />
-                </div>
-
-                <CopyableCommand
-                  label={gt`Send a test report from the bot host`}
-                  command={postCommand}
-                />
-
-                {disableCommand ? (
-                  <CopyableCommand
-                    label={gt`Disable this binding on the bot host`}
-                    command={disableCommand}
-                  />
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2 empty:hidden" role="status">
+              {home && <bdi className="wrap-anywhere text-sm font-medium">{home.name}</bdi>}
+              {home &&
+                (pauseReason ? (
+                  <Badge variant="warning">{gt`Reports paused`}</Badge>
+                ) : connected ? (
+                  <Badge variant="success">{gt`Active`}</Badge>
                 ) : (
-                  <CopyableCommand
-                    label={gt`Inspect bindings on the bot host before disabling`}
-                    command={listCommand}
-                  />
-                )}
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="space-y-1">
-                    <label className="block text-xs font-medium text-muted-foreground">
-                      {gt`Sidebar name`}
-                    </label>
-                    <Input
-                      value={name}
-                      onChange={(event) => {
-                        const nextName = event.target.value;
-                        setName(nextName);
-                        if (!slotEdited) setSlot(slugifyAgentHomeSlot(nextName));
-                      }}
-                      placeholder="OpenClaw"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="block text-xs font-medium text-muted-foreground">
-                      {gt`Host slot`}
-                    </label>
-                    <Input
-                      value={slot}
-                      onChange={(event) => {
-                        setSlot(event.target.value);
-                        setSlotEdited(true);
-                      }}
-                      placeholder="openclaw"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="block text-xs font-medium text-muted-foreground">
-                    {gt`Host base directory (optional)`}
-                  </label>
-                  <Input
-                    value={baseDir}
-                    onChange={(event) => setBaseDir(event.target.value)}
-                    placeholder="~/.t3"
-                  />
-                </div>
-
-                <CopyableCommand
-                  label={gt`1. Run on the bot host to bind this thread`}
-                  command={bindCommand}
+                  <Badge variant="secondary">{gt`Offline`}</Badge>
+                ))}
+              {isFenced && (
+                <Badge variant="outline">
+                  <LockIcon aria-hidden />
+                  {gt`Fenced`}
+                </Badge>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
+              {provider ? (
+                <ProviderInstanceIcon
+                  driverKind={provider.driverKind}
+                  displayName={provider.displayName}
+                  accentColor={provider.accentColor}
+                  acpRegistryAgentId={provider.acpRegistryAgentId}
+                  acpRegistryIconUrl={provider.acpRegistryIconUrl}
+                  size="compact"
                 />
-
-                <CopyableCommand
-                  label={gt`2. Export the printed P3_HOME_DIR, P3_HOME_CHANNEL, and P3_HOME_BINDING, then test posting`}
-                  command={postCommand}
+              ) : (
+                <BotIcon aria-hidden className="size-3.5" />
+              )}
+              <bdi className="wrap-anywhere">{provider?.displayName ?? instanceId}</bdi>
+              {machine && (
+                <>
+                  · <bdi className="wrap-anywhere">{machine}</bdi>
+                </>
+              )}
+            </div>
+            {pauseReason && <p className="text-sm text-warning-foreground">{m(pauseReason)}</p>}
+            {home?.deliveredAt && (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                {gt`Last report`}
+                <TimelineRowTimestamp
+                  createdAt={home.deliveredAt}
+                  timestampFormat={timestampFormat}
+                  alwaysVisible
                 />
-
-                <p className="text-xs text-muted-foreground">
-                  {gt`Bindings stay host-local so paired clients cannot redirect a local bot's mailbox. A running P3 server picks up new bindings automatically within a few seconds.`}
-                </p>
               </div>
             )}
           </div>
+          {home ? (
+            <>
+              {!pauseReason && (
+                <div className="space-y-1.5">
+                  <h3 className="text-sm font-medium">{gt`Send a test report`}</h3>
+                  {testReport}
+                </div>
+              )}
+              <div className="border-t pt-3 text-sm">
+                <Disclosure
+                  key={home.bindingId ?? home.slot ?? "legacy"}
+                  label={gt`Disconnect Agent Home`}
+                >
+                  <p className="text-sm text-muted-foreground">
+                    {disableCommand
+                      ? gt`Run this on the bot’s machine to stop reports. Your conversation stays here.`
+                      : gt`Run this on the bot’s machine to find the slot to disconnect.`}
+                  </p>
+                  {home.slot && (
+                    <div className="flex gap-2 text-xs text-muted-foreground">
+                      {gt`Host slot`}{" "}
+                      <bdi dir="ltr" className="wrap-anywhere font-mono">
+                        {home.slot}
+                      </bdi>
+                    </div>
+                  )}
+                  {directory}
+                  <CommandBlock
+                    wrap
+                    command={disableCommand ?? buildAgentHomeListCommand(trimmedBaseDir)}
+                  />
+                </Disclosure>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="space-y-2">
+                <Label htmlFor={`${formId}-name`}>{gt`Sidebar name`}</Label>
+                <Input
+                  id={`${formId}-name`}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder={thread.title}
+                />
+                <div className="text-sm">
+                  <Disclosure label={gt`Advanced`}>
+                    <div className="space-y-1.5">
+                      <Label htmlFor={`${formId}-slot`}>{gt`Host slot`}</Label>
+                      <Input
+                        id={`${formId}-slot`}
+                        font="mono"
+                        dir="ltr"
+                        value={slot ?? defaultSlot}
+                        placeholder={defaultSlot}
+                        onChange={(event) => setSlot(event.target.value)}
+                        onBlur={() => setSlot(slot?.trim() ? slugifyAgentHomeSlot(slot) : null)}
+                      />
+                    </div>
+                    {directory}
+                  </Disclosure>
+                </div>
+              </div>
+              <div className="space-y-2">
+                <h3 className="text-sm font-medium">{gt`Run on the machine that hosts your bot`}</h3>
+                <CommandBlock
+                  wrap
+                  command={buildAgentHomeBindCommand({
+                    slot: slot?.trim() || defaultSlot,
+                    name: agentName,
+                    threadId: thread.id,
+                    projectId: thread.projectId,
+                    instanceId: thread.providerInstanceId,
+                    baseDir: trimmedBaseDir,
+                  })}
+                />
+                <p className="text-xs text-muted-foreground">{gt`This window updates when the thread is linked.`}</p>
+              </div>
+              <div className="text-sm">
+                <Disclosure label={gt`Send a test report`}>{testReport}</Disclosure>
+              </div>
+            </>
+          )}
         </DialogPanel>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            {gt`Done`}
-          </Button>
+        <DialogFooter variant="bare">
+          <Button variant="outline" onClick={onClose}>{gt`Done`}</Button>
         </DialogFooter>
       </DialogPopup>
     </Dialog>

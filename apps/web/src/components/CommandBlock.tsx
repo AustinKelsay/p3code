@@ -10,10 +10,12 @@ export function CommandBlock({
   command,
   className,
   prominent = false,
+  wrap = false,
 }: {
   readonly command: string;
   readonly className?: string;
   readonly prominent?: boolean;
+  readonly wrap?: boolean;
 }) {
   const gt = useGT();
   const { copyToClipboard, isCopied } = useCopyToClipboard({
@@ -29,11 +31,17 @@ export function CommandBlock({
       className={cn(
         "flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/50 font-mono",
         prominent ? "px-4 py-3.5 text-base" : "px-3 py-2.5 text-sm",
+        wrap && "items-start text-xs leading-relaxed",
         className,
       )}
     >
-      <span className="min-w-0 truncate" dir="ltr">
-        <span className="mr-2 text-muted-foreground">$</span>
+      <span
+        className={cn("min-w-0", wrap ? "whitespace-pre-wrap wrap-anywhere" : "truncate")}
+        dir="ltr"
+      >
+        <span aria-hidden className="mr-2 select-none text-muted-foreground">
+          $
+        </span>
         {command}
       </span>
       <Button

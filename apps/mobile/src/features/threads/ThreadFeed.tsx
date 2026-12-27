@@ -1,3 +1,4 @@
+import { isAgentHomeReport } from "@t3tools/client-runtime/state/agent-home";
 import { htmlRenderCitation } from "@t3tools/client-runtime/html-render-citation";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { useAtomValue } from "@effect/atom-react";
@@ -2265,6 +2266,11 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
       )}
       {...(enterAnimated ? { entering: FadeIn.duration(220) } : {})}
     >
+      {isAgentHomeReport(message.projectedItem?.item) ? (
+        <Text className="mb-1 font-t3-medium text-xs text-foreground-muted">
+          {m(msg("Agent report"))}
+        </Text>
+      ) : null}
       {renderedText.trim().length > 0 ? (
         <MarkdownImageAvailableWidthContext value={props.markdownContentWidth}>
           <AssistantMarkdownContent

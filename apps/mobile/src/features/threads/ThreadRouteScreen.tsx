@@ -1,3 +1,7 @@
+import {
+  agentHomePauseReason,
+  agentHomeStatusSummary,
+} from "@t3tools/client-runtime/state/agent-home";
 import * as Dialog from "../../components/ui/Dialog";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { type EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
@@ -1547,7 +1551,9 @@ function ThreadRouteContent(
     selectedThread === null ? "" : scopedThreadKey(selectedThread.environmentId, selectedThread.id);
   const delayedConnectionLabel = useDelayedStatus(statusKey, connectionStatusLabel);
   const delayedSyncLabel = useDelayedStatus(statusKey, threadSyncLabel, SYNCING_SHOW_DELAY_MS);
-  const threadStatusLabel = delayedConnectionLabel ?? delayedSyncLabel;
+  const pauseReason = agentHomePauseReason(agentHomeStatusSummary(selectedThread));
+  const threadStatusLabel =
+    delayedConnectionLabel ?? delayedSyncLabel ?? (pauseReason ? gt`Reports paused` : null);
   const syncingMessages =
     delayedConnectionLabel === null &&
     delayedSyncLabel !== null &&

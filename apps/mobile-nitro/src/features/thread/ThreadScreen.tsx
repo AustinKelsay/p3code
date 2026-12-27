@@ -1,4 +1,6 @@
 import {
+  agentHomePauseReason,
+  agentHomeStatusSummary,
   canShareAgentHomeThreadWithGuest,
   isAgentHomeThread,
 } from "@t3tools/client-runtime/state/agent-home";
@@ -1260,14 +1262,17 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       : null;
 
   const title = shell?.title ?? params.title;
+  const pauseReason = agentHomePauseReason(agentHomeStatusSummary(shell));
   // A running git action shows here, like apps/mobile's progress toast.
   const subtitle =
     gitMenu.busy ??
     (syncingMessages
       ? m(msg("Syncing messages…"))
-      : environmentLabel !== undefined
-        ? `${projectTitle} · ${environmentLabel}`
-        : projectTitle);
+      : pauseReason
+        ? m(msg("Reports paused"))
+        : environmentLabel !== undefined
+          ? `${projectTitle} · ${environmentLabel}`
+          : projectTitle);
   const header =
     titleMenu && Platform.OS === "ios" && !posture.startsWith("duo")
       ? iosThreadMenuTitle(

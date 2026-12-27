@@ -99,7 +99,7 @@ export function AgentHomesHeader(props: {
 
 export function AgentHomeRow(props: {
   readonly name: string;
-  readonly subtitle: string;
+  readonly subtitle: string | null;
   readonly connected: boolean;
   readonly selected: boolean;
   readonly unread: boolean;
@@ -138,9 +138,17 @@ export function AgentHomeRow(props: {
       >
         {props.name}
       </Text>
-      <Text fontSize={12} color={mutedColor} numberOfLines={1} iosRenderer="core-text">
-        {props.subtitle}
-      </Text>
+      {props.subtitle ? (
+        <Text
+          fontSize={12}
+          color={mutedColor}
+          numberOfLines={1}
+          iosRenderer="core-text"
+          layout={{ maxWidth: "40%" }}
+        >
+          {props.subtitle}
+        </Text>
+      ) : null}
       {props.unread ? (
         <View
           layout={{ width: 8, height: 8 }}

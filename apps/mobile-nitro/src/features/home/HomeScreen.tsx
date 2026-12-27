@@ -237,7 +237,7 @@ type Rows = {
   };
   agentHome: {
     readonly name: string;
-    readonly subtitle: string;
+    readonly subtitle: string | null;
     readonly connected: boolean;
     readonly selected: boolean;
     readonly unread: boolean;
@@ -1719,8 +1719,7 @@ function ChatsContent() {
         for (const thread of agentHomes) {
           const home = getAgentHome(thread)!;
           const envLabel = labelByEnvironmentId.get(thread.environmentId);
-          const subtitle =
-            duplicateAgentHomeNames.has(home.name) && envLabel ? envLabel : m(msg`Home`);
+          const subtitle = duplicateAgentHomeNames.has(home.name) ? (envLabel ?? null) : null;
           agentHomeRows.push({
             type: "agentHome",
             key: `agent-home:${thread.environmentId}:${thread.id}`,
@@ -1811,7 +1810,6 @@ function ChatsContent() {
     toggleAgentsExpanded,
     connectedEnvironmentIds,
     selectedThreadKey,
-    m,
   ]);
 
   // Cancel and the clear button empty the field in one step; apps/mobile remembers the search then.

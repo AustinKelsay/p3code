@@ -1,4 +1,6 @@
 import {
+  agentHomePauseReason,
+  agentHomeStatusSummary,
   buildAgentHomeBindCommand,
   buildAgentHomeDisableCommand,
   buildAgentHomeListCommand,
@@ -18,12 +20,17 @@ export function openAgentHomeCommandPrompt(
 ): void {
   const home = getAgentHome(thread);
   if (home) {
+    const pauseReason = agentHomePauseReason(agentHomeStatusSummary(thread));
+    const directoryHint = m(msg("Leave blank to use ~/.t3, or enter a custom data directory."));
     void Dialog.prompt({
       title: m(msg("Manage Agent Home")),
-      message: m(msg("Host base directory (optional). Leave blank for the default (~/.t3).")),
+      message: pauseReason ? `${m(pauseReason)}\n\n${directoryHint}` : directoryHint,
       placeholder: "~/.t3",
       initialValue: "",
-      confirmText: m(msg("Copy command")),
+      confirmText:
+        home.slot || home.bindingId
+          ? m(msg("Copy disconnect command"))
+          : m(msg("Copy list command")),
       onConfirm: (rawBaseDir) => {
         const baseDir = rawBaseDir.trim() || undefined;
         const disableCmd = buildAgentHomeDisableCommand({
@@ -36,9 +43,11 @@ export function openAgentHomeCommandPrompt(
         Dialog.alert(
           m(msg("Agent Home command copied")),
           disableCmd
-            ? m(msg`Run on the bot host to disable this Agent Home:\n\n${{ command }}`)
+            ? m(
+                msg`Run this on the bot’s machine to stop reports. Your conversation stays here.\n\n${{ command }}`,
+              )
             : m(
-                msg`Run on the bot host to inspect Agent Home slots before disabling:\n\n${{ command }}`,
+                msg`Run this on the bot’s machine to find the slot to disconnect.\n\n${{ command }}`,
               ),
         );
       },
@@ -48,7 +57,7 @@ export function openAgentHomeCommandPrompt(
 
   void Dialog.prompt({
     title: m(msg("Set up Agent Home")),
-    message: m(msg("Choose a host slot name for this bot.")),
+    message: m(msg("Choose a unique slot for this bot on its machine.")),
     placeholder: "openclaw",
     initialValue: slugifyAgentHomeSlot(thread.title),
     confirmText: m(msg("Next")),
@@ -56,10 +65,10 @@ export function openAgentHomeCommandPrompt(
       const slot = slugifyAgentHomeSlot(rawSlot);
       void Dialog.prompt({
         title: m(msg("Set up Agent Home")),
-        message: m(msg("Host base directory (optional). Leave blank for the default (~/.t3).")),
+        message: m(msg("Leave blank to use ~/.t3, or enter a custom data directory.")),
         placeholder: "~/.t3",
         initialValue: "",
-        confirmText: m(msg("Copy bind command")),
+        confirmText: m(msg("Copy setup command")),
         onConfirm: (rawBaseDir) => {
           const command = buildAgentHomeBindCommand({
             slot,
@@ -72,7 +81,9 @@ export function openAgentHomeCommandPrompt(
           void Clipboard.setStringAsync(command).catch(() => undefined);
           Dialog.alert(
             m(msg("Agent Home setup command copied")),
-            m(msg`Run on the bot host to bind this thread as an Agent Home:\n\n${{ command }}`),
+            m(
+              msg`Run this on the machine that runs your bot. Export the three variables it prints in your bot’s environment.\n\n${{ command }}`,
+            ),
           );
         },
       });
