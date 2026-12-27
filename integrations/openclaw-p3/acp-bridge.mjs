@@ -118,7 +118,7 @@ function parseArgs(argv) {
 const config = parseArgs(process.argv.slice(2));
 const sessions = new Map();
 const activeTurns = new Map();
-const deletingSessions = new Set();
+const pendingDeletes = new Map();
 const pendingGroupCleanups = new Set();
 let isEphemeralClient = false;
 
@@ -934,7 +934,7 @@ function destroyChildStreams(child) {
 
 function runPrompt(id, params) {
   const sessionId = typeof params?.sessionId === "string" ? params.sessionId : "";
-  if (sessionId && deletingSessions.has(sessionId)) {
+  if (sessionId && pendingDeletes.has(sessionId)) {
     sendError(id, -32602, `Session "${sessionId}" is being deleted.`);
     return;
   }
@@ -1141,34 +1141,46 @@ function cancelTurn(sessionId, immediateKill = false) {
 
 async function handleDeleteSession(id, params) {
   const sessionId = typeof params?.sessionId === "string" ? params.sessionId : "";
+  if (sessionId && pendingDeletes.has(sessionId)) {
+    const outcome = await pendingDeletes.get(sessionId);
+    if (outcome.ok) sendResult(id, {});
+    else sendError(id, -32000, outcome.error);
+    return;
+  }
   const existing = sessionId ? sessions.get(sessionId) : undefined;
-  if (sessionId) deletingSessions.add(sessionId);
-  try {
-    const cancelledTurn = sessionId ? cancelTurn(sessionId, true) : null;
-    if (cancelledTurn) {
-      // Await async reaping on the event loop so POSIX zombies are collected before deletion checks.
-      await cancelledTurn.whenGroupDead;
-    }
-    if (!sessionId || existing?.ephemeral) {
+  const work = (async () => {
+    try {
+      const cancelledTurn = sessionId ? cancelTurn(sessionId, true) : null;
+      if (cancelledTurn) {
+        // Await async reaping on the event loop so POSIX zombies are collected before deletion checks.
+        await cancelledTurn.whenGroupDead;
+      }
+      if (!sessionId || existing?.ephemeral) {
+        sessions.delete(sessionId);
+        return { ok: true };
+      }
+      const deleted = deletePersistentSession(sessionId);
+      if (!deleted.ok) {
+        return { ok: false, error: deleted.error };
+      }
       sessions.delete(sessionId);
-      sendResult(id, {});
-      return;
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: `Failed to delete OpenClaw session: ${err instanceof Error ? err.message : String(err)}`,
+      };
     }
-    const deleted = deletePersistentSession(sessionId);
-    if (!deleted.ok) {
-      sendError(id, -32000, deleted.error);
-      return;
-    }
-    sessions.delete(sessionId);
-    sendResult(id, {});
-  } catch (err) {
-    sendError(
-      id,
-      -32000,
-      `Failed to delete OpenClaw session: ${err instanceof Error ? err.message : String(err)}`,
-    );
+  })();
+  if (sessionId) pendingDeletes.set(sessionId, work);
+  try {
+    const outcome = await work;
+    if (outcome.ok) sendResult(id, {});
+    else sendError(id, -32000, outcome.error);
   } finally {
-    if (sessionId) deletingSessions.delete(sessionId);
+    if (sessionId && pendingDeletes.get(sessionId) === work) {
+      pendingDeletes.delete(sessionId);
+    }
   }
 }
 

@@ -1976,11 +1976,17 @@ if (prompt.includes("LEAK_CANCEL")) {
             params: { sessionId: sid, prompt: [{ type: "text", text: "LEAK_CANCEL" }] },
           });
           await waitForText("starting slow turn");
-          // Deleting from the owning bridge while active must reap the child, reject a
-          // same-batch follow-up prompt, and succeed cleanly.
+          // Duplicate same-batch deletes from the owning bridge while active must share the
+          // pending deletion promise, reject a follow-up prompt with -32602, and both succeed.
           send({
             jsonrpc: "2.0",
             id: "c-del",
+            method: "session/delete",
+            params: { sessionId: sid },
+          });
+          send({
+            jsonrpc: "2.0",
+            id: "c-del-dup",
             method: "session/delete",
             params: { sessionId: sid },
           });
@@ -1991,8 +1997,10 @@ if (prompt.includes("LEAK_CANCEL")) {
             params: { sessionId: sid, prompt: [{ type: "text", text: "ping" }] },
           });
           assert.deepEqual((await waitForId("c-slow")).result, { stopReason: "cancelled" });
-          assert.ok((await waitForId("c-after-del")).error);
+          const afterDelErr = (await waitForId("c-after-del")).error as { code?: number };
+          assert.equal(afterDelErr?.code, -32602);
           assert.deepEqual((await waitForId("c-del")).result, {});
+          assert.deepEqual((await waitForId("c-del-dup")).result, {});
 
           // Legacy live lease without leaseId must survive a registry write+read round-trip cleanly.
           const legacyLeaseFile = path.join(tmpDir, "legacy-lease-acp-sessions.json");
