@@ -166,6 +166,7 @@ export function Host() {
       inputInitialValue={
         presented.kind === "text-input" ? presented.request.initialValue : undefined
       }
+      inputLabel={presented.kind === "text-input" ? presented.request.label : undefined}
       inputPlaceholder={presented.kind === "text-input" ? presented.request.placeholder : undefined}
       onCancel={handleCancel}
       onConfirm={handleConfirm}
@@ -273,7 +274,7 @@ function DialogPresentation(props: DialogPresentationProps) {
                 }}
               >
                 <OutlinedTextField.Label>
-                  <Text style={bodyTypography}>{props.request.title}</Text>
+                  <Text style={bodyTypography}>{props.inputLabel ?? props.request.title}</Text>
                 </OutlinedTextField.Label>
                 {props.inputPlaceholder ? (
                   <OutlinedTextField.Placeholder>
@@ -320,6 +321,7 @@ interface DialogPresentationProps {
     "title" | "message" | "cancelText" | "confirmText" | "destructive"
   >;
   readonly inputInitialValue?: string;
+  readonly inputLabel?: string;
   readonly inputPlaceholder?: string;
   readonly onCancel: () => void;
   readonly onConfirm: (inputValue?: string) => void;

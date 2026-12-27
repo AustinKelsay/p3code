@@ -563,7 +563,10 @@ export function ThreadListAgentsSection(props: {
         accessibilityLabel={gt`Agents`}
         accessibilityRole="button"
         accessibilityState={{ expanded: props.expanded }}
-        className={cn("min-h-8 flex-row items-center gap-2", sidebarPane ? "px-3" : "px-5")}
+        className={cn(
+          "min-h-[44px] android:min-h-[48px] flex-row items-center gap-2",
+          sidebarPane ? "px-3" : "px-5",
+        )}
         onPress={props.onToggle}
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
       >
@@ -608,7 +611,7 @@ export function ThreadListAgentsSection(props: {
                 accessibilityRole="button"
                 accessibilityState={{ selected }}
                 className={cn(
-                  "min-h-9 flex-row items-center gap-2",
+                  "min-h-[44px] android:min-h-[48px] flex-row items-center gap-2",
                   sidebarPane ? "px-3" : "px-5",
                   selected && "bg-surface-elevated/80",
                 )}
@@ -617,8 +620,8 @@ export function ThreadListAgentsSection(props: {
               >
                 <View
                   className={cn(
-                    "size-1.5 shrink-0 rounded-full",
-                    connected ? "bg-success" : "bg-foreground-muted/50",
+                    "size-2 shrink-0 rounded-full",
+                    connected ? "bg-adaptive-emerald-600-400" : "bg-foreground-muted/50",
                   )}
                 />
                 <Text
