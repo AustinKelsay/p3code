@@ -1590,6 +1590,77 @@ if (prompt.includes("LEAK_CANCEL")) {
       );
       yield* fs.chmod(leakyBin, 0o755);
 
+      const runInteractivePromise = async (
+        extraArgs: ReadonlyArray<string>,
+        script: (ctx: {
+          send: (msg: unknown) => void;
+          waitForId: (id: string) => Promise<Record<string, unknown>>;
+          waitForText: (needle: string) => Promise<void>;
+        }) => Promise<void>,
+      ) => {
+        const cp = await import("node:child_process");
+        const readline = await import("node:readline");
+        const child = cp.spawn(
+          process.execPath,
+          [
+            bridgePath,
+            "--bin",
+            leakyBin,
+            "--state-file",
+            stateFile,
+            "--cancel-grace-ms",
+            "200",
+            ...extraArgs,
+          ],
+          { stdio: ["pipe", "pipe", "pipe"] },
+        );
+        const lines: Array<Record<string, unknown>> = [];
+        const idWaiters = new Map<string, (msg: Record<string, unknown>) => void>();
+        const textWaiters: Array<{ needle: string; resolve: () => void }> = [];
+        const rl = readline.createInterface({ input: child.stdout });
+        rl.on("line", (line) => {
+          if (!line.trim()) return;
+          const parsed = JSON.parse(line) as Record<string, unknown>;
+          lines.push(parsed);
+          if (typeof parsed.id === "string" && idWaiters.has(parsed.id)) {
+            const resolve = idWaiters.get(parsed.id)!;
+            idWaiters.delete(parsed.id);
+            resolve(parsed);
+          }
+          for (let i = textWaiters.length - 1; i >= 0; i -= 1) {
+            const waiter = textWaiters[i]!;
+            if (line.includes(waiter.needle)) {
+              textWaiters.splice(i, 1);
+              waiter.resolve();
+            }
+          }
+        });
+        const send = (msg: unknown) => {
+          child.stdin.write(`${JSON.stringify(msg)}\n`);
+        };
+        const waitForId = (id: string) => {
+          const existing = lines.find((entry) => entry.id === id);
+          if (existing) return Promise.resolve(existing);
+          return new Promise<Record<string, unknown>>((resolve) => {
+            idWaiters.set(id, resolve);
+          });
+        };
+        const waitForText = (needle: string) => {
+          if (lines.some((entry) => JSON.stringify(entry).includes(needle))) {
+            return Promise.resolve();
+          }
+          return new Promise<void>((resolve) => {
+            textWaiters.push({ needle, resolve });
+          });
+        };
+        try {
+          await script({ send, waitForId, waitForText });
+        } finally {
+          child.stdin.end();
+          child.kill("SIGTERM");
+        }
+      };
+
       const runInteractive = (
         extraArgs: ReadonlyArray<string>,
         script: (ctx: {
@@ -1598,69 +1669,9 @@ if (prompt.includes("LEAK_CANCEL")) {
           waitForText: (needle: string) => Promise<void>;
         }) => Promise<void>,
       ) =>
-        Effect.promise(async () => {
-          const cp = await import("node:child_process");
-          const readline = await import("node:readline");
-          const child = cp.spawn(
-            process.execPath,
-            [
-              bridgePath,
-              "--bin",
-              leakyBin,
-              "--state-file",
-              stateFile,
-              "--cancel-grace-ms",
-              "200",
-              ...extraArgs,
-            ],
-            { stdio: ["pipe", "pipe", "pipe"] },
-          );
-          const lines: Array<Record<string, unknown>> = [];
-          const idWaiters = new Map<string, (msg: Record<string, unknown>) => void>();
-          const textWaiters: Array<{ needle: string; resolve: () => void }> = [];
-          const rl = readline.createInterface({ input: child.stdout });
-          rl.on("line", (line) => {
-            if (!line.trim()) return;
-            const parsed = JSON.parse(line) as Record<string, unknown>;
-            lines.push(parsed);
-            if (typeof parsed.id === "string" && idWaiters.has(parsed.id)) {
-              const resolve = idWaiters.get(parsed.id)!;
-              idWaiters.delete(parsed.id);
-              resolve(parsed);
-            }
-            for (let i = textWaiters.length - 1; i >= 0; i -= 1) {
-              const waiter = textWaiters[i]!;
-              if (line.includes(waiter.needle)) {
-                textWaiters.splice(i, 1);
-                waiter.resolve();
-              }
-            }
-          });
-          const send = (msg: unknown) => {
-            child.stdin.write(`${JSON.stringify(msg)}\n`);
-          };
-          const waitForId = (id: string) => {
-            const existing = lines.find((entry) => entry.id === id);
-            if (existing) return Promise.resolve(existing);
-            return new Promise<Record<string, unknown>>((resolve) => {
-              idWaiters.set(id, resolve);
-            });
-          };
-          const waitForText = (needle: string) => {
-            if (lines.some((entry) => JSON.stringify(entry).includes(needle))) {
-              return Promise.resolve();
-            }
-            return new Promise<void>((resolve) => {
-              textWaiters.push({ needle, resolve });
-            });
-          };
-          try {
-            await script({ send, waitForId, waitForText });
-          } finally {
-            child.stdin.end();
-            child.kill("SIGTERM");
-          }
-        }).pipe(Effect.timeout("15 seconds"));
+        Effect.promise(() => runInteractivePromise(extraArgs, script)).pipe(
+          Effect.timeout("15 seconds"),
+        );
 
       // 1. Default mode: distinct sessions, rejects unknown/malformed resume IDs, kills SIGTERM-ignoring grandchildren.
       yield* runInteractive(["--agent", "ops"], async ({ send, waitForId, waitForText }) => {
@@ -1817,7 +1828,7 @@ if (prompt.includes("LEAK_CANCEL")) {
         },
       );
 
-      // 4. Corrupt registry fails closed without overwriting the damaged file.
+      // 4. Corrupt or structurally inconsistent registries fail closed without overwriting.
       yield* runInteractive(
         ["--agent", "ops", "--session-key", "agent:ops:home", "--state-file", corruptStateFile],
         async ({ send, waitForId }) => {
@@ -1831,6 +1842,155 @@ if (prompt.includes("LEAK_CANCEL")) {
         },
       );
       assert.equal(yield* fs.readFileString(corruptStateFile), "{truncated-json");
+
+      const nullOwnerStateFile = path.join(tmpDir, "null-owner-acp-sessions.json");
+      const nullOwnerRaw = JSON.stringify({
+        version: 1,
+        sessions: {
+          "openclaw-11111111-1111-4111-8111-111111111111": {
+            cwd: tmpDir,
+            createdAt: 1,
+            fixedKey: "agent:ops:home",
+          },
+        },
+        fixedKeys: { "agent:ops:home": null },
+      });
+      yield* fs.writeFileString(nullOwnerStateFile, nullOwnerRaw);
+      yield* runInteractive(
+        ["--agent", "ops", "--session-key", "agent:ops:home", "--state-file", nullOwnerStateFile],
+        async ({ send, waitForId }) => {
+          send({ jsonrpc: "2.0", id: "bad-null", method: "session/new", params: { cwd: tmpDir } });
+          assert.ok((await waitForId("bad-null")).error);
+        },
+      );
+      assert.equal(yield* fs.readFileString(nullOwnerStateFile), nullOwnerRaw);
+
+      // 5. Upgrading a bare-key registry preserves the original owner and normalizes on resume.
+      const upgradeStateFile = path.join(tmpDir, "upgrade-bare-acp-sessions.json");
+      const legacyOwnerId = "openclaw-22222222-2222-4222-8222-222222222222";
+      yield* fs.writeFileString(
+        upgradeStateFile,
+        JSON.stringify({
+          version: 1,
+          sessions: {
+            [legacyOwnerId]: { cwd: tmpDir, createdAt: 1, fixedKey: "home" },
+          },
+          fixedKeys: { home: legacyOwnerId },
+        }),
+      );
+      yield* runInteractive(
+        ["--agent", "ops", "--session-key", "home", "--state-file", upgradeStateFile],
+        async ({ send, waitForId }) => {
+          send({ jsonrpc: "2.0", id: "dup-new", method: "session/new", params: { cwd: tmpDir } });
+          assert.ok((await waitForId("dup-new")).error);
+          send({
+            jsonrpc: "2.0",
+            id: "orig-resume",
+            method: "session/resume",
+            params: { sessionId: legacyOwnerId, cwd: tmpDir },
+          });
+          assert.deepEqual((await waitForId("orig-resume")).result, {});
+        },
+      );
+      const migrated = JSON.parse(yield* fs.readFileString(upgradeStateFile)) as {
+        fixedKeys: Record<string, string>;
+      };
+      assert.deepEqual(migrated.fixedKeys, { "agent:ops:home": legacyOwnerId });
+
+      // 6. Preserve "global" selector verbatim and reject bare keys when --agent is omitted.
+      const selectorStateFile = path.join(tmpDir, "selector-acp-sessions.json");
+      yield* runInteractive(
+        ["--session-key", "global", "--state-file", selectorStateFile],
+        async ({ send, waitForId, waitForText }) => {
+          send({ jsonrpc: "2.0", id: "g-new", method: "session/new", params: { cwd: tmpDir } });
+          const gSession = ((await waitForId("g-new")).result as { sessionId: string }).sessionId;
+          send({
+            jsonrpc: "2.0",
+            id: "g-prompt",
+            method: "session/prompt",
+            params: { sessionId: gSession, prompt: [{ type: "text", text: "hi" }] },
+          });
+          await waitForText("--session-key global");
+          assert.deepEqual((await waitForId("g-prompt")).result, { stopReason: "end_turn" });
+        },
+      );
+      yield* runInteractive(
+        ["--session-key", "home", "--state-file", selectorStateFile],
+        async ({ send, waitForId }) => {
+          send({
+            jsonrpc: "2.0",
+            id: "bare-no-agent",
+            method: "session/new",
+            params: { cwd: tmpDir },
+          });
+          assert.ok((await waitForId("bare-no-agent")).error);
+        },
+      );
+
+      // 7. Cross-process session/delete revokes cached ownership in an already-running bridge.
+      const deleteStateFile = path.join(tmpDir, "delete-revoke-acp-sessions.json");
+      yield* runInteractive(
+        ["--agent", "ops", "--session-key", "agent:ops:home", "--state-file", deleteStateFile],
+        async ({ send, waitForId }) => {
+          send({ jsonrpc: "2.0", id: "a-new", method: "session/new", params: { cwd: tmpDir } });
+          const s1 = ((await waitForId("a-new")).result as { sessionId: string }).sessionId;
+
+          await runInteractivePromise(
+            ["--agent", "ops", "--session-key", "agent:ops:home", "--state-file", deleteStateFile],
+            async (mgmt) => {
+              mgmt.send({
+                jsonrpc: "2.0",
+                id: "m-init",
+                method: "initialize",
+                params: {
+                  protocolVersion: 1,
+                  clientInfo: { name: "t3-code-session-manager", version: "0.0.0" },
+                },
+              });
+              assert.ok((await mgmt.waitForId("m-init")).result);
+              mgmt.send({
+                jsonrpc: "2.0",
+                id: "m-del",
+                method: "session/delete",
+                params: { sessionId: s1 },
+              });
+              assert.deepEqual((await mgmt.waitForId("m-del")).result, {});
+            },
+          );
+          await runInteractivePromise(
+            ["--agent", "ops", "--session-key", "agent:ops:home", "--state-file", deleteStateFile],
+            async (nextOwner) => {
+              nextOwner.send({
+                jsonrpc: "2.0",
+                id: "b-new",
+                method: "session/new",
+                params: { cwd: tmpDir },
+              });
+              const s2 = ((await nextOwner.waitForId("b-new")).result as { sessionId: string })
+                .sessionId;
+              assert.notEqual(s2, s1);
+              nextOwner.send({
+                jsonrpc: "2.0",
+                id: "b-prompt",
+                method: "session/prompt",
+                params: { sessionId: s2, prompt: [{ type: "text", text: "owner-b" }] },
+              });
+              assert.deepEqual((await nextOwner.waitForId("b-prompt")).result, {
+                stopReason: "end_turn",
+              });
+            },
+          );
+
+          // Bridge A still has S1 cached, but prompting S1 must now fail before spawning OpenClaw.
+          send({
+            jsonrpc: "2.0",
+            id: "a-stale-prompt",
+            method: "session/prompt",
+            params: { sessionId: s1, prompt: [{ type: "text", text: "stale-owner-a" }] },
+          });
+          assert.ok((await waitForId("a-stale-prompt")).error);
+        },
+      );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

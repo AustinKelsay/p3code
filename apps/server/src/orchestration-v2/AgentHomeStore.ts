@@ -34,7 +34,8 @@ function isProcessAlive(pid: number): boolean {
     process.kill(pid, 0);
     return true;
   } catch (err) {
-    return (err as NodeJS.ErrnoException)?.code === "EPERM";
+    // Only confirmed ESRCH means the owner exited; EPERM/EACCES/other errors preserve the lock.
+    return (err as NodeJS.ErrnoException)?.code !== "ESRCH";
   }
 }
 
@@ -161,14 +162,7 @@ export const withStateDirLock = <A, E, R>(
         for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
           const renamed = yield* Effect.result(fs.rename(tmpLockDir, lockDir));
           if (renamed._tag === "Success") {
-            const acquiredAt = yield* Clock.currentTimeMillis;
-            yield* fs
-              .writeFileString(
-                path.join(lockDir, ownerFileName),
-                yield* encodeLockOwner({ token, pid, acquiredAt }),
-                { mode: 0o600 },
-              )
-              .pipe(Effect.ignore);
+            // Keep the published owner marker immutable so contenders never read a truncated file.
             return { lockDir, ownerPath: path.join(lockDir, ownerFileName) };
           }
 
