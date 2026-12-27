@@ -5315,16 +5315,18 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread list", (it) => {
                       (!input.liveCandidatesOnly || isLiveSubagentShell(thread)),
                   ),
                 ),
-              getShellSnapshot: (options) => {
+              readShellSnapshot: (options) => {
                 const threadIds = options?.threadIds ?? shells.map((thread) => thread.id);
                 const requested = shells.filter((thread) => threadIds.includes(thread.id));
-                return Effect.succeed({
-                  ...makeShellSnapshot(requested.filter((thread) => thread.archivedAt === null)),
-                  archivedThreads:
-                    options?.location === "active"
-                      ? []
-                      : requested.filter((thread) => thread.archivedAt !== null),
-                });
+                return Effect.succeed(
+                  Effect.succeed({
+                    ...makeShellSnapshot(requested.filter((thread) => thread.archivedAt === null)),
+                    archivedThreads:
+                      options?.location === "active"
+                        ? []
+                        : requested.filter((thread) => thread.archivedAt !== null),
+                  }),
+                );
               },
             }),
           wrapProjects: (real) =>
@@ -5409,16 +5411,18 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread list", (it) => {
                       (!input.liveCandidatesOnly || isLiveSubagentShell(thread)),
                   ),
                 ),
-              getShellSnapshot: (options) => {
+              readShellSnapshot: (options) => {
                 const threadIds = options?.threadIds ?? shells.map((thread) => thread.id);
                 const requested = shells.filter((thread) => threadIds.includes(thread.id));
-                return Effect.succeed({
-                  ...makeShellSnapshot(requested.filter((thread) => thread.archivedAt === null)),
-                  archivedThreads:
-                    options?.location === "active"
-                      ? []
-                      : requested.filter((thread) => thread.archivedAt !== null),
-                });
+                return Effect.succeed(
+                  Effect.succeed({
+                    ...makeShellSnapshot(requested.filter((thread) => thread.archivedAt === null)),
+                    archivedThreads:
+                      options?.location === "active"
+                        ? []
+                        : requested.filter((thread) => thread.archivedAt !== null),
+                  }),
+                );
               },
             }),
           wrapProjects: (real) =>

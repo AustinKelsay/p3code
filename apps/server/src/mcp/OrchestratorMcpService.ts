@@ -4282,7 +4282,8 @@ const make = Effect.gen(function* () {
                   yield* assertCanCrossToCloudFromFencedIfConfigured({
                     sourceFenced,
                     targetProviderInstanceId: target.modelSelection.instanceId,
-                    allowCloudFromFenced: request.allowCloudFromFenced ?? input.allowCloudFromFenced,
+                    allowCloudFromFenced:
+                      request.allowCloudFromFenced ?? input.allowCloudFromFenced,
                   });
                   if (
                     sourceFenced &&
@@ -4456,7 +4457,7 @@ const make = Effect.gen(function* () {
                   scope.thread.threadId,
                   (group) => SpawnGroup.joinSpawnGroup(threadManagement, threadId, group),
                   undefined,
-                  resolvedModelSelection.instanceId,
+                  projection.thread.modelSelection.instanceId,
                 );
               return {
                 threadId,
