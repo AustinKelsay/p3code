@@ -8471,7 +8471,7 @@
   "23b0b311c4fffb70": "Sidebar name",
   "f2ab95e48ba8e50a": "Host slot",
   "2249408c49d87a00": "1. Run on the bot host to bind this thread",
-  "440cff3c6cddc894": "2. Export the printed P3_HOME_DIR and P3_HOME_CHANNEL, then test posting",
+  "bc1ecdb088ef9241": "2. Export the printed P3_HOME_DIR, P3_HOME_CHANNEL, and P3_HOME_BINDING, then test posting",
   "99aa9fdd4d643b36": "Bindings stay host-local so paired clients cannot redirect a local bot's mailbox. A running P3 server picks up new bindings automatically within a few seconds.",
   "de1ce76602af2a2d": "Another account",
   "27bc969b35a90c51": ["Connect a second ", ["tracker"], " workspace or user."],

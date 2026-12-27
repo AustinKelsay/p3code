@@ -2962,17 +2962,16 @@ export const latestResultCompletedAt = (
     readonly hermesHome?: OrchestrationV2ThreadShell["hermesHome"];
   },
 ) => {
-  const runStopped = shell.status === "interrupted" || shell.status === "cancelled";
-  const runCompleted = runStopped
-    ? null
-    : ((shell.latestRunQuiet === true ? shell.lastResultAt : null) ??
-      shell.latestRunCompletedAt ??
-      null);
+  const runCompleted =
+    (shell.latestRunQuiet === true ? shell.lastResultAt : null) ??
+    shell.latestRunCompletedAt ??
+    null;
   const delivery = shell.hermesHome?.deliveredAt;
   if (!delivery) return runCompleted;
   const deliveredMs = Date.parse(delivery);
   if (Number.isNaN(deliveredMs)) return runCompleted;
   const report = DateTime.makeUnsafe(deliveredMs);
+  if (shell.status === "interrupted" || shell.status === "cancelled") return report;
   return runCompleted ? DateTime.max(runCompleted, report) : report;
 };
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Zero-dependency Agent Home mailbox producer reading P3_HOME_DIR and P3_HOME_CHANNEL.
+// Zero-dependency Agent Home mailbox producer reading P3_HOME_DIR, P3_HOME_CHANNEL, and P3_HOME_BINDING.
 
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -50,8 +50,11 @@ function syncDirectoryBestEffort(directory) {
 async function main() {
   const homeDir = (process.env.P3_HOME_DIR || "").trim();
   const channel = (process.env.P3_HOME_CHANNEL || "").trim();
-  if (!homeDir || !channel) {
-    fail("Set P3_HOME_DIR and P3_HOME_CHANNEL from `t3 agent bind` before posting.");
+  const expectedBindingId = (process.env.P3_HOME_BINDING || "").trim();
+  if (!homeDir || !channel || !expectedBindingId) {
+    fail(
+      "Set P3_HOME_DIR, P3_HOME_CHANNEL, and P3_HOME_BINDING from `t3 agent bind` before posting.",
+    );
   }
   if (!NodePath.isAbsolute(homeDir)) {
     fail("P3_HOME_DIR must be an absolute path.");
@@ -73,6 +76,11 @@ async function main() {
   }
   if (!binding?.enabled || binding.threadId !== channel || typeof binding.id !== "string") {
     fail("Inactive Agent Home or P3_HOME_CHANNEL does not match binding.json.");
+  }
+  if (binding.id !== expectedBindingId) {
+    fail(
+      "P3_HOME_BINDING does not match the active Agent Home binding. Re-export the variables from `t3 agent bind`.",
+    );
   }
 
   const outbox = NodePath.join(homeDir, binding.id);

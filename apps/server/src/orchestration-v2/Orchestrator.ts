@@ -10615,9 +10615,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const latestHandoffRun = projection.runs.findLast(isHandoffSourceRun);
     const legacyImportItems =
       projection.thread.historyOrigin === "v1_import" && contextBoundary === 0
-        ? (yield* readHandoffItems(command.threadId, [null])).filter(
-            (item) => !item.id.startsWith("home:report:"),
-          )
+        ? yield* readHandoffItems(command.threadId, [null])
         : [];
     const isProviderSwitch =
       activeProviderThread !== undefined &&
@@ -20155,12 +20153,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         if (thread.hermesHome && thread.hermesHome.instanceId !== instanceId) {
           return yield* refuseHome("Home is bound to another provider");
         }
-        if (
-          thread.hermesHome?.bindingId !== undefined &&
-          bindingId !== undefined &&
-          thread.hermesHome.bindingId !== bindingId
-        ) {
-          return yield* refuseHome("Home is bound to another mailbox");
+        if (thread.hermesHome && bindingId !== undefined) {
+          if (thread.hermesHome.bindingId !== undefined) {
+            if (thread.hermesHome.bindingId !== bindingId) {
+              return yield* refuseHome("Home is bound to another mailbox");
+            }
+          } else {
+            // Pre-upgrade legacy Homes lack bindingId; verify the original accepted bind receipt
+            // before allowing adoption (from hermes-home only) or retirement.
+            const legacyReceipt = yield* commandReceipts
+              .getByCommandId(CommandId.make(`home:bind:${bindingId}`))
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new OrchestratorDispatchError({
+                      commandId: command.commandId,
+                      commandType: command.type,
+                      cause,
+                    }),
+                ),
+              );
+            const ownsLegacyHome =
+              Option.isSome(legacyReceipt) &&
+              legacyReceipt.value.status === "accepted" &&
+              legacyReceipt.value.threadId === threadId;
+            if (!ownsLegacyHome || (action.type === "bind" && slot !== "hermes-home")) {
+              return yield* refuseHome("Home is bound to another mailbox");
+            }
+          }
         }
         if (action.type === "deliver" && !thread.hermesHome) {
           return yield* refuseHome("Home thread is no longer bound");

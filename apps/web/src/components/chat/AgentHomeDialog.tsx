@@ -281,7 +281,7 @@ function AgentHomeDialog({
                 />
 
                 <CopyableCommand
-                  label={gt`2. Export the printed P3_HOME_DIR and P3_HOME_CHANNEL, then test posting`}
+                  label={gt`2. Export the printed P3_HOME_DIR, P3_HOME_CHANNEL, and P3_HOME_BINDING, then test posting`}
                   command={postCommand}
                 />
 

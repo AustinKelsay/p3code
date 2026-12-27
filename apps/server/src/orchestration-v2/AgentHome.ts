@@ -11,6 +11,7 @@ import {
   decodeAgentHomeReport,
   discoverBindingDirs,
   discoverRetiredBindings,
+  withStateDirLock,
   type AgentHomeBinding,
 } from "./AgentHomeStore.ts";
 import { OrchestratorV2 } from "./Orchestrator.ts";
@@ -19,13 +20,24 @@ import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
 
 const MAX_REPORTS_PER_TICK = 25;
 
+function inferStateDirForHome(path: Path.Path, directory: string): string {
+  const parent = path.dirname(directory);
+  if (path.basename(parent) === "agent-homes") return path.dirname(parent);
+  if (path.basename(directory) === "hermes-home") return parent;
+  return directory;
+}
+
 // Both processes run under the host's service account. Only the local binding,
 // never a report, chooses the destination. Each Home has its own UUID spool so
 // rebinding cannot route pending mail to a different conversation.
 const drainBinding = Effect.fn("AgentHome.drainBinding")(function* (
   directory: string,
   binding: AgentHomeBinding,
-  options?: { readonly slot?: string | undefined; readonly maxReports?: number | undefined },
+  options?: {
+    readonly stateDir?: string | undefined;
+    readonly slot?: string | undefined;
+    readonly maxReports?: number | undefined;
+  },
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -33,6 +45,7 @@ const drainBinding = Effect.fn("AgentHome.drainBinding")(function* (
   const store = yield* ProjectionStoreV2;
   const { threadId, projectId, instanceId, name, id } = binding;
   const slot = options?.slot ?? path.basename(directory);
+  const stateDir = options?.stateDir ?? inferStateDirForHome(path, directory);
   const bindingPath = path.join(directory, BINDING_FILENAME);
   const destination = {
     type: "agent.home" as const,
@@ -44,6 +57,17 @@ const drainBinding = Effect.fn("AgentHome.drainBinding")(function* (
     name,
   };
   const outbox = path.join(directory, id);
+
+  const isStillActiveBinding = Effect.gen(function* () {
+    const currentBinding = yield* Effect.result(
+      fs.readFileString(bindingPath).pipe(Effect.flatMap(decodeAgentHomeBinding)),
+    );
+    return (
+      currentBinding._tag === "Success" &&
+      currentBinding.success.enabled &&
+      currentBinding.success.id === id
+    );
+  });
 
   const files = binding.enabled
     ? (yield* fs.readDirectory(outbox))
@@ -78,51 +102,71 @@ const drainBinding = Effect.fn("AgentHome.drainBinding")(function* (
     return;
   }
   if (!thread.hermesHome) {
-    yield* orchestrator.dispatch({
-      ...destination,
-      commandId: CommandId.make(`home:bind:${id}`),
-      action: { type: "bind" },
-    });
+    const bound = yield* withStateDirLock(
+      stateDir,
+      Effect.gen(function* () {
+        if (!(yield* isStillActiveBinding)) return false;
+        yield* orchestrator.dispatch({
+          ...destination,
+          commandId: CommandId.make(`home:bind:${id}`),
+          action: { type: "bind" },
+        });
+        return true;
+      }),
+    );
+    if (!bound) return;
   } else if (thread.hermesHome.bindingId === undefined || thread.hermesHome.slot !== slot) {
     // Legacy Hermes Homes already consumed `home:bind:<id>` before bindingId/slot
     // existed, so adoption uses a distinct idempotent receipt key.
-    yield* orchestrator.dispatch({
-      ...destination,
-      commandId: CommandId.make(`home:adopt:${id}`),
-      action: { type: "bind" },
-    });
+    const adopted = yield* withStateDirLock(
+      stateDir,
+      Effect.gen(function* () {
+        if (!(yield* isStillActiveBinding)) return false;
+        yield* orchestrator.dispatch({
+          ...destination,
+          commandId: CommandId.make(`home:adopt:${id}`),
+          action: { type: "bind" },
+        });
+        return true;
+      }),
+    );
+    if (!adopted) return;
   }
   const batch = options?.maxReports === undefined ? files : files.slice(0, options.maxReports);
   for (const entry of batch) {
-    // Recheck binding state before every report so disabling mid-backlog halts immediately.
-    const currentBinding = yield* Effect.result(
-      fs.readFileString(bindingPath).pipe(Effect.flatMap(decodeAgentHomeBinding)),
-    );
-    if (
-      currentBinding._tag === "Failure" ||
-      !currentBinding.success.enabled ||
-      currentBinding.success.id !== id
-    ) {
-      break;
-    }
+    // Serialize the final binding check and report commit with `disableAgentHome` so
+    // no report can commit after `t3 agent disable` returns.
+    const shouldContinue = yield* withStateDirLock(
+      stateDir,
+      Effect.gen(function* () {
+        if (!(yield* isStillActiveBinding)) return false;
 
-    const report = path.join(outbox, entry);
-    const decoded = yield* Effect.result(decodeAgentHomeReport(yield* fs.readFileString(report)));
-    if (decoded._tag === "Failure") {
-      // Retain a damaged report for recovery without blocking later mail.
-      yield* fs.rename(report, report + ".invalid");
-      yield* Effect.logWarning("Set aside an invalid Agent Home report", { entry });
-      continue;
-    }
-    const { text } = decoded.success;
-    // The command receipt and transcript commit together. A restart after
-    // commit but before removal replays the receipt without a second message.
-    yield* orchestrator.dispatch({
-      ...destination,
-      commandId: CommandId.make(`home:report:${id}:${entry}`),
-      action: { type: "deliver", text },
-    });
-    yield* fs.remove(report);
+        const report = path.join(outbox, entry);
+        const rawReport = yield* Effect.result(fs.readFileString(report));
+        if (rawReport._tag === "Failure") {
+          if (rawReport.failure.reason._tag === "NotFound") return true;
+          return yield* rawReport.failure;
+        }
+        const decoded = yield* Effect.result(decodeAgentHomeReport(rawReport.success));
+        if (decoded._tag === "Failure") {
+          // Retain a damaged report for recovery without blocking later mail.
+          yield* fs.rename(report, report + ".invalid");
+          yield* Effect.logWarning("Set aside an invalid Agent Home report", { entry });
+          return true;
+        }
+        const { text } = decoded.success;
+        // The command receipt and transcript commit together. A restart after
+        // commit but before removal replays the receipt without a second message.
+        yield* orchestrator.dispatch({
+          ...destination,
+          commandId: CommandId.make(`home:report:${id}:${entry}`),
+          action: { type: "deliver", text },
+        });
+        yield* fs.remove(report);
+        return true;
+      }),
+    );
+    if (!shouldContinue) break;
   }
 });
 
@@ -184,7 +228,10 @@ export const makeReconciler = Effect.fn("AgentHome.makeReconciler")(function* (s
           action: { type: "unbind" },
         }),
       );
-      if (unbind._tag === "Success") {
+      if (
+        unbind._tag === "Success" ||
+        formatCause(unbind.failure) === "Home is bound to another mailbox"
+      ) {
         yield* fs.remove(filePath).pipe(Effect.ignore);
       }
     }
@@ -285,6 +332,7 @@ export const makeReconciler = Effect.fn("AgentHome.makeReconciler")(function* (s
       }
       const outcome = yield* Effect.result(
         drainBinding(item.directory, item.binding, {
+          stateDir,
           slot: item.slot,
           maxReports: MAX_REPORTS_PER_TICK,
         }),

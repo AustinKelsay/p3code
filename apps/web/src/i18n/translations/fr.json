@@ -9054,7 +9054,7 @@
   "23b0b311c4fffb70": "Nom dans la barre latérale",
   "f2ab95e48ba8e50a": "Emplacement hôte",
   "2249408c49d87a00": "1. Exécutez cette commande sur l’hôte du bot pour associer ce fil",
-  "440cff3c6cddc894": "2. Exportez les variables P3_HOME_DIR et P3_HOME_CHANNEL affichées, puis testez l’envoi",
+  "bc1ecdb088ef9241": "2. Exportez les variables P3_HOME_DIR, P3_HOME_CHANNEL et P3_HOME_BINDING affichées, puis testez l’envoi",
   "99aa9fdd4d643b36": "Les associations restent locales à l’hôte afin que les clients appairés ne puissent pas rediriger la boîte d’un bot local. Un serveur P3 en cours d’exécution détecte automatiquement les nouvelles associations en quelques secondes.",
   "de1ce76602af2a2d": "Autre compte",
   "27bc969b35a90c51": ["Connectez un second espace de travail ou utilisateur ", ["tracker"], "."],

@@ -679,6 +679,8 @@
   "9f04476b9610686a": "Commande de configuration Agent Home copiée",
   "2c1c10b17be8ae63": ["Exécutez sur l’hôte du bot pour désactiver cet Agent Home :\n\n", ["command"]],
   "b82781884027f8a9": ["Exécutez sur l’hôte du bot pour inspecter les emplacements Agent Home avant de désactiver :\n\n", ["command"]],
+  "158392197c88cbba": "Choisissez un nom d’emplacement hôte pour ce bot.",
+  "b8f204676eaa04e1": "Copier la commande de liaison",
   "c6d43280587164a4": ["Exécutez sur l’hôte du bot pour associer ce fil en tant qu’Agent Home :\n\n", ["command"]],
   "4e5476e3ca5fb3ab": ["Nouveau fil · ", ["environment"]],
   "02158996aa76f7f1": "Recherche…",

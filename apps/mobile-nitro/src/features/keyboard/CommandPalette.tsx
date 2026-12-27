@@ -1,10 +1,6 @@
 import {
-  buildAgentHomeBindCommand,
-  buildAgentHomeDisableCommand,
-  buildAgentHomeListCommand,
   canShareAgentHomeThreadWithGuest,
   getAgentHome,
-  slugifyAgentHomeSlot,
 } from "@t3tools/client-runtime/state/agent-home";
 import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
@@ -89,7 +85,7 @@ import {
 } from "../../state/threads.ts";
 import { launchingChatsAtom, withLaunchingThreads } from "../../state/threadOutbox.ts";
 import { Icon } from "../../ui/Icon.tsx";
-import { alert as showAlert, copyText } from "../../ui/uikit.ts";
+import { openAgentHomeCommandPrompt } from "../thread/agentHomePrompt.ts";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ProjectFavicon } from "../../ui/ProjectFavicon.tsx";
 import { useBottomInset } from "../../ui/bottomInsets.ts";
@@ -598,35 +594,7 @@ function OpenCommandPaletteContent() {
           kind: "action",
           title: home ? m(msg("Manage Agent Home")) : m(msg("Set up Agent Home")),
           searchTerms: ["agent", "home", "bot", "mailbox", "openclaw", "hermes", "bind"],
-          run: () => {
-            const disableCmd = home
-              ? buildAgentHomeDisableCommand({ slot: home.slot, bindingId: home.bindingId })
-              : null;
-            const command = home
-              ? (disableCmd ?? buildAgentHomeListCommand())
-              : buildAgentHomeBindCommand({
-                  slot: slugifyAgentHomeSlot(activeThread.title),
-                  name: activeThread.title,
-                  threadId: activeThread.id,
-                  projectId: activeThread.projectId,
-                  instanceId: activeThread.providerInstanceId,
-                });
-            copyText(command);
-            showAlert(
-              home
-                ? m(msg("Agent Home command copied"))
-                : m(msg("Agent Home setup command copied")),
-              home
-                ? disableCmd
-                  ? m(msg`Run on the bot host to disable this Agent Home:\n\n${{ command }}`)
-                  : m(
-                      msg`Run on the bot host to inspect Agent Home slots before disabling:\n\n${{ command }}`,
-                    )
-                : m(
-                    msg`Run on the bot host to bind this thread as an Agent Home:\n\n${{ command }}`,
-                  ),
-            );
-          },
+          run: () => void openAgentHomeCommandPrompt(activeThread, m),
         });
       }
       if (canShareAgentHomeThreadWithGuest(activeThread, shareWithGuestAllowed)) {

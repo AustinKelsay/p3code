@@ -22,7 +22,7 @@ If you want to bridge through `openclaw agent` (or adapt the bridge for another 
 
 By default, each new P3 thread gets its own persistent OpenClaw `--session-id` (reopened via ACP `session/resume`) so independent threads and fresh-context restarts stay isolated.
 
-> **Dedicated fixed-session mode:** Passing `--session-key agent:main:main` pins the provider instance to one existing OpenClaw Gateway conversation. Only use `--session-key` on a dedicated single-thread provider instance; the bridge refuses a second concurrent session on the same fixed key so threads cannot share or overwrite conversation state.
+> **Dedicated fixed-session mode:** Passing `--session-key agent:main:main` pins the provider instance to one existing OpenClaw Gateway conversation. The bridge persists fixed-key ownership in `~/.openclaw/p3-acp-sessions.json` (override with `--state-file` / `OPENCLAW_P3_STATE_FILE`) and refuses a second `session/new` across bridge processes so separate P3 threads cannot share or overwrite conversation state.
 
 The bridge streams stdout chunks back over ACP, terminates the child process tree cleanly on `session/cancel`, and never double-posts solicited replies into the mailbox.
 
@@ -40,7 +40,7 @@ t3 agent bind openclaw \
   --base-dir "$P3_BASE"
 ```
 
-3. Export the printed `P3_HOME_DIR` and `P3_HOME_CHANNEL` in your OpenClaw gateway, cron jobs, or heartbeat environment. A running P3 server picks up the binding automatically within a few seconds.
+3. Export the printed `P3_HOME_DIR`, `P3_HOME_CHANNEL`, and `P3_HOME_BINDING` in your OpenClaw gateway, cron jobs, or heartbeat environment. A running P3 server picks up the binding automatically within a few seconds.
 
 ## 3. Send proactive reports from OpenClaw
 

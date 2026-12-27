@@ -9002,7 +9002,7 @@
   "23b0b311c4fffb70": "Nombre en la barra lateral",
   "f2ab95e48ba8e50a": "Slot del host",
   "2249408c49d87a00": "1. Ejecuta esto en el host del bot para vincular este hilo",
-  "440cff3c6cddc894": "2. Exporta P3_HOME_DIR y P3_HOME_CHANNEL mostrados y prueba el envío",
+  "bc1ecdb088ef9241": "2. Exporta las variables P3_HOME_DIR, P3_HOME_CHANNEL y P3_HOME_BINDING impresas y luego prueba el envío",
   "99aa9fdd4d643b36": "Los vínculos permanecen locales en el host para que los clientes emparejados no puedan redirigir el buzón de un bot local. Un servidor P3 en ejecución detecta nuevos vínculos automáticamente en unos segundos.",
   "de1ce76602af2a2d": "Otra cuenta",
   "27bc969b35a90c51": ["Conecta un segundo espacio de trabajo o usuario de ", ["tracker"], "."],

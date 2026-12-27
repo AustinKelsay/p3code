@@ -17,6 +17,13 @@ const LOCK_STALE_MS = 30_000;
 const LOCK_MAX_ATTEMPTS = 50;
 const LOCK_RETRY_DELAY = "50 millis";
 
+const LockOwner = Schema.Struct({
+  token: Schema.String,
+  acquiredAt: Schema.Number,
+});
+const decodeLockOwner = Schema.decodeUnknownEffect(Schema.fromJsonString(LockOwner));
+const encodeLockOwner = Schema.encodeEffect(Schema.fromJsonString(LockOwner));
+
 export const BINDING_FILENAME = "binding.json";
 export const REPORT_FILENAME_PATTERN = /^\d+-[a-f0-9]{32}\.json$/;
 
@@ -104,56 +111,140 @@ const nextReportKey = Effect.gen(function* () {
   return `${lastReportNs.toString()}-${hex}`;
 });
 
-// Serialize host-local bind/disable mutations across concurrent CLI processes using
-// atomic directory creation (`mkdir` without recursive).
-const withStateDirLock = <A, E, R>(stateDir: string, effect: Effect.Effect<A, E, R>) =>
+const OWNER_FILE_PREFIX = "owner-";
+
+// Serialize host-local bind/disable/delivery operations across concurrent processes using an
+// atomic non-empty directory rename. The lock directory always holds `owner-<token>` while
+// held so neither stale-lock reclaim nor a resumed previous owner can delete a fresh lock.
+export const withStateDirLock = <A, E, R>(
+  stateDir: string,
+  effect: Effect.Effect<A, E, R>,
+  options?: { readonly staleMs?: number | undefined; readonly maxAttempts?: number | undefined },
+) =>
   Effect.scoped(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
+      const staleMs = options?.staleMs ?? LOCK_STALE_MS;
+      const maxAttempts = options?.maxAttempts ?? LOCK_MAX_ATTEMPTS;
       const lockDir = path.join(stateDir, BIND_LOCK_DIR_NAME);
+      const token = yield* (yield* SecureRandom.SecureRandom).uuidV4();
+      const ownerFileName = `${OWNER_FILE_PREFIX}${token}`;
+      const tmpLockDir = path.join(stateDir, `${BIND_LOCK_DIR_NAME}.tmp-${token}`);
+      const tmpOwnerPath = path.join(tmpLockDir, ownerFileName);
 
       const acquire = Effect.gen(function* () {
-        for (let attempt = 0; attempt < LOCK_MAX_ATTEMPTS; attempt += 1) {
-          const created = yield* Effect.result(fs.makeDirectory(lockDir, { mode: 0o700 }));
-          if (created._tag === "Success") return lockDir;
-          if (created.failure.reason._tag !== "AlreadyExists") {
-            return yield* new AgentHomeStoreError({
-              detail: `Could not acquire Agent Home lock at ${lockDir}.`,
-              cause: created.failure,
-            });
+        yield* fs.makeDirectory(tmpLockDir, { mode: 0o700 });
+        const initialNow = yield* Clock.currentTimeMillis;
+        yield* fs.writeFileString(
+          tmpOwnerPath,
+          yield* encodeLockOwner({ token, acquiredAt: initialNow }),
+          { mode: 0o600 },
+        );
+
+        for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+          const renamed = yield* Effect.result(fs.rename(tmpLockDir, lockDir));
+          if (renamed._tag === "Success") {
+            const acquiredAt = yield* Clock.currentTimeMillis;
+            yield* fs
+              .writeFileString(
+                path.join(lockDir, ownerFileName),
+                yield* encodeLockOwner({ token, acquiredAt }),
+                { mode: 0o600 },
+              )
+              .pipe(Effect.ignore);
+            return { lockDir, ownerPath: path.join(lockDir, ownerFileName) };
           }
-          const stat = yield* Effect.result(fs.stat(lockDir));
-          if (stat._tag === "Success") {
-            const mtime = Option.getOrUndefined(stat.success.mtime);
-            const now = yield* Clock.currentTimeMillis;
-            if (mtime && now - mtime.getTime() > LOCK_STALE_MS) {
-              yield* fs.remove(lockDir, { recursive: true }).pipe(Effect.ignore);
+
+          const entriesResult = yield* Effect.result(fs.readDirectory(lockDir));
+          if (entriesResult._tag === "Failure") {
+            if (entriesResult.failure.reason._tag === "NotFound") {
               continue;
             }
+            return yield* new AgentHomeStoreError({
+              detail: `Could not acquire Agent Home lock at ${lockDir}.`,
+              cause: renamed.failure,
+            });
           }
+
+          const entries = entriesResult.success;
+          const now = yield* Clock.currentTimeMillis;
+          if (entries.length === 0) {
+            const stat = yield* Effect.result(fs.stat(lockDir));
+            const mtime =
+              stat._tag === "Success" ? Option.getOrUndefined(stat.success.mtime) : undefined;
+            if (!mtime || now - mtime.getTime() > staleMs) {
+              // Non-recursive remove only succeeds if the directory is still empty.
+              yield* fs.remove(lockDir).pipe(Effect.ignore);
+            }
+            continue;
+          }
+
+          let reclaimedStale = false;
+          for (const entry of entries) {
+            const entryPath = path.join(lockDir, entry);
+            let isStale = false;
+            if (entry.startsWith(OWNER_FILE_PREFIX)) {
+              const decoded = yield* Effect.result(
+                fs.readFileString(entryPath).pipe(Effect.flatMap(decodeLockOwner)),
+              );
+              if (decoded._tag === "Success") {
+                isStale = now - decoded.success.acquiredAt > staleMs;
+              } else {
+                const stat = yield* Effect.result(fs.stat(entryPath));
+                const mtime =
+                  stat._tag === "Success" ? Option.getOrUndefined(stat.success.mtime) : undefined;
+                isStale = mtime !== undefined && now - mtime.getTime() > staleMs;
+              }
+            } else {
+              const stat = yield* Effect.result(fs.stat(entryPath));
+              const mtime =
+                stat._tag === "Success" ? Option.getOrUndefined(stat.success.mtime) : undefined;
+              isStale = mtime !== undefined && now - mtime.getTime() > staleMs;
+            }
+            if (!isStale) continue;
+            // Only the single process whose unlink succeeds may try removing the empty lock dir.
+            const unlinked = yield* Effect.result(fs.remove(entryPath));
+            if (unlinked._tag === "Success") {
+              reclaimedStale = true;
+              yield* fs.remove(lockDir).pipe(Effect.ignore);
+            }
+          }
+          if (reclaimedStale) continue;
           yield* Effect.sleep(LOCK_RETRY_DELAY);
         }
+
         return yield* new AgentHomeStoreError({
           detail: `Timed out waiting for another Agent Home operation on ${stateDir}. Try again.`,
         });
-      });
+      }).pipe(Effect.onError(() => fs.remove(tmpLockDir, { recursive: true }).pipe(Effect.ignore)));
 
-      yield* Effect.acquireRelease(acquire, (dir) =>
-        fs.remove(dir, { recursive: true }).pipe(Effect.ignore),
+      yield* Effect.acquireRelease(acquire, ({ lockDir: heldDir, ownerPath }) =>
+        Effect.gen(function* () {
+          // Only remove the lock directory if our own owner marker was still present.
+          const unlinked = yield* Effect.result(fs.remove(ownerPath));
+          if (unlinked._tag === "Success") {
+            yield* fs.remove(heldDir).pipe(Effect.ignore);
+          }
+        }),
       );
       return yield* effect;
     }),
   );
 
+// Write and sync a temp file, then publish exclusively via hard link so a mid-write failure
+// never leaves a partial binding.json occupying the slot.
 const writeNewFileExclusively = Effect.fn("AgentHomeStore.writeNewFileExclusively")(function* (
   filePath: string,
   contents: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const token = yield* (yield* SecureRandom.SecureRandom).uuidV4();
+  const tmpPath = path.join(path.dirname(filePath), `.tmp-binding-${token}.json`);
   yield* Effect.scoped(
     Effect.gen(function* () {
-      const handle = yield* fs.open(filePath, { flag: "wx", mode: 0o600 });
+      const handle = yield* fs.open(tmpPath, { flag: "wx", mode: 0o600 });
       const data = new TextEncoder().encode(contents);
       let offset = 0;
       while (offset < data.byteLength) {
@@ -162,6 +253,9 @@ const writeNewFileExclusively = Effect.fn("AgentHomeStore.writeNewFileExclusivel
       }
       yield* handle.sync;
     }),
+  ).pipe(
+    Effect.andThen(fs.link(tmpPath, filePath)),
+    Effect.ensuring(fs.remove(tmpPath).pipe(Effect.ignore)),
   );
 });
 
@@ -511,7 +605,12 @@ export const listAgentHomes = Effect.fn("AgentHomeStore.listAgentHomes")(functio
 });
 
 export const postAgentHomeReport = Effect.fn("AgentHomeStore.postAgentHomeReport")(
-  function* (input: { readonly homeDir: string; readonly channel: string; readonly text: string }) {
+  function* (input: {
+    readonly homeDir: string;
+    readonly channel: string;
+    readonly bindingId?: string | undefined;
+    readonly text: string;
+  }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
 
@@ -539,6 +638,13 @@ export const postAgentHomeReport = Effect.fn("AgentHomeStore.postAgentHomeReport
     if (!binding.enabled || binding.threadId !== input.channel) {
       return yield* new AgentHomeStoreError({
         detail: "Inactive Agent Home or P3_HOME_CHANNEL does not match the configured binding.",
+      });
+    }
+    const expectedBindingId = input.bindingId?.trim();
+    if (expectedBindingId !== undefined && binding.id !== expectedBindingId) {
+      return yield* new AgentHomeStoreError({
+        detail:
+          "P3_HOME_BINDING does not match the active Agent Home binding. Re-export the variables from `t3 agent bind`.",
       });
     }
 

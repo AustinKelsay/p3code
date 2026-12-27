@@ -8743,7 +8743,7 @@
   "23b0b311c4fffb70": "Namn i sidofältet",
   "f2ab95e48ba8e50a": "Värdplats",
   "2249408c49d87a00": "1. Kör på botvärden för att binda den här tråden",
-  "440cff3c6cddc894": "2. Exportera utskrivna P3_HOME_DIR och P3_HOME_CHANNEL och testa sedan att skicka",
+  "bc1ecdb088ef9241": "2. Exportera de utskrivna variablerna P3_HOME_DIR, P3_HOME_CHANNEL och P3_HOME_BINDING och testa sedan att skicka",
   "99aa9fdd4d643b36": "Bindningar förblir lokala på värden så att parade klienter inte kan omdirigera en lokal bots brevlåda. En körande P3-server hämtar nya bindningar automatiskt inom några sekunder.",
   "de1ce76602af2a2d": "Ett annat konto",
   "27bc969b35a90c51": ["Anslut en andra ", ["tracker"], "-arbetsyta eller användare."],

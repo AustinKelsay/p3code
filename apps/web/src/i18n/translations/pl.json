@@ -9669,7 +9669,7 @@
   "23b0b311c4fffb70": "Nazwa na pasku bocznym",
   "f2ab95e48ba8e50a": "Slot hosta",
   "2249408c49d87a00": "1. Uruchom na hoście bota, aby powiązać ten wątek",
-  "440cff3c6cddc894": "2. Wyeksportuj wypisane zmienne P3_HOME_DIR i P3_HOME_CHANNEL, a potem przetestuj wysyłanie",
+  "bc1ecdb088ef9241": "2. Wyeksportuj wypisane zmienne P3_HOME_DIR, P3_HOME_CHANNEL i P3_HOME_BINDING, a następnie przetestuj wysyłanie",
   "99aa9fdd4d643b36": "Powiązania pozostają lokalne dla hosta, dzięki czemu sparowani klienci nie mogą przekierować skrzynki lokalnego bota. Działający serwer P3 wykrywa nowe powiązania automatycznie w ciągu kilku sekund.",
   "de1ce76602af2a2d": "Inne konto",
   "27bc969b35a90c51": ["Połącz drugi obszar roboczy lub użytkownika ", ["tracker"], "."],

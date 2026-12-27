@@ -9243,7 +9243,7 @@
   "23b0b311c4fffb70": "Name in der Seitenleiste",
   "f2ab95e48ba8e50a": "Host-Slot",
   "2249408c49d87a00": "1. Auf dem Bot-Host ausführen, um diesen Thread zu binden",
-  "440cff3c6cddc894": "2. Die ausgegebenen Variablen P3_HOME_DIR und P3_HOME_CHANNEL exportieren und das Senden testen",
+  "bc1ecdb088ef9241": "2. Exportiere die ausgegebenen Variablen P3_HOME_DIR, P3_HOME_CHANNEL und P3_HOME_BINDING und teste anschließend das Senden",
   "99aa9fdd4d643b36": "Bindungen bleiben lokal auf dem Host, damit gekoppelte Clients das Postfach eines lokalen Bots nicht umleiten können. Ein laufender P3-Server erkennt neue Bindungen innerhalb weniger Sekunden automatisch.",
   "de1ce76602af2a2d": "Anderes Konto",
   "27bc969b35a90c51": ["Verbinde einen zweiten ", ["tracker"], "-Workspace oder -Nutzer."],

@@ -8798,6 +8798,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ${mode === "turn-start" && runIds !== undefined ? sql`INDEXED BY orchestration_v2_projection_turn_items_thread_run_idx` : sql``}
             WHERE thread_id = ${threadId}
               ${mode === "turn-start" ? sql`AND ${eligible}` : sql``}
+              AND NOT (run_id IS NULL AND turn_item_id GLOB 'home:report:*')
               ${runIds === undefined ? sql`` : turnItemRunIdsMatch(threadId, runIds)}
             ORDER BY ${runIds === undefined ? sql`ordinal` : sql`+ordinal`} ASC, turn_item_id ASC
           `;
@@ -8824,6 +8825,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           FROM orchestration_v2_projection_turn_items
             ${seeksRuns ? sql`INDEXED BY orchestration_v2_projection_turn_items_fold_run_idx` : sql`INDEXED BY orchestration_v2_projection_turn_items_window_ordinal_idx`}
           WHERE thread_id = ${threadId} AND inline_work_output >= 0
+            AND NOT (run_id IS NULL AND turn_item_id GLOB 'home:report:*')
             ${runIds === undefined ? sql`` : sql`AND ${runIdsMatchOnIndex(runIds)}`}
           ORDER BY ordinal ASC, turn_item_id ASC
         `;
@@ -8964,6 +8966,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             INDEXED BY orchestration_v2_projection_turn_items_window_ordinal_idx
           WHERE thread_id = ${threadId}
             AND inline_work_output >= 0
+            AND NOT (run_id IS NULL AND turn_item_id GLOB 'home:report:*')
             AND type IN (SELECT value FROM json_each(${encodeIdList(input.types)}))
             AND ${runIdsMatchOnIndex(input.runIds)}
             ${input.before === undefined ? sql`` : sql`AND (ordinal, turn_item_id) < (${input.before.ordinal}, ${input.before.id})`}

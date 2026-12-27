@@ -23,18 +23,19 @@ t3 agent bind studio \
   --base-dir "$P3_BASE"
 ```
 
-This prints the two environment variables to give the bot process:
+This prints the three environment variables to give the bot process:
 
 ```sh
 P3_HOME_DIR=/path/to/userdata/agent-homes/studio
 P3_HOME_CHANNEL=<threadId>
+P3_HOME_BINDING=<bindingUuid>
 ```
 
 A running P3 server picks up new and disabled bindings automatically within a few seconds—no restart required.
 
 ## Sending reports from any bot
 
-With `P3_HOME_DIR` and `P3_HOME_CHANNEL` set in the bot's environment, any bot, cron job, or wrapper can queue a text/Markdown report with one command (works even while P3 is stopped):
+With `P3_HOME_DIR`, `P3_HOME_CHANNEL`, and `P3_HOME_BINDING` set in the bot's environment, any bot, cron job, or wrapper can queue a text/Markdown report with one command (works even while P3 is stopped):
 
 ```sh
 printf '%s\n' "Nightly build passed." | t3 agent post -
@@ -42,7 +43,7 @@ printf '%s\n' "Nightly build passed." | t3 agent post -
 
 Or a bot in any language can write directly to the mailbox protocol:
 
-1. Read `$P3_HOME_DIR/binding.json` and confirm `enabled === true` and `threadId === $P3_HOME_CHANNEL`.
+1. Read `$P3_HOME_DIR/binding.json` and confirm `enabled === true`, `threadId === $P3_HOME_CHANNEL`, and `id === $P3_HOME_BINDING`.
 2. Write `{"text": "..."}` to a private temp file inside `$P3_HOME_DIR/<binding.id>/`, `fsync`, and atomically rename it to `<epoch_ns>-<32_lowercase_hex>.json`.
 3. P3 commits the message and its idempotency receipt together, then removes the file.
 

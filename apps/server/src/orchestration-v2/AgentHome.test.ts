@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import {
   CommandId,
   EnvironmentId,
@@ -12,6 +12,7 @@ import {
   ProviderTurnId,
   ScheduledTaskId,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -26,6 +27,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
@@ -46,12 +48,22 @@ import {
   disableAgentHome,
   listAgentHomes,
   postAgentHomeReport,
+  withStateDirLock,
 } from "./AgentHomeStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { contextBoundaryOrdinal } from "./contextBoundary.ts";
+
+function isPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const instanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId, model: "gpt-5.1-codex" };
@@ -1214,6 +1226,8 @@ process.stdout.write("OpenClaw reply: " + (prompt.includes("99421") ? "saw check
             "ops",
             "--session-key",
             "agent:ops:home",
+            "--state-file",
+            path.join(stateDir, "openclaw-acp-sessions.json"),
           ],
         }),
         selfInvocation: yield* resolveSelfInvocation(),
@@ -1257,6 +1271,7 @@ process.stdout.write("OpenClaw reply: " + (prompt.includes("99421") ? "saw check
               ...process.env,
               P3_HOME_DIR: bound.directory,
               P3_HOME_CHANNEL: threadId,
+              P3_HOME_BINDING: bound.binding.id,
             },
           }),
         );
@@ -1520,7 +1535,7 @@ it.live(
 );
 
 it.live(
-  "isolates OpenClaw ACP bridge sessions by default, rejects duplicate fixed-key sessions, and settles cancel when a grandchild holds stdout open",
+  "isolates OpenClaw ACP bridge sessions across processes, rejects unknown resumes, and kills SIGTERM-ignoring descendants",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -1528,20 +1543,38 @@ it.live(
       const tmpDir = yield* fs.makeTempDirectoryScoped();
       const repoRoot = path.resolve(import.meta.dirname, "../../../..");
       const bridgePath = path.join(repoRoot, "integrations/openclaw-p3/acp-bridge.mjs");
+      const stateFile = path.join(tmpDir, "acp-sessions.json");
+      const cancelPidFile = path.join(tmpDir, "cancel-grandchild.pid");
+      const drainPidFile = path.join(tmpDir, "drain-grandchild.pid");
 
       const leakyBin = path.join(tmpDir, "leaky-openclaw.mjs");
       yield* fs.writeFileString(
         leakyBin,
         `#!${process.execPath}
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
 const chunks = [];
 for await (const chunk of process.stdin) chunks.push(chunk);
 const prompt = Buffer.concat(chunks).toString("utf8");
+const spawnStubbornGrandchild = (pidFile) => {
+  const grandchild = NodeChildProcess.spawn(
+    ${JSON.stringify(process.execPath)},
+    ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 30000);"],
+    { stdio: ["ignore", 1, 2] },
+  );
+  NodeFS.writeFileSync(pidFile, String(grandchild.pid));
+};
 if (prompt.includes("LEAK_CANCEL")) {
-  // Spawn a grandchild inheriting stdout so naive single-PID kill would hang close.
-  NodeChildProcess.spawn(${JSON.stringify(process.execPath)}, ["-e", "setTimeout(() => {}, 30000)"], { stdio: ["ignore", 1, 2] });
+  // Wrapper exits on SIGTERM while grandchild ignores SIGTERM and holds stdout open.
+  process.on("SIGTERM", () => process.exit(0));
+  spawnStubbornGrandchild(${JSON.stringify(cancelPidFile)});
   process.stdout.write("starting slow turn");
-  setTimeout(() => {}, 30000);
+  setInterval(() => {}, 30000);
+} else if (prompt.includes("LEAK_DRAIN")) {
+  // Wrapper exits 0 while stubborn grandchild holds stdout open past drain timeout.
+  spawnStubbornGrandchild(${JSON.stringify(drainPidFile)});
+  process.stdout.write("done-with-leak");
+  process.exit(0);
 } else {
   process.stdout.write("args=" + process.argv.slice(2).join(" "));
 }
@@ -1549,7 +1582,6 @@ if (prompt.includes("LEAK_CANCEL")) {
       );
       yield* fs.chmod(leakyBin, 0o755);
 
-      // Interactive stdio helper for multi-request ACP bridge verification.
       const runInteractive = (
         extraArgs: ReadonlyArray<string>,
         script: (ctx: {
@@ -1561,9 +1593,20 @@ if (prompt.includes("LEAK_CANCEL")) {
         Effect.promise(async () => {
           const cp = await import("node:child_process");
           const readline = await import("node:readline");
-          const child = cp.spawn(process.execPath, [bridgePath, "--bin", leakyBin, ...extraArgs], {
-            stdio: ["pipe", "pipe", "pipe"],
-          });
+          const child = cp.spawn(
+            process.execPath,
+            [
+              bridgePath,
+              "--bin",
+              leakyBin,
+              "--state-file",
+              stateFile,
+              "--cancel-grace-ms",
+              "200",
+              ...extraArgs,
+            ],
+            { stdio: ["pipe", "pipe", "pipe"] },
+          );
           const lines: Array<Record<string, unknown>> = [];
           const idWaiters = new Map<string, (msg: Record<string, unknown>) => void>();
           const textWaiters: Array<{ needle: string; resolve: () => void }> = [];
@@ -1609,9 +1652,9 @@ if (prompt.includes("LEAK_CANCEL")) {
             child.stdin.end();
             child.kill("SIGTERM");
           }
-        }).pipe(Effect.timeout("10 seconds"));
+        }).pipe(Effect.timeout("15 seconds"));
 
-      // 1. Default mode: distinct session IDs, resume works, cancel settles cleanly despite leaky grandchild.
+      // 1. Default mode: distinct sessions, rejects unknown/malformed resume IDs, kills SIGTERM-ignoring grandchildren.
       yield* runInteractive(["--agent", "ops"], async ({ send, waitForId, waitForText }) => {
         send({ jsonrpc: "2.0", id: "init", method: "initialize", params: { protocolVersion: 1 } });
         const initRes = await waitForId("init");
@@ -1619,6 +1662,25 @@ if (prompt.includes("LEAK_CANCEL")) {
           .agentCapabilities;
         assert.isUndefined(caps?.loadSession);
         assert.deepEqual(caps?.sessionCapabilities, { resume: {} });
+
+        // Reject invented UUID and all-hyphen malformed IDs.
+        send({
+          jsonrpc: "2.0",
+          id: "bad-unknown",
+          method: "session/resume",
+          params: {
+            sessionId: "openclaw-11111111-2222-4333-8444-555555555555",
+            cwd: tmpDir,
+          },
+        });
+        assert.ok((await waitForId("bad-unknown")).error);
+        send({
+          jsonrpc: "2.0",
+          id: "bad-hyphens",
+          method: "session/resume",
+          params: { sessionId: "openclaw------------------------------------", cwd: tmpDir },
+        });
+        assert.ok((await waitForId("bad-hyphens")).error);
 
         send({ jsonrpc: "2.0", id: "s1", method: "session/new", params: { cwd: tmpDir } });
         send({ jsonrpc: "2.0", id: "s2", method: "session/new", params: { cwd: tmpDir } });
@@ -1642,33 +1704,354 @@ if (prompt.includes("LEAK_CANCEL")) {
         });
         await waitForText("starting slow turn");
         send({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: r1.sessionId } });
-        const slowRes = await waitForId("slow");
-        assert.deepEqual(slowRes.result, { stopReason: "cancelled" });
+        assert.deepEqual((await waitForId("slow")).result, { stopReason: "cancelled" });
 
-        // Next prompt on the same session must succeed immediately after cancel.
+        // Exit-drain timeout must also terminate a stubborn grandchild holding stdout open.
+        send({
+          jsonrpc: "2.0",
+          id: "drain",
+          method: "session/prompt",
+          params: { sessionId: r1.sessionId, prompt: [{ type: "text", text: "LEAK_DRAIN" }] },
+        });
+        assert.deepEqual((await waitForId("drain")).result, { stopReason: "end_turn" });
+
+        // Verify both SIGTERM-ignoring grandchildren are killed by the bridge while it is still running.
+        const waitDead = async (pidFile: string) => {
+          const fsSync = await import("node:fs");
+          const pid = Number(fsSync.readFileSync(pidFile, "utf8").trim());
+          await expect.poll(() => isPidAlive(pid), { timeout: 3000, interval: 40 }).toBe(false);
+        };
+        await waitDead(cancelPidFile);
+        await waitDead(drainPidFile);
+
+        // Next prompt on the same session still succeeds cleanly.
         send({
           jsonrpc: "2.0",
           id: "after",
           method: "session/prompt",
           params: { sessionId: r1.sessionId, prompt: [{ type: "text", text: "ping" }] },
         });
-        const afterRes = await waitForId("after");
-        assert.deepEqual(afterRes.result, { stopReason: "end_turn" });
+        assert.deepEqual((await waitForId("after")).result, { stopReason: "end_turn" });
       });
 
-      // 2. Fixed --session-key mode rejects a second distinct session/new.
+      const cancelGrandchildPid = Number((yield* fs.readFileString(cancelPidFile)).trim());
+      const drainGrandchildPid = Number((yield* fs.readFileString(drainPidFile)).trim());
+      assert.isFalse(isPidAlive(cancelGrandchildPid));
+      assert.isFalse(isPidAlive(drainGrandchildPid));
+
+      // 2. Fixed --session-key enforces ownership across separate bridge processes while letting
+      // the owning session reopen via session/resume.
+      let fixedOwnerSessionId = "";
       yield* runInteractive(
         ["--agent", "ops", "--session-key", "agent:ops:home"],
         async ({ send, waitForId }) => {
           send({ jsonrpc: "2.0", id: "s1", method: "session/new", params: { cwd: tmpDir } });
-          assert.equal(
-            ((await waitForId("s1")).result as { sessionId: string }).sessionId,
-            "agent:ops:home",
-          );
+          fixedOwnerSessionId = ((await waitForId("s1")).result as { sessionId: string }).sessionId;
+          assert.match(fixedOwnerSessionId, /^openclaw-[0-9a-f-]{36}$/i);
           send({ jsonrpc: "2.0", id: "s2", method: "session/new", params: { cwd: tmpDir } });
-          const s2 = await waitForId("s2");
-          assert.ok(s2.error);
+          assert.ok((await waitForId("s2")).error);
+        },
+      );
+
+      yield* runInteractive(
+        ["--agent", "ops", "--session-key", "agent:ops:home"],
+        async ({ send, waitForId }) => {
+          // A second bridge process must reject session/new on the already-claimed fixed key.
+          send({ jsonrpc: "2.0", id: "other-new", method: "session/new", params: { cwd: tmpDir } });
+          assert.ok((await waitForId("other-new")).error);
+          // Reopening the owning session ID across restarts succeeds.
+          send({
+            jsonrpc: "2.0",
+            id: "owner-resume",
+            method: "session/resume",
+            params: { sessionId: fixedOwnerSessionId, cwd: tmpDir },
+          });
+          assert.deepEqual((await waitForId("owner-resume")).result, {});
         },
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "excludes Home reports from all handoff readers, verifies legacy ownership receipts, blocks retired producer bindings, and keeps stale lock recovery ownership-safe",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const stateDir = yield* fs.makeTempDirectoryScoped();
+      yield* fs.writeFileString(path.join(stateDir, "statev2.sqlite"), "");
+
+      const project = ProjectId.make("project:r2-security");
+      const importedThread = ThreadId.make("thread:r2-imported");
+      const legacyThread = ThreadId.make("thread:r2-legacy");
+      const rebindThread = ThreadId.make("thread:r2-rebind");
+
+      for (const id of [importedThread, legacyThread, rebindThread]) {
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(`create:${id}`),
+          threadId: id,
+          projectId: project,
+          title: id,
+          modelSelection,
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+      }
+
+      // 1. All ProjectionStore handoff readers must return genuine imported runless items
+      // while excluding runless Agent Home reports (`home:report:*`).
+      const now = yield* DateTime.now;
+      const importedItemId = TurnItemId.make("import:msg:1");
+      yield* projections.apply({
+        id: EventId.make("event:r2-import-item"),
+        type: "turn-item.updated",
+        threadId: importedThread,
+        occurredAt: now,
+        payload: {
+          id: importedItemId,
+          threadId: importedThread,
+          runId: null,
+          nodeId: null,
+          type: "assistant_message",
+          messageId: MessageId.make("import:msg:1"),
+          status: "completed",
+          startedAt: now,
+          completedAt: now,
+          title: null,
+          ordinal: 0,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          text: "Imported historical reply",
+          streaming: false,
+          updatedAt: now,
+        },
+      });
+      const importedHome = yield* bindAgentHome({
+        stateDir,
+        slot: "imported-bot",
+        name: "Imported Bot",
+        threadId: importedThread,
+        projectId: project,
+        instanceId,
+      });
+      yield* postAgentHomeReport({
+        homeDir: importedHome.directory,
+        channel: importedThread,
+        bindingId: importedHome.binding.id,
+        text: "Sensitive proactive report",
+      });
+      const reconciler = yield* makeReconciler(stateDir);
+      yield* reconciler.tick();
+
+      const handoffIds = (yield* projections.getHandoffItems(importedThread, [null])).map(
+        (item) => item.id,
+      );
+      const boundedIds = (yield* projections.getBoundedHandoffItems(importedThread, [null])).map(
+        (item) => item.id,
+      );
+      const switchIds = (yield* projections.getProviderSwitchHistory(importedThread, [null])).map(
+        (item) => item.id,
+      );
+      const turnStartIds = (yield* projections.getTurnStartHistory(importedThread)).map(
+        (item) => item.id,
+      );
+      const tailIds = (yield* projections.getTurnItemTail(importedThread, {
+        runIds: [null],
+        types: ["assistant_message"],
+        limit: 10,
+      })).map((item) => item.id);
+      for (const ids of [handoffIds, boundedIds, switchIds, turnStartIds, tailIds]) {
+        assert.deepEqual(ids, [importedItemId]);
+      }
+
+      // 2. Unverified new slot or unrelated tombstone cannot adopt or unbind a pre-upgrade legacy Home.
+      const legacyId = "81000000-1111-4111-8111-111111111111";
+      yield* orchestrator.dispatch({
+        type: "agent.home",
+        commandId: CommandId.make(`home:bind:${legacyId}`),
+        threadId: legacyThread,
+        projectId: project,
+        instanceId,
+        name: "Real Legacy",
+        action: { type: "bind" },
+      });
+      const hijackSlot = yield* bindAgentHome({
+        stateDir,
+        slot: "hijack",
+        name: "Hijack",
+        threadId: legacyThread,
+        projectId: ProjectId.make("project:wrong"),
+        instanceId,
+      });
+      yield* reconciler.tick();
+      const afterHijack = yield* projections.getThreadShell(legacyThread);
+      assert.equal(afterHijack?.hermesHome?.name, "Real Legacy");
+      assert.isUndefined(afterHijack?.hermesHome?.bindingId);
+
+      // Disabling hijack writes an unrelated tombstone; it must NOT unbind the real legacy Home.
+      yield* disableAgentHome({ stateDir, slot: "hijack", bindingId: hijackSlot.binding.id });
+      yield* fs.remove(hijackSlot.directory, { recursive: true });
+      yield* reconciler.tick();
+      assert.equal(
+        (yield* projections.getThreadShell(legacyThread))?.hermesHome?.name,
+        "Real Legacy",
+      );
+
+      // 3. Retired bot env with old P3_HOME_BINDING cannot post into a replacement mailbox on the same slot.
+      const firstBind = yield* bindAgentHome({
+        stateDir,
+        slot: "ops",
+        name: "Ops Bot",
+        threadId: rebindThread,
+        projectId: project,
+        instanceId,
+      });
+      yield* reconciler.tick();
+      yield* disableAgentHome({ stateDir, slot: "ops", bindingId: firstBind.binding.id });
+      yield* fs.rename(firstBind.directory, path.join(stateDir, "ops-retired"));
+      yield* reconciler.tick();
+      const secondBind = yield* bindAgentHome({
+        stateDir,
+        slot: "ops",
+        name: "Ops Bot v2",
+        threadId: rebindThread,
+        projectId: project,
+        instanceId,
+      });
+      const stalePost = yield* Effect.result(
+        postAgentHomeReport({
+          homeDir: secondBind.directory,
+          channel: rebindThread,
+          bindingId: firstBind.binding.id,
+          text: "Stale retired bot cron report",
+        }),
+      );
+      assert.isTrue(stalePost._tag === "Failure");
+      const freshPost = yield* postAgentHomeReport({
+        homeDir: secondBind.directory,
+        channel: rebindThread,
+        bindingId: secondBind.binding.id,
+        text: "Replacement bot report",
+      });
+      assert.equal(freshPost.binding.id, secondBind.binding.id);
+
+      // 4. Ownership-aware lock: simultaneous stale reclaim never overlaps, and a resumed
+      // previous owner never removes its successor's fresh lock.
+      const lockStateDir = yield* fs.makeTempDirectoryScoped();
+      const lockDir = path.join(lockStateDir, ".agent-home.lock");
+      yield* fs.makeDirectory(lockDir, { mode: 0o700 });
+      yield* fs.writeFileString(
+        path.join(lockDir, "owner-dead"),
+        JSON.stringify({ token: "dead", acquiredAt: 0 }),
+      );
+      const lock1Entered = yield* Deferred.make<void>();
+      const releaseLock1 = yield* Deferred.make<void>();
+      const lock2Entered = yield* Deferred.make<void>();
+      let active = 0;
+      let maxActive = 0;
+      const f1 = yield* withStateDirLock(
+        lockStateDir,
+        Effect.gen(function* () {
+          active += 1;
+          maxActive = Math.max(maxActive, active);
+          yield* Deferred.succeed(lock1Entered, undefined);
+          yield* Deferred.await(releaseLock1);
+          active -= 1;
+        }),
+      ).pipe(Effect.forkChild);
+      const f2 = yield* withStateDirLock(
+        lockStateDir,
+        Effect.gen(function* () {
+          active += 1;
+          maxActive = Math.max(maxActive, active);
+          yield* Deferred.succeed(lock2Entered, undefined);
+          active -= 1;
+        }),
+      ).pipe(Effect.forkChild);
+      yield* Deferred.await(lock1Entered);
+      yield* Deferred.succeed(releaseLock1, undefined);
+      yield* Deferred.await(lock2Entered);
+      yield* Fiber.join(f1);
+      yield* Fiber.join(f2);
+      assert.equal(maxActive, 1);
+
+      // Resumed previous owner test: Owner A enters, its marker goes stale, Owner B reclaims,
+      // Owner A exits while Owner B still holds the lock -> Owner B's lock remains intact.
+      const ownerAEntered = yield* Deferred.make<void>();
+      const releaseOwnerA = yield* Deferred.make<void>();
+      const ownerBEntered = yield* Deferred.make<void>();
+      const releaseOwnerB = yield* Deferred.make<void>();
+
+      const fiberA = yield* withStateDirLock(
+        lockStateDir,
+        Effect.gen(function* () {
+          yield* Deferred.succeed(ownerAEntered, undefined);
+          yield* Deferred.await(releaseOwnerA);
+        }),
+      ).pipe(Effect.forkChild);
+      yield* Deferred.await(ownerAEntered);
+
+      // Expire Owner A's marker so Owner B legitimately reclaims.
+      const ownerEntries = yield* fs.readDirectory(lockDir);
+      assert.equal(ownerEntries.length, 1);
+      yield* fs.writeFileString(
+        path.join(lockDir, ownerEntries[0]!),
+        JSON.stringify({ token: "expired-a", acquiredAt: 0 }),
+      );
+
+      const fiberB = yield* withStateDirLock(
+        lockStateDir,
+        Effect.gen(function* () {
+          yield* Deferred.succeed(ownerBEntered, undefined);
+          yield* Deferred.await(releaseOwnerB);
+        }),
+      ).pipe(Effect.forkChild);
+      yield* Deferred.await(ownerBEntered);
+
+      // Owner A finishes while Owner B still holds the lock.
+      yield* Deferred.succeed(releaseOwnerA, undefined);
+      yield* Fiber.join(fiberA);
+
+      // Owner B's lock directory and owner marker must still exist and block a new acquirer.
+      const remainingOwnerEntries = yield* fs.readDirectory(lockDir);
+      assert.equal(remainingOwnerEntries.length, 1);
+      assert.notEqual(remainingOwnerEntries[0], ownerEntries[0]);
+      const blockedC = yield* Effect.result(
+        withStateDirLock(lockStateDir, Effect.void, { maxAttempts: 2 }),
+      );
+      assert.isTrue(blockedC._tag === "Failure");
+
+      yield* Deferred.succeed(releaseOwnerB, undefined);
+      yield* Fiber.join(fiberB);
+      assert.isFalse(yield* fs.exists(lockDir));
+
+      // 5. Disable serialized with in-flight delivery: once disable returns, no further report commits.
+      for (let i = 0; i < 6; i += 1) {
+        yield* postAgentHomeReport({
+          homeDir: secondBind.directory,
+          channel: rebindThread,
+          bindingId: secondBind.binding.id,
+          text: `Concurrent drain report ${i}`,
+        });
+      }
+      const tickFiber = yield* reconciler.tick().pipe(Effect.forkChild);
+      yield* disableAgentHome({ stateDir, slot: "ops", bindingId: secondBind.binding.id });
+      const countAtDisableReturn = (yield* projections.getThreadProjection(
+        rebindThread,
+      )).messages.filter((m) => m.role === "assistant").length;
+      yield* Fiber.join(tickFiber);
+      const countAfterTick = (yield* projections.getThreadProjection(rebindThread)).messages.filter(
+        (m) => m.role === "assistant",
+      ).length;
+      assert.equal(countAfterTick, countAtDisableReturn);
+    }).pipe(Effect.provide(makeLayer())),
 );

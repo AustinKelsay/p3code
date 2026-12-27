@@ -1,13 +1,8 @@
 import {
-  buildAgentHomeBindCommand,
-  buildAgentHomeDisableCommand,
-  buildAgentHomeListCommand,
   canShareAgentHomeThreadWithGuest,
   getAgentHome,
   isAgentHomeThread,
-  slugifyAgentHomeSlot,
 } from "@t3tools/client-runtime/state/agent-home";
-import * as Clipboard from "expo-clipboard";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
@@ -36,7 +31,6 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Pressable,
@@ -53,6 +47,7 @@ import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { AppText as Text } from "../../components/ui/AppText";
+import { openAgentHomeCommandPrompt } from "../threads/agentHomePrompt";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { cn } from "../../lib/cn";
 import { deriveBottomControlInsets } from "../../lib/reserved-regions";
@@ -262,6 +257,7 @@ export function CommandPalette(props: {
 }) {
   const navigation = useNavigation();
   const gt = useGT();
+  const m = useMessages();
   const selectTab = useSelectWorkspaceTab();
   const { themeVariables } = useAppearancePreferences();
   const selectDetail = useSelectWorkspaceDetail();
@@ -515,29 +511,7 @@ export function CommandPalette(props: {
           kind: "action",
           title: home ? gt`Manage Agent Home` : gt`Set up Agent Home`,
           searchTerms: ["agent", "home", "bot", "mailbox", "openclaw", "hermes", "bind"],
-          run: () => {
-            const disableCmd = home
-              ? buildAgentHomeDisableCommand({ slot: home.slot, bindingId: home.bindingId })
-              : null;
-            const command = home
-              ? (disableCmd ?? buildAgentHomeListCommand())
-              : buildAgentHomeBindCommand({
-                  slot: slugifyAgentHomeSlot(activeThread.title),
-                  name: activeThread.title,
-                  threadId: activeThread.id,
-                  projectId: activeThread.projectId,
-                  instanceId: activeThread.providerInstanceId,
-                });
-            void Clipboard.setStringAsync(command).catch(() => undefined);
-            Alert.alert(
-              home ? gt`Agent Home command copied` : gt`Agent Home setup command copied`,
-              home
-                ? disableCmd
-                  ? gt`Run on the bot host to disable this Agent Home:\n\n${{ command }}`
-                  : gt`Run on the bot host to inspect Agent Home slots before disabling:\n\n${{ command }}`
-                : gt`Run on the bot host to bind this thread as an Agent Home:\n\n${{ command }}`,
-            );
-          },
+          run: () => openAgentHomeCommandPrompt(activeThread, m),
         });
       }
       if (canShareAgentHomeThreadWithGuest(activeThread, canShareWithGuest)) {
@@ -663,6 +637,7 @@ export function CommandPalette(props: {
     threads,
     triageEnvironmentId,
     gt,
+    m,
   ]);
   const rankedMessageKeys = useMemo(() => {
     const subjectByKey = new Map(

@@ -26,6 +26,7 @@ import { resolveSettingsPaths } from "./theme.ts";
 
 const envHomeDir = Config.String("P3_HOME_DIR").pipe(Config.option);
 const envHomeChannel = Config.String("P3_HOME_CHANNEL").pipe(Config.option);
+const envHomeBinding = Config.String("P3_HOME_BINDING").pipe(Config.option);
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const encodeJsonPretty = Schema.encodeEffect(fromJsonStringPretty(Schema.Unknown));
 
@@ -112,13 +113,14 @@ const agentBindCommand = Command.make("bind", {
             env: {
               P3_HOME_DIR: created.directory,
               P3_HOME_CHANNEL: created.binding.threadId,
+              P3_HOME_BINDING: created.binding.id,
             },
           }),
         );
         return;
       }
       yield* Console.log(
-        `P3_HOME_DIR=${created.directory}\nP3_HOME_CHANNEL=${created.binding.threadId}`,
+        `P3_HOME_DIR=${created.directory}\nP3_HOME_CHANNEL=${created.binding.threadId}\nP3_HOME_BINDING=${created.binding.id}`,
       );
     }).pipe(mapStoreError),
   ),
@@ -145,19 +147,21 @@ const agentPostCommand = Command.make("post", {
   json: jsonFlag,
 }).pipe(
   Command.withDescription(
-    "Queue a proactive report into the Agent Home configured by P3_HOME_DIR and P3_HOME_CHANNEL.",
+    "Queue a proactive report into the Agent Home configured by P3_HOME_DIR, P3_HOME_CHANNEL, and P3_HOME_BINDING.",
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
       const homeDir = Option.getOrUndefined(yield* envHomeDir)?.trim();
       const channel = Option.getOrUndefined(yield* envHomeChannel)?.trim();
-      if (!homeDir || !channel) {
+      const bindingId = Option.getOrUndefined(yield* envHomeBinding)?.trim();
+      if (!homeDir || !channel || !bindingId) {
         return yield* new AgentHomeStoreError({
-          detail: "Set P3_HOME_DIR and P3_HOME_CHANNEL from `t3 agent bind` before posting.",
+          detail:
+            "Set P3_HOME_DIR, P3_HOME_CHANNEL, and P3_HOME_BINDING from `t3 agent bind` before posting.",
         });
       }
       const text = yield* readMessageArgument(flags.message);
-      const posted = yield* postAgentHomeReport({ homeDir, channel, text });
+      const posted = yield* postAgentHomeReport({ homeDir, channel, bindingId, text });
       if (flags.json) {
         yield* Console.log(
           yield* encodeJson({

@@ -8963,7 +8963,7 @@
   "23b0b311c4fffb70": "Nome na barra lateral",
   "f2ab95e48ba8e50a": "Slot do host",
   "2249408c49d87a00": "1. Execute no host do bot para vincular esta conversa",
-  "440cff3c6cddc894": "2. Exporte P3_HOME_DIR e P3_HOME_CHANNEL exibidos e teste o envio",
+  "bc1ecdb088ef9241": "2. Exporte as variáveis P3_HOME_DIR, P3_HOME_CHANNEL e P3_HOME_BINDING exibidas e teste o envio",
   "99aa9fdd4d643b36": "Os vínculos ficam locais no host para que clientes pareados não possam redirecionar a caixa postal de um bot local. Um servidor P3 em execução detecta novos vínculos automaticamente em poucos segundos.",
   "de1ce76602af2a2d": "Outra conta",
   "27bc969b35a90c51": ["Conecte um segundo espaço de trabalho ou usuário do ", ["tracker"], "."],

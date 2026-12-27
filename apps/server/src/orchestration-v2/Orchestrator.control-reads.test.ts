@@ -5365,5 +5365,5 @@ it.effect("Hermes Home commits queued reports once without prompting a provider"
     assert.ok(disabled);
     yield* disabled.drain();
     assert.isUndefined((yield* projections.getThreadShell(threadId))?.hermesHome);
-  }).pipe(Effect.provide(Layer.merge(layerTest, NodeServices.layer))),
+  }).pipe(Effect.provide(Layer.mergeAll(layerTest, NodeServices.layer, NodeCrypto.layer))),
 );
