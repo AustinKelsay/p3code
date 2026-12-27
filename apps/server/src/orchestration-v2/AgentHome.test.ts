@@ -1976,15 +1976,69 @@ if (prompt.includes("LEAK_CANCEL")) {
             params: { sessionId: sid, prompt: [{ type: "text", text: "LEAK_CANCEL" }] },
           });
           await waitForText("starting slow turn");
-          // Deleting from the owning bridge while active must reap the child and succeed.
+          // Deleting from the owning bridge while active must reap the child, reject a
+          // same-batch follow-up prompt, and succeed cleanly.
           send({
             jsonrpc: "2.0",
             id: "c-del",
             method: "session/delete",
             params: { sessionId: sid },
           });
+          send({
+            jsonrpc: "2.0",
+            id: "c-after-del",
+            method: "session/prompt",
+            params: { sessionId: sid, prompt: [{ type: "text", text: "ping" }] },
+          });
           assert.deepEqual((await waitForId("c-slow")).result, { stopReason: "cancelled" });
+          assert.ok((await waitForId("c-after-del")).error);
           assert.deepEqual((await waitForId("c-del")).result, {});
+
+          // Legacy live lease without leaseId must survive a registry write+read round-trip cleanly.
+          const legacyLeaseFile = path.join(tmpDir, "legacy-lease-acp-sessions.json");
+          const legacyLeaseSession = "openclaw-33333333-3333-4333-8333-333333333333";
+          const fsSyncLegacy = await import("node:fs");
+          fsSyncLegacy.writeFileSync(
+            legacyLeaseFile,
+            JSON.stringify({
+              version: 1,
+              sessions: {
+                [legacyLeaseSession]: {
+                  cwd: tmpDir,
+                  createdAt: 1,
+                  fixedKey: "agent:ops:legacy-live",
+                },
+              },
+              fixedKeys: { "agent:ops:legacy-live": legacyLeaseSession },
+              activePrompts: {
+                "agent:ops:legacy-live": {
+                  sessionId: legacyLeaseSession,
+                  pid: process.pid,
+                  childPid: null,
+                  startedAt: 1,
+                },
+              },
+            }),
+          );
+          await runInteractivePromise(
+            ["--agent", "ops", "--state-file", legacyLeaseFile],
+            async (other) => {
+              other.send({
+                jsonrpc: "2.0",
+                id: "ll-new1",
+                method: "session/new",
+                params: { cwd: tmpDir },
+              });
+              assert.ok((await other.waitForId("ll-new1")).result);
+              other.send({
+                jsonrpc: "2.0",
+                id: "ll-new2",
+                method: "session/new",
+                params: { cwd: tmpDir },
+              });
+              assert.ok((await other.waitForId("ll-new2")).result);
+            },
+          );
 
           // Create another session, cancel its prompt normally, and verify a second bridge can delete it
           // while this bridge stays alive (proving the on-disk lease was flushed).
