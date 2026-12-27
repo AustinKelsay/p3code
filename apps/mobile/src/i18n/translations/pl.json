@@ -676,11 +676,8 @@
   "8171f34f222e2f2e": ["Uruchom to polecenie na komputerze bota, aby zatrzymać raporty. Rozmowa pozostanie tutaj.\n\n", ["command"]],
   "6fc633330acac6a6": ["Uruchom to polecenie na komputerze bota, aby znaleźć slot do odłączenia.\n\n", ["command"]],
   "c2f73f28e826cc5c": "Wybierz unikalny slot dla tego bota na jego komputerze.",
-  "d23f77e7db78ec75": "Kopiuj polecenie konfiguracji",
   "ae728cbe1ac374ff": ["Uruchom to polecenie na komputerze bota. Wyeksportuj trzy wyświetlone zmienne w środowisku bota.\n\n", ["command"]],
   "a0030faa202fcfc7": "Pozostaw puste, aby użyć ~/.t3, lub wpisz własny katalog danych.",
-  "dd74eb065e3c3fc3": "Kopiuj polecenie odłączenia",
-  "45e4625439519f7e": "Kopiuj polecenie wyświetlenia listy",
   "a069f1c6d19ea00b": "Przywróć ten wątek z archiwum, aby znów otrzymywać raporty.",
   "7693213c78234919": "Wróć do pierwotnego dostawcy, aby znów otrzymywać raporty.",
   "8f83e4e0a2efebb3": "Raporty wstrzymane",
@@ -8946,5 +8943,7 @@
   "bb1270b2126e33f3": ["W środowiskach: ", ["count"]],
   "7411bdeb7cecff5d": ["Wylogować wszystkich pozostałych klientów na ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Wylogować wszystkich pozostałych klientów w środowiskach (", ["count"], ")?"],
-  "5effc6199cade99e": ["Połączenia z innych komputerów przestaną działać: ", ["machines"], "."]
+  "5effc6199cade99e": ["Połączenia z innych komputerów przestaną działać: ", ["machines"], "."],
+  "c3576f0a514c0b5c": "Własny katalog danych",
+  "f2ab95e48ba8e50a": "Slot hosta"
 }

@@ -11,6 +11,7 @@ export type ConfirmDialogRequest = {
 export type TextInputDialogRequest = {
   readonly title: string;
   readonly message?: string;
+  readonly label?: string;
   readonly placeholder?: string;
   readonly initialValue: string;
   readonly cancelText?: string;

@@ -68,7 +68,7 @@ export function AgentHomesHeader(props: {
         flexDirection: "row",
         alignItems: "center",
         gap: 8,
-        minHeight: SHELF_MIN_HEIGHT,
+        minHeight: GROUP_HEADER_MIN_HEIGHT,
         paddingLeft: props.sidebarPane === true ? SIDEBAR_EDGE_INSET : 20,
         paddingRight: props.sidebarPane === true ? SIDEBAR_EDGE_INSET : 20,
       }}
@@ -118,15 +118,15 @@ export function AgentHomeRow(props: {
         flexDirection: "row",
         alignItems: "center",
         gap: 8,
-        minHeight: 36,
+        minHeight: GROUP_HEADER_MIN_HEIGHT,
         paddingLeft: inset,
         paddingRight: inset,
       }}
       style={props.selected ? { background: themeColorWithAlpha(theme.primary, 0.12) } : undefined}
     >
       <View
-        layout={{ width: 6, height: 6 }}
-        style={{ background: props.connected ? theme.online : mutedColor, cornerRadius: 3 }}
+        layout={{ width: 8, height: 8 }}
+        style={{ background: props.connected ? theme.online : mutedColor, cornerRadius: 4 }}
       />
       <Text
         fontSize={14}
@@ -178,7 +178,7 @@ export function ShelfHeader(props: {
         flexDirection: "row",
         alignItems: "center",
         gap: 8,
-        minHeight: SHELF_MIN_HEIGHT,
+        minHeight: GROUP_HEADER_MIN_HEIGHT,
         paddingLeft: props.sidebarPane === true ? SIDEBAR_EDGE_INSET : 20,
         paddingRight: props.sidebarPane === true ? SIDEBAR_EDGE_INSET : 20,
       }}

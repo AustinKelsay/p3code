@@ -676,11 +676,8 @@
   "8171f34f222e2f2e": ["Execute este comando na máquina do bot para interromper os relatórios. A conversa será mantida aqui.\n\n", ["command"]],
   "6fc633330acac6a6": ["Execute este comando na máquina do bot para encontrar o slot que deseja desconectar.\n\n", ["command"]],
   "c2f73f28e826cc5c": "Escolha um slot exclusivo para este bot na máquina dele.",
-  "d23f77e7db78ec75": "Copiar comando de configuração",
   "ae728cbe1ac374ff": ["Execute este comando na máquina do bot. Exporte as três variáveis exibidas no ambiente do bot.\n\n", ["command"]],
   "a0030faa202fcfc7": "Deixe em branco para usar ~/.t3 ou informe um diretório de dados personalizado.",
-  "dd74eb065e3c3fc3": "Copiar comando de desconexão",
-  "45e4625439519f7e": "Copiar comando de listagem",
   "a069f1c6d19ea00b": "Desarquive esta conversa para voltar a receber relatórios.",
   "7693213c78234919": "Volte ao provedor original para receber relatórios novamente.",
   "8f83e4e0a2efebb3": "Relatórios pausados",
@@ -8270,5 +8267,7 @@
   "bb1270b2126e33f3": ["Em ", ["count"], " ambientes"],
   "7411bdeb7cecff5d": ["Desconectar todos os outros clientes em ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Desconectar todos os outros clientes em ", ["count"], " ambientes?"],
-  "5effc6199cade99e": ["Os vínculos de outras máquinas param de funcionar: ", ["machines"], "."]
+  "5effc6199cade99e": ["Os vínculos de outras máquinas param de funcionar: ", ["machines"], "."],
+  "c3576f0a514c0b5c": "Diretório de dados personalizado",
+  "f2ab95e48ba8e50a": "Slot do host"
 }

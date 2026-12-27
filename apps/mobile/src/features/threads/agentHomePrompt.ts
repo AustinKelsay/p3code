@@ -25,12 +25,10 @@ export function openAgentHomeCommandPrompt(
     void Dialog.prompt({
       title: m(msg("Manage Agent Home")),
       message: pauseReason ? `${m(pauseReason)}\n\n${directoryHint}` : directoryHint,
+      label: m(msg("Custom data directory")),
       placeholder: "~/.t3",
       initialValue: "",
-      confirmText:
-        home.slot || home.bindingId
-          ? m(msg("Copy disconnect command"))
-          : m(msg("Copy list command")),
+      confirmText: m(msg("Copy command")),
       onConfirm: (rawBaseDir) => {
         const baseDir = rawBaseDir.trim() || undefined;
         const disableCmd = buildAgentHomeDisableCommand({
@@ -58,6 +56,7 @@ export function openAgentHomeCommandPrompt(
   void Dialog.prompt({
     title: m(msg("Set up Agent Home")),
     message: m(msg("Choose a unique slot for this bot on its machine.")),
+    label: m(msg("Host slot")),
     placeholder: "openclaw",
     initialValue: slugifyAgentHomeSlot(thread.title),
     confirmText: m(msg("Next")),
@@ -66,9 +65,10 @@ export function openAgentHomeCommandPrompt(
       void Dialog.prompt({
         title: m(msg("Set up Agent Home")),
         message: m(msg("Leave blank to use ~/.t3, or enter a custom data directory.")),
+        label: m(msg("Custom data directory")),
         placeholder: "~/.t3",
         initialValue: "",
-        confirmText: m(msg("Copy setup command")),
+        confirmText: m(msg("Copy command")),
         onConfirm: (rawBaseDir) => {
           const command = buildAgentHomeBindCommand({
             slot,

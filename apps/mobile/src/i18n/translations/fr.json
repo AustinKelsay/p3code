@@ -676,11 +676,8 @@
   "8171f34f222e2f2e": ["Exécutez cette commande sur la machine du bot pour arrêter les rapports. La conversation sera conservée.\n\n", ["command"]],
   "6fc633330acac6a6": ["Exécutez cette commande sur la machine du bot pour trouver l’emplacement à déconnecter.\n\n", ["command"]],
   "c2f73f28e826cc5c": "Choisissez un emplacement unique pour ce bot sur sa machine.",
-  "d23f77e7db78ec75": "Copier la commande de configuration",
   "ae728cbe1ac374ff": ["Exécutez cette commande sur la machine du bot. Exportez les trois variables affichées dans l’environnement du bot.\n\n", ["command"]],
   "a0030faa202fcfc7": "Laissez ce champ vide pour utiliser ~/.t3 ou indiquez un dossier de données personnalisé.",
-  "dd74eb065e3c3fc3": "Copier la commande de déconnexion",
-  "45e4625439519f7e": "Copier la commande de liste",
   "a069f1c6d19ea00b": "Désarchivez ce fil pour recevoir à nouveau les rapports.",
   "7693213c78234919": "Revenez au fournisseur initial pour recevoir à nouveau les rapports.",
   "8f83e4e0a2efebb3": "Rapports en pause",
@@ -8326,5 +8323,7 @@
   "bb1270b2126e33f3": ["Sur ", ["count"], " environnements"],
   "7411bdeb7cecff5d": ["Déconnecter tous les autres clients sur ", ["environment"], " ?"],
   "a3ba97233cdeb61c": ["Déconnecter tous les autres clients sur ", ["count"], " environnements ?"],
-  "5effc6199cade99e": ["Les liens d’autres machines cessent de fonctionner : ", ["machines"], "."]
+  "5effc6199cade99e": ["Les liens d’autres machines cessent de fonctionner : ", ["machines"], "."],
+  "c3576f0a514c0b5c": "Dossier de données personnalisé",
+  "f2ab95e48ba8e50a": "Emplacement hôte"
 }

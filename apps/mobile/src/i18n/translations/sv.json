@@ -676,11 +676,8 @@
   "8171f34f222e2f2e": ["Kör det här kommandot på botens dator för att stoppa rapporterna. Konversationen finns kvar här.\n\n", ["command"]],
   "6fc633330acac6a6": ["Kör det här kommandot på botens dator för att hitta den plats du vill koppla från.\n\n", ["command"]],
   "c2f73f28e826cc5c": "Välj en unik plats för boten på datorn där den körs.",
-  "d23f77e7db78ec75": "Kopiera konfigurationskommando",
   "ae728cbe1ac374ff": ["Kör det här kommandot på botens dator. Exportera de tre variablerna som skrivs ut i botens miljö.\n\n", ["command"]],
   "a0030faa202fcfc7": "Lämna tomt för att använda ~/.t3 eller ange en egen datakatalog.",
-  "dd74eb065e3c3fc3": "Kopiera frånkopplingskommando",
-  "45e4625439519f7e": "Kopiera listkommando",
   "a069f1c6d19ea00b": "Ta bort tråden från arkivet för att få rapporter igen.",
   "7693213c78234919": "Byt tillbaka till den ursprungliga leverantören för att få rapporter igen.",
   "8f83e4e0a2efebb3": "Rapporter pausade",
@@ -8066,5 +8063,7 @@
   "bb1270b2126e33f3": ["På ", ["count"], " miljöer"],
   "7411bdeb7cecff5d": ["Logga ut alla andra klienter på ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Logga ut alla andra klienter på ", ["count"], " miljöer?"],
-  "5effc6199cade99e": ["Länkar från andra datorer slutar fungera: ", ["machines"], "."]
+  "5effc6199cade99e": ["Länkar från andra datorer slutar fungera: ", ["machines"], "."],
+  "c3576f0a514c0b5c": "Anpassad datakatalog",
+  "f2ab95e48ba8e50a": "Värdplats"
 }

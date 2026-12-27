@@ -26,10 +26,7 @@ export async function openAgentHomeCommandPrompt(
       message: pauseReason ? `${m(pauseReason)}\n\n${directoryHint}` : directoryHint,
       placeholder: "~/.t3",
       initialValue: "",
-      confirmText:
-        home.slot || home.bindingId
-          ? m(msg("Copy disconnect command"))
-          : m(msg("Copy list command")),
+      confirmText: m(msg("Copy command")),
     });
     if (rawBaseDir === undefined) return;
     const baseDir = rawBaseDir.trim() || undefined;
@@ -64,7 +61,7 @@ export async function openAgentHomeCommandPrompt(
     message: m(msg("Leave blank to use ~/.t3, or enter a custom data directory.")),
     placeholder: "~/.t3",
     initialValue: "",
-    confirmText: m(msg("Copy setup command")),
+    confirmText: m(msg("Copy command")),
   });
   if (rawBaseDir === undefined) return;
   const command = buildAgentHomeBindCommand({
