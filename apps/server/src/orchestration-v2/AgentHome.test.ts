@@ -1865,7 +1865,8 @@ if (prompt.includes("LEAK_CANCEL")) {
       );
       assert.equal(yield* fs.readFileString(nullOwnerStateFile), nullOwnerRaw);
 
-      // 5. Upgrading a bare-key registry preserves the original owner and normalizes on resume.
+      // 5. Upgrading a bare-key registry: an unrelated --agent does NOT hijack it, and explicit
+      // resume by the original owner migrates it cleanly.
       const upgradeStateFile = path.join(tmpDir, "upgrade-bare-acp-sessions.json");
       const legacyOwnerId = "openclaw-22222222-2222-4222-8222-222222222222";
       yield* fs.writeFileString(
@@ -1878,6 +1879,17 @@ if (prompt.includes("LEAK_CANCEL")) {
           fixedKeys: { home: legacyOwnerId },
         }),
       );
+      yield* runInteractive(
+        ["--agent", "other", "--state-file", upgradeStateFile],
+        async ({ send, waitForId }) => {
+          send({ jsonrpc: "2.0", id: "other-ord", method: "session/new", params: { cwd: tmpDir } });
+          assert.ok((await waitForId("other-ord")).result);
+        },
+      );
+      const afterUnrelated = JSON.parse(yield* fs.readFileString(upgradeStateFile)) as {
+        fixedKeys: Record<string, string>;
+      };
+      assert.deepEqual(afterUnrelated.fixedKeys, { home: legacyOwnerId });
       yield* runInteractive(
         ["--agent", "ops", "--session-key", "home", "--state-file", upgradeStateFile],
         async ({ send, waitForId }) => {

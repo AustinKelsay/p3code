@@ -23,11 +23,29 @@ const LOCK_MAX_ATTEMPTS = 120;
 const OWNER_FILE_PREFIX = "owner-";
 const DEFAULT_CANCEL_GRACE_MS = 1500;
 const GROUP_POLL_MS = 50;
+const LEASE_RELEASE_RETRY_MS = 100;
+const LEASE_RELEASE_MAX_RETRIES = 30;
 
 function defaultStateFile() {
   const openClawDir =
     (process.env.OPENCLAW_STATE_DIR || "").trim() || NodePath.join(NodeOS.homedir(), ".openclaw");
   return NodePath.join(openClawDir, "p3-acp-sessions.json");
+}
+
+function isCanonicalSelector(rawKey) {
+  const lower = rawKey.trim().toLowerCase();
+  if (lower === "global") return true;
+  if (!lower.startsWith("agent:")) return false;
+  const parts = lower.split(":");
+  const agentPart = (parts[1] || "").trim();
+  const restPart = parts.slice(2).join(":").trim();
+  return parts.length >= 3 && agentPart.length > 0 && restPart.length > 0;
+}
+
+function selectorTail(canonicalKey) {
+  if (!canonicalKey.startsWith("agent:")) return null;
+  const parts = canonicalKey.split(":");
+  return parts.length >= 3 ? parts.slice(2).join(":") : null;
 }
 
 // Preserve OpenClaw's distinct "global" and explicit "agent:<id>:<key>" selectors; bare keys
@@ -38,10 +56,7 @@ function canonicalizeSessionKey(agent, rawKey) {
   const lower = trimmed.toLowerCase();
   if (lower === "global") return "global";
   if (lower.startsWith("agent:")) {
-    const parts = lower.split(":");
-    const agentPart = parts[1] || "";
-    const restPart = parts.slice(2).join(":");
-    if (parts.length < 3 || !agentPart || !restPart) {
+    if (!isCanonicalSelector(lower)) {
       throw new Error(
         `Invalid OpenClaw --session-key "${trimmed}". Expected "agent:<agentId>:<key>" or "global".`,
       );
@@ -112,6 +127,27 @@ function isProcessAlive(pid) {
     // Treat only confirmed ESRCH as dead; EPERM, EACCES, or other errors keep the lock intact.
     return err?.code !== "ESRCH";
   }
+}
+
+function isProcessGroupAlive(pid) {
+  if (typeof pid !== "number" || !isPosix) return false;
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code !== "ESRCH";
+  }
+}
+
+function isLeaseAlive(entry) {
+  const workerAlive =
+    typeof entry.childPid === "number" &&
+    (isPosix ? isProcessGroupAlive(entry.childPid) : isProcessAlive(entry.childPid));
+  if (workerAlive) return true;
+  if (entry.pid === process.pid) {
+    return activeTurns.has(entry.sessionId);
+  }
+  return isProcessAlive(entry.pid);
 }
 
 function sleepSync(ms) {
@@ -271,13 +307,28 @@ function withStateLockSync(stateFile, fn) {
   }
 }
 
+// Keep unresolved legacy bare keys intact instead of guessing which agent owned them;
+// canonicalize only already-scoped selectors (`global`, `agent:<id>:<key>`).
+function storedKeyNormalized(rawKey) {
+  const trimmed = rawKey.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower === "global") return "global";
+  if (lower.startsWith("agent:")) {
+    if (!isCanonicalSelector(lower)) {
+      throw new Error(`Invalid stored fixed key "${rawKey}" in OpenClaw ACP registry.`);
+    }
+    return lower;
+  }
+  return lower;
+}
+
 function readRegistrySync(stateFile) {
   let raw;
   try {
     raw = NodeFS.readFileSync(stateFile, "utf8");
   } catch (err) {
     if (err?.code === "ENOENT") {
-      return { version: 1, sessions: {}, fixedKeys: {}, activePrompts: {}, normalized: false };
+      return { version: 1, sessions: {}, fixedKeys: {}, activePrompts: {} };
     }
     throw new Error(
       `Could not read OpenClaw ACP session registry at ${stateFile}: ${err instanceof Error ? err.message : String(err)}`,
@@ -305,7 +356,6 @@ function readRegistrySync(stateFile) {
     );
   }
 
-  let normalized = false;
   const normalizedSessions = {};
   for (const [sessionId, record] of Object.entries(parsed.sessions)) {
     if (!GENERATED_SESSION_PATTERN.test(sessionId) || !isPlainObject(record)) {
@@ -330,8 +380,7 @@ function readRegistrySync(stateFile) {
           `Invalid fixedKey for session "${sessionId}" in OpenClaw ACP registry at ${stateFile}.`,
         );
       }
-      fixedKey = canonicalizeSessionKey(config.agent, record.fixedKey);
-      if (fixedKey !== record.fixedKey) normalized = true;
+      fixedKey = storedKeyNormalized(record.fixedKey);
     }
     normalizedSessions[sessionId] = {
       cwd: record.cwd,
@@ -351,23 +400,22 @@ function readRegistrySync(stateFile) {
         `Invalid fixed-key claim "${rawKey}" in OpenClaw ACP registry at ${stateFile}.`,
       );
     }
-    const canonKey = canonicalizeSessionKey(config.agent, rawKey);
-    if (canonKey !== rawKey) normalized = true;
+    const storedKey = storedKeyNormalized(rawKey);
     if (
-      Object.prototype.hasOwnProperty.call(normalizedFixedKeys, canonKey) &&
-      normalizedFixedKeys[canonKey] !== ownerId
+      Object.prototype.hasOwnProperty.call(normalizedFixedKeys, storedKey) &&
+      normalizedFixedKeys[storedKey] !== ownerId
     ) {
       throw new Error(
-        `Conflicting owners for canonical fixed key "${canonKey}" in OpenClaw ACP registry at ${stateFile}.`,
+        `Conflicting owners for fixed key "${storedKey}" in OpenClaw ACP registry at ${stateFile}.`,
       );
     }
     const ownerSession = normalizedSessions[ownerId];
-    if (!ownerSession || ownerSession.fixedKey !== canonKey) {
+    if (!ownerSession || ownerSession.fixedKey !== storedKey) {
       throw new Error(
-        `Inconsistent fixed-key ownership for "${canonKey}" -> "${ownerId}" in OpenClaw ACP registry at ${stateFile}.`,
+        `Inconsistent fixed-key ownership for "${storedKey}" -> "${ownerId}" in OpenClaw ACP registry at ${stateFile}.`,
       );
     }
-    normalizedFixedKeys[canonKey] = ownerId;
+    normalizedFixedKeys[storedKey] = ownerId;
   }
 
   for (const [sessionId, record] of Object.entries(normalizedSessions)) {
@@ -378,31 +426,61 @@ function readRegistrySync(stateFile) {
     }
   }
 
-  const normalizedActivePrompts = {};
-  for (const [rawKey, entry] of Object.entries(parsed.activePrompts || {})) {
+  const validatedActivePrompts = {};
+  for (const [rawLeaseKey, entry] of Object.entries(parsed.activePrompts || {})) {
     if (
-      rawKey.trim().length === 0 ||
+      rawLeaseKey.trim().length === 0 ||
       !isPlainObject(entry) ||
       typeof entry.sessionId !== "string" ||
       !GENERATED_SESSION_PATTERN.test(entry.sessionId) ||
       typeof entry.pid !== "number" ||
       !Number.isInteger(entry.pid) ||
-      entry.pid <= 0
+      entry.pid <= 0 ||
+      (entry.childPid !== undefined &&
+        entry.childPid !== null &&
+        (typeof entry.childPid !== "number" ||
+          !Number.isInteger(entry.childPid) ||
+          entry.childPid <= 0)) ||
+      typeof entry.startedAt !== "number" ||
+      !Number.isFinite(entry.startedAt) ||
+      entry.startedAt <= 0
     ) {
       throw new Error(
-        `Invalid active prompt entry for "${rawKey}" in OpenClaw ACP registry at ${stateFile}.`,
+        `Invalid active prompt entry for "${rawLeaseKey}" in OpenClaw ACP registry at ${stateFile}.`,
       );
     }
-    const canonKey = canonicalizeSessionKey(config.agent, rawKey);
-    if (canonKey !== rawKey) normalized = true;
-    if (isProcessAlive(entry.pid)) {
-      normalizedActivePrompts[canonKey] = {
-        sessionId: entry.sessionId,
-        pid: entry.pid,
-        startedAt: typeof entry.startedAt === "number" ? entry.startedAt : Date.now(),
-      };
-    } else {
-      normalized = true;
+    const leaseKey = GENERATED_SESSION_PATTERN.test(rawLeaseKey)
+      ? rawLeaseKey
+      : storedKeyNormalized(rawLeaseKey);
+    const ownerSession = normalizedSessions[entry.sessionId];
+    if (!ownerSession) {
+      throw new Error(
+        `Active prompt lease "${leaseKey}" references nonexistent session "${entry.sessionId}" in ${stateFile}.`,
+      );
+    }
+    const expectedLeaseKey = ownerSession.fixedKey ?? entry.sessionId;
+    if (expectedLeaseKey !== leaseKey) {
+      throw new Error(
+        `Active prompt lease "${leaseKey}" does not match session "${entry.sessionId}" (expected "${expectedLeaseKey}") in ${stateFile}.`,
+      );
+    }
+    if (Object.prototype.hasOwnProperty.call(validatedActivePrompts, leaseKey)) {
+      throw new Error(
+        `Duplicate active prompt lease for "${leaseKey}" in OpenClaw ACP registry at ${stateFile}.`,
+      );
+    }
+    validatedActivePrompts[leaseKey] = {
+      sessionId: entry.sessionId,
+      pid: entry.pid,
+      childPid: entry.childPid ?? null,
+      startedAt: entry.startedAt,
+    };
+  }
+
+  const activePrompts = {};
+  for (const [leaseKey, entry] of Object.entries(validatedActivePrompts)) {
+    if (isLeaseAlive(entry)) {
+      activePrompts[leaseKey] = entry;
     }
   }
 
@@ -410,8 +488,7 @@ function readRegistrySync(stateFile) {
     version: 1,
     sessions: normalizedSessions,
     fixedKeys: normalizedFixedKeys,
-    activePrompts: normalizedActivePrompts,
-    normalized,
+    activePrompts,
   };
 }
 
@@ -440,6 +517,14 @@ function createPersistentSession(cwd) {
         return {
           ok: false,
           error: `Fixed --session-key "${config.canonicalSessionKey}" is already bound to session "${existingOwner}". Omit --session-key to isolate multiple P3 threads.`,
+        };
+      }
+      // Block conflicting allocation if an unresolved legacy bare key has the same trailing name.
+      const tail = selectorTail(config.canonicalSessionKey);
+      if (tail && registry.fixedKeys[tail]) {
+        return {
+          ok: false,
+          error: `Unresolved legacy bare key "${tail}" already owns session "${registry.fixedKeys[tail]}". Resume or delete it before allocating "${config.canonicalSessionKey}".`,
         };
       }
     }
@@ -471,15 +556,38 @@ function resumePersistentSession(sessionId, requestedCwd) {
     if (!existing) {
       return { ok: false, error: `Session not found: ${sessionId}` };
     }
+    let effectiveRecord = existing;
+    let migrated = false;
     if (config.canonicalSessionKey) {
-      if (
-        existing.fixedKey !== config.canonicalSessionKey ||
-        registry.fixedKeys[config.canonicalSessionKey] !== sessionId
-      ) {
+      const exactMatch =
+        existing.fixedKey === config.canonicalSessionKey &&
+        registry.fixedKeys[config.canonicalSessionKey] === sessionId;
+      const tail = selectorTail(config.canonicalSessionKey);
+      const legacyBareMatch =
+        !exactMatch &&
+        existing.fixedKey !== null &&
+        !isCanonicalSelector(existing.fixedKey) &&
+        tail !== null &&
+        existing.fixedKey === tail &&
+        registry.fixedKeys[tail] === sessionId &&
+        !registry.fixedKeys[config.canonicalSessionKey];
+      if (!exactMatch && !legacyBareMatch) {
         return {
           ok: false,
           error: `Session "${sessionId}" does not own fixed --session-key "${config.canonicalSessionKey}".`,
         };
+      }
+      if (legacyBareMatch) {
+        // Explicit resume by the owning session ID migrates its legacy bare key safely.
+        delete registry.fixedKeys[existing.fixedKey];
+        registry.fixedKeys[config.canonicalSessionKey] = sessionId;
+        if (registry.activePrompts[existing.fixedKey]) {
+          registry.activePrompts[config.canonicalSessionKey] =
+            registry.activePrompts[existing.fixedKey];
+          delete registry.activePrompts[existing.fixedKey];
+        }
+        effectiveRecord = { ...existing, fixedKey: config.canonicalSessionKey };
+        migrated = true;
       }
     } else if (existing.fixedKey !== null) {
       return {
@@ -487,9 +595,9 @@ function resumePersistentSession(sessionId, requestedCwd) {
         error: `Session "${sessionId}" requires --session-key "${existing.fixedKey}".`,
       };
     }
-    const cwd = requestedCwd || existing.cwd || process.cwd();
-    const record = { ...existing, cwd };
-    if (cwd !== existing.cwd || registry.normalized) {
+    const cwd = requestedCwd || effectiveRecord.cwd || process.cwd();
+    const record = { ...effectiveRecord, cwd };
+    if (cwd !== existing.cwd || migrated) {
       registry.sessions[sessionId] = record;
       writeFileAtomicallySync(config.stateFile, serializeRegistry(registry));
     }
@@ -497,9 +605,17 @@ function resumePersistentSession(sessionId, requestedCwd) {
   });
 }
 
-function acquirePersistentPromptLease(sessionId, cachedSession) {
+function acquirePersistentPromptAndSpawn(sessionId, cachedSession, promptText) {
+  const configuredFixedKey = config.canonicalSessionKey || null;
   if (cachedSession.ephemeral) {
-    return { ok: true, session: cachedSession };
+    if (!promptText) return { ok: true, session: cachedSession, child: null, leaseKey: null };
+    const child = NodeChildProcess.spawn(config.bin, buildAgentArgs(sessionId, cachedSession), {
+      cwd: cachedSession.cwd || process.cwd(),
+      env: process.env,
+      detached: isPosix,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    return { ok: true, session: cachedSession, child, leaseKey: null };
   }
   return withStateLockSync(config.stateFile, () => {
     const registry = readRegistrySync(config.stateFile);
@@ -511,47 +627,95 @@ function acquirePersistentPromptLease(sessionId, cachedSession) {
         error: `Session "${sessionId}" has been deleted and can no longer be prompted.`,
       };
     }
-    if (existing.fixedKey !== null) {
-      if (registry.fixedKeys[existing.fixedKey] !== sessionId) {
-        return {
-          ok: false,
-          code: -32602,
-          error: `Session "${sessionId}" no longer owns fixed --session-key "${existing.fixedKey}".`,
-        };
-      }
-      const active = registry.activePrompts[existing.fixedKey];
-      if (active && isProcessAlive(active.pid)) {
-        return {
-          ok: false,
-          code: -32000,
-          error: `Fixed --session-key "${existing.fixedKey}" already has an active prompt.`,
-        };
-      }
-      registry.activePrompts[existing.fixedKey] = {
+    if (existing.fixedKey !== cachedSession.fixedKey || existing.fixedKey !== configuredFixedKey) {
+      return {
+        ok: false,
+        code: -32602,
+        error: `Session "${sessionId}" ownership changed and no longer matches this bridge configuration.`,
+      };
+    }
+    if (existing.fixedKey !== null && registry.fixedKeys[existing.fixedKey] !== sessionId) {
+      return {
+        ok: false,
+        code: -32602,
+        error: `Session "${sessionId}" no longer owns fixed --session-key "${existing.fixedKey}".`,
+      };
+    }
+    const leaseKey = existing.fixedKey ?? sessionId;
+    const active = registry.activePrompts[leaseKey];
+    if (active && isLeaseAlive(active)) {
+      return {
+        ok: false,
+        code: -32000,
+        error: `Session target "${leaseKey}" already has an active prompt.`,
+      };
+    }
+    const session = { ...existing, cwd: cachedSession.cwd || existing.cwd };
+    if (!promptText) {
+      return { ok: true, session, child: null, leaseKey: null };
+    }
+    // Spawn under the registry lock so childPid is persisted atomically with zero gap.
+    const child = NodeChildProcess.spawn(config.bin, buildAgentArgs(sessionId, session), {
+      cwd: session.cwd || process.cwd(),
+      env: process.env,
+      detached: isPosix,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    const childPid = typeof child.pid === "number" ? child.pid : null;
+    try {
+      registry.activePrompts[leaseKey] = {
         sessionId,
         pid: process.pid,
+        childPid,
         startedAt: Date.now(),
       };
       writeFileAtomicallySync(config.stateFile, serializeRegistry(registry));
+    } catch (err) {
+      signalProcessTree(child, childPid, "SIGKILL");
+      throw err;
     }
-    return { ok: true, session: { ...existing, cwd: cachedSession.cwd || existing.cwd } };
+    return { ok: true, session, child, leaseKey };
   });
 }
 
-function releasePersistentPromptLease(sessionId, fixedKey) {
-  if (!fixedKey) return;
+function tryReleasePersistentPromptLease(sessionId, leaseKey) {
+  if (!leaseKey) return true;
   try {
     withStateLockSync(config.stateFile, () => {
       const registry = readRegistrySync(config.stateFile);
-      const active = registry.activePrompts[fixedKey];
+      const active = registry.activePrompts[leaseKey];
       if (active && active.sessionId === sessionId && active.pid === process.pid) {
-        delete registry.activePrompts[fixedKey];
+        delete registry.activePrompts[leaseKey];
         writeFileAtomicallySync(config.stateFile, serializeRegistry(registry));
       }
     });
+    return true;
   } catch {
-    // Best-effort lease release; liveness check cleans up dead PIDs automatically.
+    return false;
   }
+}
+
+function releasePersistentPromptLeaseRetryable(sessionId, leaseKey, state) {
+  if (!leaseKey || state.released) return;
+  if (tryReleasePersistentPromptLease(sessionId, leaseKey)) {
+    state.released = true;
+    return;
+  }
+  let attempts = 0;
+  const retry = () => {
+    if (state.released) return;
+    attempts += 1;
+    if (tryReleasePersistentPromptLease(sessionId, leaseKey)) {
+      state.released = true;
+      return;
+    }
+    if (attempts < LEASE_RELEASE_MAX_RETRIES) {
+      const timer = setTimeout(retry, LEASE_RELEASE_RETRY_MS);
+      timer.unref();
+    }
+  };
+  const timer = setTimeout(retry, LEASE_RELEASE_RETRY_MS);
+  timer.unref();
 }
 
 function deletePersistentSession(sessionId) {
@@ -559,18 +723,17 @@ function deletePersistentSession(sessionId) {
     const registry = readRegistrySync(config.stateFile);
     const existing = registry.sessions[sessionId];
     if (!existing) return { ok: true };
-    if (existing.fixedKey !== null) {
-      const active = registry.activePrompts[existing.fixedKey];
-      if (active && active.sessionId === sessionId && isProcessAlive(active.pid)) {
-        return {
-          ok: false,
-          error: `Cannot delete session "${sessionId}" while a prompt is active in process ${active.pid}.`,
-        };
-      }
-      delete registry.activePrompts[existing.fixedKey];
-      if (registry.fixedKeys[existing.fixedKey] === sessionId) {
-        delete registry.fixedKeys[existing.fixedKey];
-      }
+    const leaseKey = existing.fixedKey ?? sessionId;
+    const active = registry.activePrompts[leaseKey];
+    if (active && active.sessionId === sessionId && isLeaseAlive(active)) {
+      return {
+        ok: false,
+        error: `Cannot delete session "${sessionId}" while a prompt is active.`,
+      };
+    }
+    delete registry.activePrompts[leaseKey];
+    if (existing.fixedKey !== null && registry.fixedKeys[existing.fixedKey] === sessionId) {
+      delete registry.fixedKeys[existing.fixedKey];
     }
     delete registry.sessions[sessionId];
     writeFileAtomicallySync(config.stateFile, serializeRegistry(registry));
@@ -632,16 +795,6 @@ function buildAgentArgs(sessionId, session) {
   return args;
 }
 
-function isProcessGroupAlive(pid) {
-  if (typeof pid !== "number" || !isPosix) return false;
-  try {
-    process.kill(-pid, 0);
-    return true;
-  } catch (err) {
-    return err?.code !== "ESRCH";
-  }
-}
-
 function signalProcessTree(child, pid, signal) {
   if (typeof pid === "number" && isPosix) {
     try {
@@ -679,10 +832,12 @@ function enforceGroupTermination(child, pid, graceMs, onGroupDead) {
       return;
     }
     if (Date.now() >= deadline) {
-      clearInterval(timer);
-      pendingGroupCleanups.delete(pid);
       signalProcessTree(child, pid, "SIGKILL");
-      onGroupDead?.();
+      if (!isPosix || !isProcessGroupAlive(pid)) {
+        clearInterval(timer);
+        pendingGroupCleanups.delete(pid);
+        onGroupDead?.();
+      }
     }
   }, GROUP_POLL_MS);
 }
@@ -706,16 +861,15 @@ function runPrompt(id, params) {
   }
 
   const promptText = extractPromptText(params?.prompt);
-  let session;
+  let acquired;
   try {
-    const lease = acquirePersistentPromptLease(sessionId, cachedSession);
-    if (!lease.ok) {
-      if (lease.code === -32602) sessions.delete(sessionId);
-      sendError(id, lease.code || -32000, lease.error);
+    acquired = acquirePersistentPromptAndSpawn(sessionId, cachedSession, promptText);
+    if (!acquired.ok) {
+      if (acquired.code === -32602) sessions.delete(sessionId);
+      sendError(id, acquired.code || -32000, acquired.error);
       return;
     }
-    session = lease.session;
-    sessions.set(sessionId, session);
+    sessions.set(sessionId, acquired.session);
   } catch (err) {
     sendError(
       id,
@@ -725,53 +879,46 @@ function runPrompt(id, params) {
     return;
   }
 
-  if (!promptText) {
-    releasePersistentPromptLease(sessionId, session.fixedKey);
+  if (!acquired.child) {
     sendResult(id, { stopReason: "end_turn" });
     return;
   }
 
-  const cwd = session.cwd || process.cwd();
-  const child = NodeChildProcess.spawn(config.bin, buildAgentArgs(sessionId, session), {
-    cwd,
-    env: process.env,
-    detached: isPosix,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
+  const child = acquired.child;
   const childPid = child.pid;
+  const leaseKey = acquired.leaseKey;
+  const leaseState = { released: false };
 
   let stderr = "";
   let settled = false;
   let exitOutcome = null;
-  let leaseReleased = false;
 
-  const releaseLeaseOnce = () => {
-    if (leaseReleased) return;
-    leaseReleased = true;
-    releasePersistentPromptLease(sessionId, session.fixedKey);
+  const releaseLease = () => {
+    releasePersistentPromptLeaseRetryable(sessionId, leaseKey, leaseState);
   };
 
   const turn = {
     child,
     childPid,
-    fixedKey: session.fixedKey,
+    leaseKey,
+    leaseState,
     cancelled: false,
     groupCleanupStarted: false,
     cancelSettleTimer: null,
     exitDrainTimer: null,
-    releaseLeaseOnce,
+    releaseLease,
     settleCancelled: () => {},
   };
 
   const cleanupLingeringGroup = () => {
     if (turn.groupCleanupStarted) return;
     if (!isProcessGroupAlive(childPid)) {
-      releaseLeaseOnce();
+      releaseLease();
       return;
     }
     turn.groupCleanupStarted = true;
     signalProcessTree(child, childPid, "SIGTERM");
-    enforceGroupTermination(child, childPid, config.cancelGraceMs, releaseLeaseOnce);
+    enforceGroupTermination(child, childPid, config.cancelGraceMs, releaseLease);
   };
 
   const finish = (cb) => {
@@ -781,7 +928,7 @@ function runPrompt(id, params) {
     if (turn.exitDrainTimer) clearTimeout(turn.exitDrainTimer);
     if (activeTurns.get(sessionId) === turn) activeTurns.delete(sessionId);
     if (!turn.groupCleanupStarted) {
-      releaseLeaseOnce();
+      releaseLease();
     }
     cb();
   };
@@ -829,7 +976,7 @@ function runPrompt(id, params) {
   });
 
   child.on("error", (err) => {
-    releaseLeaseOnce();
+    releaseLease();
     finish(() => {
       if (turn.cancelled) {
         sendResult(id, { stopReason: "cancelled" });
@@ -873,12 +1020,20 @@ function cancelTurn(sessionId, immediateKill = false) {
   turn.groupCleanupStarted = true;
   if (immediateKill) {
     signalProcessTree(turn.child, turn.childPid, "SIGKILL");
-    turn.releaseLeaseOnce();
+    // Wait briefly for the process group to vanish before releasing the lease on immediate delete.
+    for (let i = 0; i < 40 && isPosix && isProcessGroupAlive(turn.childPid); i += 1) {
+      sleepSync(25);
+    }
+    if (!isPosix || !isProcessGroupAlive(turn.childPid)) {
+      turn.releaseLease();
+    } else {
+      enforceGroupTermination(turn.child, turn.childPid, config.cancelGraceMs, turn.releaseLease);
+    }
     turn.settleCancelled();
     return;
   }
   signalProcessTree(turn.child, turn.childPid, "SIGTERM");
-  enforceGroupTermination(turn.child, turn.childPid, config.cancelGraceMs, turn.releaseLeaseOnce);
+  enforceGroupTermination(turn.child, turn.childPid, config.cancelGraceMs, turn.releaseLease);
   turn.cancelSettleTimer = setTimeout(() => {
     turn.settleCancelled();
   }, config.cancelGraceMs);
@@ -903,7 +1058,7 @@ function handleMessage(message) {
       sendResult(id, {
         protocolVersion: 1,
         agentCapabilities: { sessionCapabilities: { resume: {}, delete: {} } },
-        agentInfo: { name: "openclaw-p3-bridge", version: "0.5.0" },
+        agentInfo: { name: "openclaw-p3-bridge", version: "0.6.0" },
       });
       return;
     }
@@ -1017,7 +1172,9 @@ rl.on("close", () => {
 function handleShutdownSignal(signal) {
   for (const [sessionId, turn] of activeTurns.entries()) {
     signalProcessTree(turn.child, turn.childPid, "SIGKILL");
-    releasePersistentPromptLease(sessionId, turn.fixedKey);
+    if (!isPosix || !isProcessGroupAlive(turn.childPid)) {
+      tryReleasePersistentPromptLease(sessionId, turn.leaseKey);
+    }
   }
   for (const pid of pendingGroupCleanups) {
     if (isPosix) {
