@@ -1715,6 +1715,12 @@ if (prompt.includes("LEAK_CANCEL")) {
         });
         assert.deepEqual((await waitForId("resume")).result, {});
 
+        const waitDead = async (pidFile: string) => {
+          const fsSync = await import("node:fs");
+          const pid = Number(fsSync.readFileSync(pidFile, "utf8").trim());
+          await expect.poll(() => isPidAlive(pid), { timeout: 3000, interval: 40 }).toBe(false);
+        };
+
         send({
           jsonrpc: "2.0",
           id: "slow",
@@ -1724,6 +1730,7 @@ if (prompt.includes("LEAK_CANCEL")) {
         await waitForText("starting slow turn");
         send({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: r1.sessionId } });
         assert.deepEqual((await waitForId("slow")).result, { stopReason: "cancelled" });
+        await waitDead(cancelPidFile);
 
         // Exit-drain timeout AND normal close path must both terminate stubborn grandchildren.
         send({
@@ -1733,6 +1740,7 @@ if (prompt.includes("LEAK_CANCEL")) {
           params: { sessionId: r1.sessionId, prompt: [{ type: "text", text: "LEAK_DRAIN" }] },
         });
         assert.deepEqual((await waitForId("drain")).result, { stopReason: "end_turn" });
+        await waitDead(drainPidFile);
 
         send({
           jsonrpc: "2.0",
@@ -1741,18 +1749,9 @@ if (prompt.includes("LEAK_CANCEL")) {
           params: { sessionId: r1.sessionId, prompt: [{ type: "text", text: "LEAK_DETACHED" }] },
         });
         assert.deepEqual((await waitForId("detached")).result, { stopReason: "end_turn" });
-
-        // Verify all three SIGTERM-ignoring grandchildren are killed while the bridge is running.
-        const waitDead = async (pidFile: string) => {
-          const fsSync = await import("node:fs");
-          const pid = Number(fsSync.readFileSync(pidFile, "utf8").trim());
-          await expect.poll(() => isPidAlive(pid), { timeout: 3000, interval: 40 }).toBe(false);
-        };
-        await waitDead(cancelPidFile);
-        await waitDead(drainPidFile);
         await waitDead(detachedPidFile);
 
-        // Next prompt on the same session still succeeds cleanly.
+        // Next prompt on the same session succeeds cleanly once prior descendants have exited.
         send({
           jsonrpc: "2.0",
           id: "after",
@@ -1909,7 +1908,8 @@ if (prompt.includes("LEAK_CANCEL")) {
       };
       assert.deepEqual(migrated.fixedKeys, { "agent:ops:home": legacyOwnerId });
 
-      // 6. Preserve "global" selector verbatim and reject bare keys when --agent is omitted.
+      // 6. Preserve "global" selector verbatim (without blocking distinct "agent:ops:global"),
+      // allow prototype-property keys like "constructor"/"__proto__", and reject bare keys without --agent.
       const selectorStateFile = path.join(tmpDir, "selector-acp-sessions.json");
       yield* runInteractive(
         ["--session-key", "global", "--state-file", selectorStateFile],
@@ -1927,6 +1927,28 @@ if (prompt.includes("LEAK_CANCEL")) {
         },
       );
       yield* runInteractive(
+        ["--agent", "ops", "--session-key", "agent:ops:global", "--state-file", selectorStateFile],
+        async ({ send, waitForId }) => {
+          // Canonical "global" is NOT an unresolved bare key, so agent:ops:global must succeed.
+          send({ jsonrpc: "2.0", id: "ops-g-new", method: "session/new", params: { cwd: tmpDir } });
+          assert.ok((await waitForId("ops-g-new")).result);
+        },
+      );
+      for (const protoKey of ["constructor", "__proto__"]) {
+        yield* runInteractive(
+          ["--agent", "ops", "--session-key", protoKey, "--state-file", selectorStateFile],
+          async ({ send, waitForId }) => {
+            send({
+              jsonrpc: "2.0",
+              id: `proto-${protoKey}`,
+              method: "session/new",
+              params: { cwd: tmpDir },
+            });
+            assert.ok((await waitForId(`proto-${protoKey}`)).result);
+          },
+        );
+      }
+      yield* runInteractive(
         ["--session-key", "home", "--state-file", selectorStateFile],
         async ({ send, waitForId }) => {
           send({
@@ -1936,6 +1958,82 @@ if (prompt.includes("LEAK_CANCEL")) {
             params: { cwd: tmpDir },
           });
           assert.ok((await waitForId("bare-no-agent")).error);
+        },
+      );
+
+      // 8. Same-bridge session/delete during an active prompt kills/reaps cleanly and returns {},
+      // and ordinary cancellation flushes the on-disk lease so another bridge can immediately delete.
+      const cancelLeaseStateFile = path.join(tmpDir, "cancel-lease-acp-sessions.json");
+      yield* runInteractive(
+        ["--agent", "ops", "--session-key", "agent:ops:home", "--state-file", cancelLeaseStateFile],
+        async ({ send, waitForId, waitForText }) => {
+          send({ jsonrpc: "2.0", id: "c-new", method: "session/new", params: { cwd: tmpDir } });
+          const sid = ((await waitForId("c-new")).result as { sessionId: string }).sessionId;
+          send({
+            jsonrpc: "2.0",
+            id: "c-slow",
+            method: "session/prompt",
+            params: { sessionId: sid, prompt: [{ type: "text", text: "LEAK_CANCEL" }] },
+          });
+          await waitForText("starting slow turn");
+          // Deleting from the owning bridge while active must reap the child and succeed.
+          send({
+            jsonrpc: "2.0",
+            id: "c-del",
+            method: "session/delete",
+            params: { sessionId: sid },
+          });
+          assert.deepEqual((await waitForId("c-slow")).result, { stopReason: "cancelled" });
+          assert.deepEqual((await waitForId("c-del")).result, {});
+
+          // Create another session, cancel its prompt normally, and verify a second bridge can delete it
+          // while this bridge stays alive (proving the on-disk lease was flushed).
+          send({ jsonrpc: "2.0", id: "c-new2", method: "session/new", params: { cwd: tmpDir } });
+          const sid2 = ((await waitForId("c-new2")).result as { sessionId: string }).sessionId;
+          send({
+            jsonrpc: "2.0",
+            id: "c-slow2",
+            method: "session/prompt",
+            params: { sessionId: sid2, prompt: [{ type: "text", text: "LEAK_CANCEL" }] },
+          });
+          await waitForText("starting slow turn");
+          send({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: sid2 } });
+          assert.deepEqual((await waitForId("c-slow2")).result, { stopReason: "cancelled" });
+          const fsSync = await import("node:fs");
+          const pid = Number(fsSync.readFileSync(cancelPidFile, "utf8").trim());
+          await expect.poll(() => isPidAlive(pid), { timeout: 3000, interval: 40 }).toBe(false);
+
+          await expect
+            .poll(
+              () => {
+                const reg = JSON.parse(fsSync.readFileSync(cancelLeaseStateFile, "utf8")) as {
+                  activePrompts?: Record<string, unknown>;
+                };
+                return Object.keys(reg.activePrompts || {}).length;
+              },
+              { timeout: 3000, interval: 40 },
+            )
+            .toBe(0);
+
+          await runInteractivePromise(
+            [
+              "--agent",
+              "ops",
+              "--session-key",
+              "agent:ops:home",
+              "--state-file",
+              cancelLeaseStateFile,
+            ],
+            async (other) => {
+              other.send({
+                jsonrpc: "2.0",
+                id: "other-del",
+                method: "session/delete",
+                params: { sessionId: sid2 },
+              });
+              assert.deepEqual((await other.waitForId("other-del")).result, {});
+            },
+          );
         },
       );
 
