@@ -2681,6 +2681,7 @@
   "46f608cd8fa95054": "Worktree gotowy, skrypt konfiguracji nie powiódł się",
   "817181fac980f349": "Anuluj konfigurację",
   "4566e8a4ab1dd088": "Pracuj lokalnie",
+  "f09348136821a808": "Katalog bazowy hosta (opcjonalnie). Pozostaw puste, aby użyć wartości domyślnej (~/.t3).",
   "730db67b8fa5c1ac": [["label"], " · niedostępne"],
   "04c97ae61f290b83": "Czaty boczne rozpoczynają się po pierwszej wiadomości.",
   "a3bf0c85c10be78d": "Czaty boczne nie mogą rozpoczynać czatów bocznych.",

@@ -12,6 +12,11 @@ import * as NodeReadline from "node:readline";
 const isPosix = NodeOS.platform() !== "win32";
 const GENERATED_SESSION_PATTERN =
   /^openclaw-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const EPHEMERAL_CLIENT_NAMES = new Set([
+  "t3-code-provider-test",
+  "t3-code-provider-auth",
+  "t3-code-session-manager",
+]);
 const LOCK_STALE_MS = 30_000;
 const LOCK_WAIT_MS = 25;
 const LOCK_MAX_ATTEMPTS = 120;
@@ -23,6 +28,15 @@ function defaultStateFile() {
   const openClawDir =
     (process.env.OPENCLAW_STATE_DIR || "").trim() || NodePath.join(NodeOS.homedir(), ".openclaw");
   return NodePath.join(openClawDir, "p3-acp-sessions.json");
+}
+
+function canonicalizeSessionKey(agent, rawKey) {
+  const trimmed = (rawKey || "").trim();
+  if (!trimmed) return "";
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith("agent:")) return lower;
+  const agentId = ((agent || "main").trim() || "main").toLowerCase();
+  return `agent:${agentId}:${lower}`;
 }
 
 function parseArgs(argv) {
@@ -52,6 +66,7 @@ function parseArgs(argv) {
       config.extraArgs.push(argv[++i]);
     }
   }
+  config.canonicalSessionKey = canonicalizeSessionKey(config.agent, config.sessionKey);
   return config;
 }
 
@@ -59,6 +74,20 @@ const config = parseArgs(process.argv.slice(2));
 const sessions = new Map();
 const activeTurns = new Map();
 const pendingGroupCleanups = new Set();
+let isEphemeralClient = false;
+
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isProcessAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === "EPERM";
+  }
+}
 
 function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -115,9 +144,11 @@ function withStateLockSync(stateFile, fn) {
   const tmpOwnerPath = NodePath.join(tmpLockDir, ownerFileName);
 
   NodeFS.mkdirSync(tmpLockDir, { mode: 0o700 });
-  NodeFS.writeFileSync(tmpOwnerPath, JSON.stringify({ token, acquiredAt: Date.now() }), {
-    mode: 0o600,
-  });
+  NodeFS.writeFileSync(
+    tmpOwnerPath,
+    JSON.stringify({ token, pid: process.pid, acquiredAt: Date.now() }),
+    { mode: 0o600 },
+  );
 
   let acquired = false;
   try {
@@ -128,7 +159,7 @@ function withStateLockSync(stateFile, fn) {
         try {
           NodeFS.writeFileSync(
             NodePath.join(lockDir, ownerFileName),
-            JSON.stringify({ token, acquiredAt: Date.now() }),
+            JSON.stringify({ token, pid: process.pid, acquiredAt: Date.now() }),
             { mode: 0o600 },
           );
         } catch {
@@ -164,8 +195,13 @@ function withStateLockSync(stateFile, fn) {
         try {
           if (entry.startsWith(OWNER_FILE_PREFIX)) {
             const parsed = JSON.parse(NodeFS.readFileSync(entryPath, "utf8"));
-            isStale =
-              typeof parsed?.acquiredAt === "number" && now - parsed.acquiredAt > LOCK_STALE_MS;
+            if (typeof parsed?.pid === "number" && Number.isInteger(parsed.pid) && parsed.pid > 0) {
+              // Never reclaim a lock while its owning OS process is still alive.
+              isStale = !isProcessAlive(parsed.pid);
+            } else {
+              isStale =
+                typeof parsed?.acquiredAt === "number" && now - parsed.acquiredAt > LOCK_STALE_MS;
+            }
           } else {
             isStale = now - NodeFS.statSync(entryPath).mtimeMs > LOCK_STALE_MS;
           }
@@ -219,38 +255,53 @@ function withStateLockSync(stateFile, fn) {
 }
 
 function readRegistrySync(stateFile) {
+  let raw;
   try {
-    const raw = NodeFS.readFileSync(stateFile, "utf8");
-    const parsed = JSON.parse(raw);
-    if (
-      parsed &&
-      typeof parsed === "object" &&
-      parsed.sessions &&
-      typeof parsed.sessions === "object" &&
-      parsed.fixedKeys &&
-      typeof parsed.fixedKeys === "object"
-    ) {
-      return {
-        version: 1,
-        sessions: { ...parsed.sessions },
-        fixedKeys: { ...parsed.fixedKeys },
-      };
+    raw = NodeFS.readFileSync(stateFile, "utf8");
+  } catch (err) {
+    if (err?.code === "ENOENT") {
+      return { version: 1, sessions: {}, fixedKeys: {} };
     }
-  } catch {
-    // Missing or unreadable state starts an empty registry.
+    throw new Error(
+      `Could not read OpenClaw ACP session registry at ${stateFile}: ${err instanceof Error ? err.message : String(err)}`,
+      { cause: err },
+    );
   }
-  return { version: 1, sessions: {}, fixedKeys: {} };
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    throw new Error(
+      `OpenClaw ACP session registry at ${stateFile} contains invalid JSON; refusing to reset ownership.`,
+      { cause: err },
+    );
+  }
+  if (
+    !isPlainObject(parsed) ||
+    parsed.version !== 1 ||
+    !isPlainObject(parsed.sessions) ||
+    !isPlainObject(parsed.fixedKeys)
+  ) {
+    throw new Error(
+      `OpenClaw ACP session registry at ${stateFile} has an invalid schema; refusing to reset ownership.`,
+    );
+  }
+  return {
+    version: 1,
+    sessions: { ...parsed.sessions },
+    fixedKeys: { ...parsed.fixedKeys },
+  };
 }
 
 function createPersistentSession(cwd) {
   return withStateLockSync(config.stateFile, () => {
     const registry = readRegistrySync(config.stateFile);
-    if (config.sessionKey) {
-      const existingOwner = registry.fixedKeys[config.sessionKey];
+    if (config.canonicalSessionKey) {
+      const existingOwner = registry.fixedKeys[config.canonicalSessionKey];
       if (typeof existingOwner === "string" && existingOwner.length > 0) {
         return {
           ok: false,
-          error: `Fixed --session-key "${config.sessionKey}" is already bound to session "${existingOwner}". Omit --session-key to isolate multiple P3 threads.`,
+          error: `Fixed --session-key "${config.canonicalSessionKey}" is already bound to session "${existingOwner}". Omit --session-key to isolate multiple P3 threads.`,
         };
       }
     }
@@ -258,11 +309,11 @@ function createPersistentSession(cwd) {
     const record = {
       cwd,
       createdAt: Date.now(),
-      fixedKey: config.sessionKey || null,
+      fixedKey: config.canonicalSessionKey || null,
     };
     registry.sessions[sessionId] = record;
-    if (config.sessionKey) {
-      registry.fixedKeys[config.sessionKey] = sessionId;
+    if (config.canonicalSessionKey) {
+      registry.fixedKeys[config.canonicalSessionKey] = sessionId;
     }
     writeFileAtomicallySync(config.stateFile, JSON.stringify(registry, null, 2));
     return { ok: true, sessionId, record };
@@ -276,18 +327,21 @@ function resumePersistentSession(sessionId, requestedCwd) {
   return withStateLockSync(config.stateFile, () => {
     const registry = readRegistrySync(config.stateFile);
     const existing = registry.sessions[sessionId];
-    if (!existing || typeof existing !== "object") {
+    if (!isPlainObject(existing)) {
       return { ok: false, error: `Session not found: ${sessionId}` };
     }
-    const existingFixedKey = typeof existing.fixedKey === "string" ? existing.fixedKey : null;
-    if (config.sessionKey) {
+    const existingFixedKey =
+      typeof existing.fixedKey === "string"
+        ? canonicalizeSessionKey(config.agent, existing.fixedKey)
+        : null;
+    if (config.canonicalSessionKey) {
       if (
-        existingFixedKey !== config.sessionKey ||
-        registry.fixedKeys[config.sessionKey] !== sessionId
+        existingFixedKey !== config.canonicalSessionKey ||
+        registry.fixedKeys[config.canonicalSessionKey] !== sessionId
       ) {
         return {
           ok: false,
-          error: `Session "${sessionId}" does not own fixed --session-key "${config.sessionKey}".`,
+          error: `Session "${sessionId}" does not own fixed --session-key "${config.canonicalSessionKey}".`,
         };
       }
     } else if (existingFixedKey !== null) {
@@ -297,12 +351,25 @@ function resumePersistentSession(sessionId, requestedCwd) {
       };
     }
     const cwd = requestedCwd || existing.cwd || process.cwd();
-    const record = { ...existing, cwd };
+    const record = { ...existing, fixedKey: existingFixedKey, cwd };
     if (cwd !== existing.cwd) {
       registry.sessions[sessionId] = record;
       writeFileAtomicallySync(config.stateFile, JSON.stringify(registry, null, 2));
     }
     return { ok: true, record };
+  });
+}
+
+function deletePersistentSession(sessionId) {
+  return withStateLockSync(config.stateFile, () => {
+    const registry = readRegistrySync(config.stateFile);
+    const existing = registry.sessions[sessionId];
+    if (!isPlainObject(existing)) return;
+    delete registry.sessions[sessionId];
+    for (const [key, owner] of Object.entries(registry.fixedKeys)) {
+      if (owner === sessionId) delete registry.fixedKeys[key];
+    }
+    writeFileAtomicallySync(config.stateFile, JSON.stringify(registry, null, 2));
   });
 }
 
@@ -387,7 +454,7 @@ function signalProcessTree(child, pid, signal) {
 }
 
 // Keep process-group cleanup independent of ACP turn settlement so a descendant that ignores
-// SIGTERM or retains inherited pipes still receives SIGKILL after the grace window.
+// SIGTERM or retains/detaches stdio still receives SIGKILL after the grace window.
 function enforceGroupTermination(child, pid, graceMs) {
   if (typeof pid !== "number") return;
   pendingGroupCleanups.add(pid);
@@ -447,9 +514,18 @@ function runPrompt(id, params) {
     child,
     childPid,
     cancelled: false,
+    groupCleanupStarted: false,
     cancelSettleTimer: null,
     exitDrainTimer: null,
     settleCancelled: () => {},
+  };
+
+  const cleanupLingeringGroup = () => {
+    if (turn.groupCleanupStarted) return;
+    if (!isProcessGroupAlive(childPid)) return;
+    turn.groupCleanupStarted = true;
+    signalProcessTree(child, childPid, "SIGTERM");
+    enforceGroupTermination(child, childPid, config.cancelGraceMs);
   };
 
   const finish = (cb) => {
@@ -462,6 +538,9 @@ function runPrompt(id, params) {
   };
 
   const completeFromExit = (code, signal) => {
+    if (!turn.cancelled) {
+      cleanupLingeringGroup();
+    }
     finish(() => {
       if (turn.cancelled) {
         sendResult(id, { stopReason: "cancelled" });
@@ -519,10 +598,7 @@ function runPrompt(id, params) {
     // Bound pipe drain after the direct child exits and terminate lingering descendants.
     turn.exitDrainTimer = setTimeout(() => {
       destroyChildStreams(child);
-      if (isProcessGroupAlive(childPid)) {
-        signalProcessTree(child, childPid, "SIGTERM");
-        enforceGroupTermination(child, childPid, config.cancelGraceMs);
-      }
+      cleanupLingeringGroup();
       completeFromExit(code, signal);
     }, 250);
     turn.exitDrainTimer.unref();
@@ -544,6 +620,7 @@ function cancelTurn(sessionId) {
   const turn = activeTurns.get(sessionId);
   if (!turn || turn.cancelled) return;
   turn.cancelled = true;
+  turn.groupCleanupStarted = true;
   signalProcessTree(turn.child, turn.childPid, "SIGTERM");
   enforceGroupTermination(turn.child, turn.childPid, config.cancelGraceMs);
   turn.cancelSettleTimer = setTimeout(() => {
@@ -565,10 +642,12 @@ function handleMessage(message) {
 
   switch (method) {
     case "initialize": {
+      const clientName = typeof params?.clientInfo?.name === "string" ? params.clientInfo.name : "";
+      isEphemeralClient = EPHEMERAL_CLIENT_NAMES.has(clientName);
       sendResult(id, {
         protocolVersion: 1,
-        agentCapabilities: { sessionCapabilities: { resume: {} } },
-        agentInfo: { name: "openclaw-p3-bridge", version: "0.3.0" },
+        agentCapabilities: { sessionCapabilities: { resume: {}, delete: {} } },
+        agentInfo: { name: "openclaw-p3-bridge", version: "0.4.0" },
       });
       return;
     }
@@ -578,6 +657,12 @@ function handleMessage(message) {
     }
     case "session/new": {
       const cwd = typeof params?.cwd === "string" && params.cwd ? params.cwd : process.cwd();
+      if (isEphemeralClient) {
+        const sessionId = `openclaw-ephemeral-${NodeCrypto.randomUUID()}`;
+        sessions.set(sessionId, { cwd, fixedKey: null, ephemeral: true });
+        sendResult(id, { sessionId });
+        return;
+      }
       try {
         const created = createPersistentSession(cwd);
         if (!created.ok) {
@@ -611,6 +696,26 @@ function handleMessage(message) {
           id,
           -32000,
           `Failed to resume OpenClaw session: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+      return;
+    }
+    case "session/delete": {
+      const sessionId = typeof params?.sessionId === "string" ? params.sessionId : "";
+      const existing = sessionId ? sessions.get(sessionId) : undefined;
+      sessions.delete(sessionId);
+      if (!sessionId || existing?.ephemeral) {
+        sendResult(id, {});
+        return;
+      }
+      try {
+        deletePersistentSession(sessionId);
+        sendResult(id, {});
+      } catch (err) {
+        sendError(
+          id,
+          -32000,
+          `Failed to delete OpenClaw session: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
       return;

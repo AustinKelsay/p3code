@@ -36,6 +36,11 @@ export const GetByCommandIdInput = Schema.Struct({
 });
 export type GetByCommandIdInput = typeof GetByCommandIdInput.Type;
 
+export const GetLatestHomeLifecycleInput = Schema.Struct({
+  threadId: ThreadId,
+});
+export type GetLatestHomeLifecycleInput = typeof GetLatestHomeLifecycleInput.Type;
+
 export class OrchestrationCommandReceiptRepository extends Context.Service<
   OrchestrationCommandReceiptRepository,
   {
@@ -49,6 +54,13 @@ export class OrchestrationCommandReceiptRepository extends Context.Service<
 
     readonly getByCommandId: (
       input: GetByCommandIdInput,
+    ) => Effect.Effect<
+      Option.Option<OrchestrationCommandReceipt>,
+      OrchestrationCommandReceiptRepositoryError
+    >;
+
+    readonly getLatestAcceptedHomeLifecycle: (
+      input: GetLatestHomeLifecycleInput,
     ) => Effect.Effect<
       Option.Option<OrchestrationCommandReceipt>,
       OrchestrationCommandReceiptRepositoryError
@@ -162,10 +174,47 @@ const makeOrchestrationCommandReceiptRepository = Effect.gen(function* () {
       ),
     );
 
+  const findLatestAcceptedHomeLifecycle = SqlSchema.findOneOption({
+    Request: GetLatestHomeLifecycleInput,
+    Result: OrchestrationCommandReceipt,
+    execute: ({ threadId }) =>
+      sql`
+        SELECT
+          command_id AS "commandId",
+          aggregate_kind AS "aggregateKind",
+          aggregate_id AS "aggregateId",
+          command_type AS "commandType",
+          accepted_at AS "acceptedAt",
+          result_sequence AS "resultSequence",
+          status,
+          error
+        FROM orchestration_command_receipts
+        WHERE aggregate_kind = 'thread'
+          AND aggregate_id = ${threadId}
+          AND command_type IN ('hermes.home', 'agent.home')
+          AND status = 'accepted'
+          AND (command_id GLOB 'home:bind:*' OR command_id GLOB 'home:unbind:*')
+        ORDER BY result_sequence DESC, rowid DESC
+        LIMIT 1
+      `,
+  });
+
+  const getLatestAcceptedHomeLifecycle: OrchestrationCommandReceiptRepository["Service"]["getLatestAcceptedHomeLifecycle"] =
+    (input) =>
+      findLatestAcceptedHomeLifecycle(input).pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError(
+          toPersistenceSqlError(
+            "OrchestrationCommandReceiptRepository.getLatestAcceptedHomeLifecycle:query",
+          ),
+        ),
+      );
+
   return {
     insertIfAbsent,
     upsert,
     getByCommandId,
+    getLatestAcceptedHomeLifecycle,
   } satisfies OrchestrationCommandReceiptRepository["Service"];
 });
 

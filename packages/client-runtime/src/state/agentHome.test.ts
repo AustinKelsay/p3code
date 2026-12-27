@@ -221,5 +221,25 @@ describe("agentHome client-runtime state", () => {
         source: shell as never,
       }),
     ).toBe(true);
+
+    // Quiet scheduled run with no prior result must also rewind to before the report, not the quiet run.
+    const quietIso = "2026-10-01T13:00:00.000Z";
+    const quietShell = {
+      status: "idle" as const,
+      latestRunQuiet: true,
+      lastResultAt: null,
+      latestRunCompletedAt: { epochMilliseconds: Date.parse(quietIso) },
+      hermesHome: { name: "Studio", instanceId: botA, deliveredAt: reportIso },
+    };
+    const quietResultAt = latestResultCompletedAt(quietShell as never);
+    expect(quietResultAt?.epochMilliseconds).toBe(Date.parse(reportIso));
+    const quietRewound = DateTime.formatIso(DateTime.subtract(quietResultAt!, { milliseconds: 1 }));
+    expect(
+      hasUnseenCompletion({
+        latestRun: { status: "completed", completedAt: quietIso } as never,
+        lastVisitedAt: quietRewound,
+        source: quietShell as never,
+      }),
+    ).toBe(true);
   });
 });

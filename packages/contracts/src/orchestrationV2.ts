@@ -2972,7 +2972,12 @@ export const latestResultCompletedAt = (
   if (Number.isNaN(deliveredMs)) return runCompleted;
   const report = DateTime.makeUnsafe(deliveredMs);
   if (shell.status === "interrupted" || shell.status === "cancelled") return report;
-  return runCompleted ? DateTime.max(runCompleted, report) : report;
+  // On a report-backed Home, a quiet scheduled run with no prior result must not mask the report.
+  const eligibleRun =
+    shell.latestRunQuiet === true
+      ? (shell.lastResultAt ?? null)
+      : (shell.latestRunCompletedAt ?? null);
+  return eligibleRun ? DateTime.max(eligibleRun, report) : report;
 };
 
 export const OrchestrationV2ThreadShellPatch = Schema.Struct({

@@ -1544,8 +1544,11 @@ it.live(
       const repoRoot = path.resolve(import.meta.dirname, "../../../..");
       const bridgePath = path.join(repoRoot, "integrations/openclaw-p3/acp-bridge.mjs");
       const stateFile = path.join(tmpDir, "acp-sessions.json");
+      const corruptStateFile = path.join(tmpDir, "corrupt-acp-sessions.json");
+      yield* fs.writeFileString(corruptStateFile, "{truncated-json");
       const cancelPidFile = path.join(tmpDir, "cancel-grandchild.pid");
       const drainPidFile = path.join(tmpDir, "drain-grandchild.pid");
+      const detachedPidFile = path.join(tmpDir, "detached-grandchild.pid");
 
       const leakyBin = path.join(tmpDir, "leaky-openclaw.mjs");
       yield* fs.writeFileString(
@@ -1556,24 +1559,29 @@ import * as NodeFS from "node:fs";
 const chunks = [];
 for await (const chunk of process.stdin) chunks.push(chunk);
 const prompt = Buffer.concat(chunks).toString("utf8");
-const spawnStubbornGrandchild = (pidFile) => {
+const spawnStubbornGrandchild = (pidFile, stdio) => {
   const grandchild = NodeChildProcess.spawn(
     ${JSON.stringify(process.execPath)},
     ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 30000);"],
-    { stdio: ["ignore", 1, 2] },
+    { stdio },
   );
   NodeFS.writeFileSync(pidFile, String(grandchild.pid));
 };
 if (prompt.includes("LEAK_CANCEL")) {
   // Wrapper exits on SIGTERM while grandchild ignores SIGTERM and holds stdout open.
   process.on("SIGTERM", () => process.exit(0));
-  spawnStubbornGrandchild(${JSON.stringify(cancelPidFile)});
+  spawnStubbornGrandchild(${JSON.stringify(cancelPidFile)}, ["ignore", 1, 2]);
   process.stdout.write("starting slow turn");
   setInterval(() => {}, 30000);
 } else if (prompt.includes("LEAK_DRAIN")) {
   // Wrapper exits 0 while stubborn grandchild holds stdout open past drain timeout.
-  spawnStubbornGrandchild(${JSON.stringify(drainPidFile)});
+  spawnStubbornGrandchild(${JSON.stringify(drainPidFile)}, ["ignore", 1, 2]);
   process.stdout.write("done-with-leak");
+  process.exit(0);
+} else if (prompt.includes("LEAK_DETACHED")) {
+  // Wrapper exits 0 with independent stdio grandchild so close fires immediately.
+  spawnStubbornGrandchild(${JSON.stringify(detachedPidFile)}, ["ignore", "ignore", "ignore"]);
+  process.stdout.write("done-detached");
   process.exit(0);
 } else {
   process.stdout.write("args=" + process.argv.slice(2).join(" "));
@@ -1661,7 +1669,7 @@ if (prompt.includes("LEAK_CANCEL")) {
         const caps = (initRes.result as { agentCapabilities?: Record<string, unknown> })
           .agentCapabilities;
         assert.isUndefined(caps?.loadSession);
-        assert.deepEqual(caps?.sessionCapabilities, { resume: {} });
+        assert.deepEqual(caps?.sessionCapabilities, { resume: {}, delete: {} });
 
         // Reject invented UUID and all-hyphen malformed IDs.
         send({
@@ -1706,7 +1714,7 @@ if (prompt.includes("LEAK_CANCEL")) {
         send({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: r1.sessionId } });
         assert.deepEqual((await waitForId("slow")).result, { stopReason: "cancelled" });
 
-        // Exit-drain timeout must also terminate a stubborn grandchild holding stdout open.
+        // Exit-drain timeout AND normal close path must both terminate stubborn grandchildren.
         send({
           jsonrpc: "2.0",
           id: "drain",
@@ -1715,7 +1723,15 @@ if (prompt.includes("LEAK_CANCEL")) {
         });
         assert.deepEqual((await waitForId("drain")).result, { stopReason: "end_turn" });
 
-        // Verify both SIGTERM-ignoring grandchildren are killed by the bridge while it is still running.
+        send({
+          jsonrpc: "2.0",
+          id: "detached",
+          method: "session/prompt",
+          params: { sessionId: r1.sessionId, prompt: [{ type: "text", text: "LEAK_DETACHED" }] },
+        });
+        assert.deepEqual((await waitForId("detached")).result, { stopReason: "end_turn" });
+
+        // Verify all three SIGTERM-ignoring grandchildren are killed while the bridge is running.
         const waitDead = async (pidFile: string) => {
           const fsSync = await import("node:fs");
           const pid = Number(fsSync.readFileSync(pidFile, "utf8").trim());
@@ -1723,6 +1739,7 @@ if (prompt.includes("LEAK_CANCEL")) {
         };
         await waitDead(cancelPidFile);
         await waitDead(drainPidFile);
+        await waitDead(detachedPidFile);
 
         // Next prompt on the same session still succeeds cleanly.
         send({
@@ -1736,14 +1753,44 @@ if (prompt.includes("LEAK_CANCEL")) {
 
       const cancelGrandchildPid = Number((yield* fs.readFileString(cancelPidFile)).trim());
       const drainGrandchildPid = Number((yield* fs.readFileString(drainPidFile)).trim());
+      const detachedGrandchildPid = Number((yield* fs.readFileString(detachedPidFile)).trim());
       assert.isFalse(isPidAlive(cancelGrandchildPid));
       assert.isFalse(isPidAlive(drainGrandchildPid));
+      assert.isFalse(isPidAlive(detachedGrandchildPid));
 
-      // 2. Fixed --session-key enforces ownership across separate bridge processes while letting
-      // the owning session reopen via session/resume.
+      // 2. Provider discovery probe (`t3-code-provider-test`) must NOT claim fixed-key ownership.
+      yield* runInteractive(
+        ["--agent", "ops", "--session-key", "home"],
+        async ({ send, waitForId }) => {
+          send({
+            jsonrpc: "2.0",
+            id: "probe-init",
+            method: "initialize",
+            params: {
+              protocolVersion: 1,
+              clientInfo: { name: "t3-code-provider-test", version: "0.0.0" },
+            },
+          });
+          assert.ok((await waitForId("probe-init")).result);
+          send({ jsonrpc: "2.0", id: "probe-new", method: "session/new", params: { cwd: tmpDir } });
+          const probeSession = ((await waitForId("probe-new")).result as { sessionId: string })
+            .sessionId;
+          assert.include(probeSession, "openclaw-ephemeral-");
+          send({
+            jsonrpc: "2.0",
+            id: "probe-del",
+            method: "session/delete",
+            params: { sessionId: probeSession },
+          });
+          assert.deepEqual((await waitForId("probe-del")).result, {});
+        },
+      );
+
+      // 3. Fixed --session-key canonicalizes bare ("home") vs scoped ("agent:ops:home") keys
+      // across separate bridge processes while letting the owning session reopen via session/resume.
       let fixedOwnerSessionId = "";
       yield* runInteractive(
-        ["--agent", "ops", "--session-key", "agent:ops:home"],
+        ["--agent", "ops", "--session-key", "home"],
         async ({ send, waitForId }) => {
           send({ jsonrpc: "2.0", id: "s1", method: "session/new", params: { cwd: tmpDir } });
           fixedOwnerSessionId = ((await waitForId("s1")).result as { sessionId: string }).sessionId;
@@ -1756,7 +1803,7 @@ if (prompt.includes("LEAK_CANCEL")) {
       yield* runInteractive(
         ["--agent", "ops", "--session-key", "agent:ops:home"],
         async ({ send, waitForId }) => {
-          // A second bridge process must reject session/new on the already-claimed fixed key.
+          // Canonicalized key matches "home" -> second bridge process must reject session/new.
           send({ jsonrpc: "2.0", id: "other-new", method: "session/new", params: { cwd: tmpDir } });
           assert.ok((await waitForId("other-new")).error);
           // Reopening the owning session ID across restarts succeeds.
@@ -1769,6 +1816,21 @@ if (prompt.includes("LEAK_CANCEL")) {
           assert.deepEqual((await waitForId("owner-resume")).result, {});
         },
       );
+
+      // 4. Corrupt registry fails closed without overwriting the damaged file.
+      yield* runInteractive(
+        ["--agent", "ops", "--session-key", "agent:ops:home", "--state-file", corruptStateFile],
+        async ({ send, waitForId }) => {
+          send({
+            jsonrpc: "2.0",
+            id: "corrupt-new",
+            method: "session/new",
+            params: { cwd: tmpDir },
+          });
+          assert.ok((await waitForId("corrupt-new")).error);
+        },
+      );
+      assert.equal(yield* fs.readFileString(corruptStateFile), "{truncated-json");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
@@ -1873,8 +1935,38 @@ it.live(
         assert.deepEqual(ids, [importedItemId]);
       }
 
-      // 2. Unverified new slot or unrelated tombstone cannot adopt or unbind a pre-upgrade legacy Home.
+      // 2. Superseded pre-upgrade legacy receipt cannot adopt, unbind, or leak retired reports.
+      const supersededLegacyId = "81000000-0000-4111-8111-111111111111";
       const legacyId = "81000000-1111-4111-8111-111111111111";
+      yield* orchestrator.dispatch({
+        type: "agent.home",
+        commandId: CommandId.make(`home:bind:${supersededLegacyId}`),
+        threadId: legacyThread,
+        projectId: project,
+        instanceId,
+        name: "Retired Legacy",
+        action: { type: "bind" },
+      });
+      yield* orchestrator.dispatch({
+        type: "agent.home",
+        commandId: CommandId.make(
+          `home:report:${supersededLegacyId}:100-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json`,
+        ),
+        threadId: legacyThread,
+        projectId: project,
+        instanceId,
+        name: "Retired Legacy",
+        action: { type: "deliver", text: "Retired legacy secret" },
+      });
+      yield* orchestrator.dispatch({
+        type: "agent.home",
+        commandId: CommandId.make(`home:unbind:${supersededLegacyId}`),
+        threadId: legacyThread,
+        projectId: project,
+        instanceId,
+        name: "Retired Legacy",
+        action: { type: "unbind" },
+      });
       yield* orchestrator.dispatch({
         type: "agent.home",
         commandId: CommandId.make(`home:bind:${legacyId}`),
@@ -1884,6 +1976,60 @@ it.live(
         name: "Real Legacy",
         action: { type: "bind" },
       });
+      yield* orchestrator.dispatch({
+        type: "agent.home",
+        commandId: CommandId.make(
+          `home:report:${legacyId}:200-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.json`,
+        ),
+        threadId: legacyThread,
+        projectId: project,
+        instanceId,
+        name: "Real Legacy",
+        action: { type: "deliver", text: "Active legacy report" },
+      });
+      // Unadopted legacy Home context read (no bindingId) must scope strictly to latest active binding.
+      const replyMessageId = MessageId.make("user:reply:check-legacy-scope");
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("cmd:r3-legacy-user-check"),
+        threadId: legacyThread,
+        messageId: replyMessageId,
+        text: "check",
+        attachments: [],
+        dispatchMode: { type: "defer_start" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const legacyTranscript = yield* projections.getThreadProjection(legacyThread);
+      const replyBefore = legacyTranscript.turnItems.find(
+        (item) => item.type === "user_message" && item.messageId === replyMessageId,
+      );
+      assert.ok(replyBefore);
+      const legacyScopedReports = yield* projections.getThreadRecords(legacyThread, ["turnItems"], {
+        homeReportsBefore: replyBefore.id,
+      });
+      assert.deepEqual(
+        legacyScopedReports.turnItems.flatMap((item) =>
+          item.type === "assistant_message" ? [item.text] : [],
+        ),
+        ["Active legacy report"],
+      );
+      // Superseded legacy ID cannot adopt even from `hermes-home`.
+      const supersededAdopt = yield* Effect.result(
+        orchestrator.dispatch({
+          type: "agent.home",
+          commandId: CommandId.make(`home:adopt:${supersededLegacyId}`),
+          bindingId: supersededLegacyId,
+          slot: "hermes-home",
+          threadId: legacyThread,
+          projectId: project,
+          instanceId,
+          name: "Retired Legacy",
+          action: { type: "bind" },
+        }),
+      );
+      assert.isTrue(supersededAdopt._tag === "Failure");
+
       const hijackSlot = yield* bindAgentHome({
         stateDir,
         slot: "hijack",
@@ -1944,14 +2090,50 @@ it.live(
       });
       assert.equal(freshPost.binding.id, secondBind.binding.id);
 
-      // 4. Ownership-aware lock: simultaneous stale reclaim never overlaps, and a resumed
-      // previous owner never removes its successor's fresh lock.
+      // 4. PID-safe lock: never reclaims while owner process is alive, even when aged,
+      // and safely reclaims dead-PID locks without overlap.
       const lockStateDir = yield* fs.makeTempDirectoryScoped();
       const lockDir = path.join(lockStateDir, ".agent-home.lock");
+
+      // A live owner PID with acquiredAt: 0 must NEVER be reclaimed while its critical section runs.
+      const liveOwnerEntered = yield* Deferred.make<void>();
+      const releaseLiveOwner = yield* Deferred.make<void>();
+      const liveFiber = yield* withStateDirLock(
+        lockStateDir,
+        Effect.gen(function* () {
+          yield* Deferred.succeed(liveOwnerEntered, undefined);
+          yield* Deferred.await(releaseLiveOwner);
+        }),
+      ).pipe(Effect.forkChild);
+      yield* Deferred.await(liveOwnerEntered);
+      const liveEntries = yield* fs.readDirectory(lockDir);
+      assert.equal(liveEntries.length, 1);
+      yield* fs.writeFileString(
+        path.join(lockDir, liveEntries[0]!),
+        JSON.stringify({ token: "aged-live", pid: process.pid, acquiredAt: 0 }),
+      );
+      const blockedWhileLive = yield* Effect.result(
+        withStateDirLock(lockStateDir, Effect.void, { maxAttempts: 2 }),
+      );
+      assert.isTrue(blockedWhileLive._tag === "Failure");
+      yield* Deferred.succeed(releaseLiveOwner, undefined);
+      yield* Fiber.join(liveFiber);
+      assert.isFalse(yield* fs.exists(lockDir));
+
+      // Obtain a guaranteed-dead PID by spawning and awaiting a no-op child process.
+      const deadPid = yield* Effect.promise(async () => {
+        const cp = await import("node:child_process");
+        return await new Promise<number>((resolve, reject) => {
+          const proc = cp.spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+          const pid = proc.pid;
+          proc.on("error", reject);
+          proc.on("exit", () => resolve(pid!));
+        });
+      });
       yield* fs.makeDirectory(lockDir, { mode: 0o700 });
       yield* fs.writeFileString(
         path.join(lockDir, "owner-dead"),
-        JSON.stringify({ token: "dead", acquiredAt: 0 }),
+        JSON.stringify({ token: "dead", pid: deadPid, acquiredAt: 0 }),
       );
       const lock1Entered = yield* Deferred.make<void>();
       const releaseLock1 = yield* Deferred.make<void>();
@@ -1983,55 +2165,6 @@ it.live(
       yield* Fiber.join(f1);
       yield* Fiber.join(f2);
       assert.equal(maxActive, 1);
-
-      // Resumed previous owner test: Owner A enters, its marker goes stale, Owner B reclaims,
-      // Owner A exits while Owner B still holds the lock -> Owner B's lock remains intact.
-      const ownerAEntered = yield* Deferred.make<void>();
-      const releaseOwnerA = yield* Deferred.make<void>();
-      const ownerBEntered = yield* Deferred.make<void>();
-      const releaseOwnerB = yield* Deferred.make<void>();
-
-      const fiberA = yield* withStateDirLock(
-        lockStateDir,
-        Effect.gen(function* () {
-          yield* Deferred.succeed(ownerAEntered, undefined);
-          yield* Deferred.await(releaseOwnerA);
-        }),
-      ).pipe(Effect.forkChild);
-      yield* Deferred.await(ownerAEntered);
-
-      // Expire Owner A's marker so Owner B legitimately reclaims.
-      const ownerEntries = yield* fs.readDirectory(lockDir);
-      assert.equal(ownerEntries.length, 1);
-      yield* fs.writeFileString(
-        path.join(lockDir, ownerEntries[0]!),
-        JSON.stringify({ token: "expired-a", acquiredAt: 0 }),
-      );
-
-      const fiberB = yield* withStateDirLock(
-        lockStateDir,
-        Effect.gen(function* () {
-          yield* Deferred.succeed(ownerBEntered, undefined);
-          yield* Deferred.await(releaseOwnerB);
-        }),
-      ).pipe(Effect.forkChild);
-      yield* Deferred.await(ownerBEntered);
-
-      // Owner A finishes while Owner B still holds the lock.
-      yield* Deferred.succeed(releaseOwnerA, undefined);
-      yield* Fiber.join(fiberA);
-
-      // Owner B's lock directory and owner marker must still exist and block a new acquirer.
-      const remainingOwnerEntries = yield* fs.readDirectory(lockDir);
-      assert.equal(remainingOwnerEntries.length, 1);
-      assert.notEqual(remainingOwnerEntries[0], ownerEntries[0]);
-      const blockedC = yield* Effect.result(
-        withStateDirLock(lockStateDir, Effect.void, { maxAttempts: 2 }),
-      );
-      assert.isTrue(blockedC._tag === "Failure");
-
-      yield* Deferred.succeed(releaseOwnerB, undefined);
-      yield* Fiber.join(fiberB);
       assert.isFalse(yield* fs.exists(lockDir));
 
       // 5. Disable serialized with in-flight delivery: once disable returns, no further report commits.

@@ -2678,6 +2678,7 @@
   "46f608cd8fa95054": "Worktree:n är redo, konfigurationsskriptet misslyckades",
   "817181fac980f349": "Avbryt konfigurationen",
   "4566e8a4ab1dd088": "Arbeta lokalt",
+  "f09348136821a808": "Värdens baskatalog (valfritt). Lämna tomt för standard (~/.t3).",
   "730db67b8fa5c1ac": [["label"], " · inte tillgänglig"],
   "04c97ae61f290b83": "Sidochattar startar efter det första meddelandet.",
   "a3bf0c85c10be78d": "Sidochattar kan inte starta sidochattar.",

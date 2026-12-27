@@ -2678,6 +2678,7 @@
   "46f608cd8fa95054": "Worktree pronto, falha no script de configuração",
   "817181fac980f349": "Cancelar configuração",
   "4566e8a4ab1dd088": "Trabalhar localmente",
+  "f09348136821a808": "Diretório base do host (opcional). Deixe em branco para usar o padrão (~/.t3).",
   "730db67b8fa5c1ac": [["label"], " · indisponível"],
   "04c97ae61f290b83": "Os chats paralelos começam após a primeira mensagem.",
   "a3bf0c85c10be78d": "Chats paralelos não podem iniciar chats paralelos.",

@@ -19,10 +19,24 @@ const LOCK_RETRY_DELAY = "50 millis";
 
 const LockOwner = Schema.Struct({
   token: Schema.String,
+  pid: Schema.optional(Schema.Number),
   acquiredAt: Schema.Number,
 });
 const decodeLockOwner = Schema.decodeUnknownEffect(Schema.fromJsonString(LockOwner));
 const encodeLockOwner = Schema.encodeEffect(Schema.fromJsonString(LockOwner));
+
+function currentProcessId(): number {
+  return process.pid;
+}
+
+function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException)?.code === "EPERM";
+  }
+}
 
 export const BINDING_FILENAME = "binding.json";
 export const REPORT_FILENAME_PATTERN = /^\d+-[a-f0-9]{32}\.json$/;
@@ -133,12 +147,14 @@ export const withStateDirLock = <A, E, R>(
       const tmpLockDir = path.join(stateDir, `${BIND_LOCK_DIR_NAME}.tmp-${token}`);
       const tmpOwnerPath = path.join(tmpLockDir, ownerFileName);
 
+      const pid = currentProcessId();
+
       const acquire = Effect.gen(function* () {
         yield* fs.makeDirectory(tmpLockDir, { mode: 0o700 });
         const initialNow = yield* Clock.currentTimeMillis;
         yield* fs.writeFileString(
           tmpOwnerPath,
-          yield* encodeLockOwner({ token, acquiredAt: initialNow }),
+          yield* encodeLockOwner({ token, pid, acquiredAt: initialNow }),
           { mode: 0o600 },
         );
 
@@ -149,7 +165,7 @@ export const withStateDirLock = <A, E, R>(
             yield* fs
               .writeFileString(
                 path.join(lockDir, ownerFileName),
-                yield* encodeLockOwner({ token, acquiredAt }),
+                yield* encodeLockOwner({ token, pid, acquiredAt }),
                 { mode: 0o600 },
               )
               .pipe(Effect.ignore);
@@ -189,7 +205,13 @@ export const withStateDirLock = <A, E, R>(
                 fs.readFileString(entryPath).pipe(Effect.flatMap(decodeLockOwner)),
               );
               if (decoded._tag === "Success") {
-                isStale = now - decoded.success.acquiredAt > staleMs;
+                const ownerPid = decoded.success.pid;
+                if (typeof ownerPid === "number" && Number.isInteger(ownerPid) && ownerPid > 0) {
+                  // Never reclaim a lock while its owning OS process is still alive.
+                  isStale = !isProcessAlive(ownerPid);
+                } else {
+                  isStale = now - decoded.success.acquiredAt > staleMs;
+                }
               } else {
                 const stat = yield* Effect.result(fs.stat(entryPath));
                 const mtime =

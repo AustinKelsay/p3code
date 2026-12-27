@@ -17,11 +17,21 @@ export async function openAgentHomeCommandPrompt(
 ): Promise<void> {
   const home = getAgentHome(thread);
   if (home) {
+    const rawBaseDir = await prompt({
+      title: m(msg("Manage Agent Home")),
+      message: m(msg("Host base directory (optional). Leave blank for the default (~/.t3).")),
+      placeholder: "~/.t3",
+      initialValue: "",
+      confirmText: m(msg("Copy command")),
+    });
+    if (rawBaseDir === undefined) return;
+    const baseDir = rawBaseDir.trim() || undefined;
     const disableCmd = buildAgentHomeDisableCommand({
       slot: home.slot,
       bindingId: home.bindingId,
+      baseDir,
     });
-    const command = disableCmd ?? buildAgentHomeListCommand();
+    const command = disableCmd ?? buildAgentHomeListCommand(baseDir);
     copyText(command);
     showAlert(
       m(msg("Agent Home command copied")),
@@ -39,15 +49,24 @@ export async function openAgentHomeCommandPrompt(
     message: m(msg("Choose a host slot name for this bot.")),
     placeholder: "openclaw",
     initialValue: slugifyAgentHomeSlot(thread.title),
-    confirmText: m(msg("Copy bind command")),
+    confirmText: m(msg("Next")),
   });
   if (rawSlot === undefined) return;
+  const rawBaseDir = await prompt({
+    title: m(msg("Set up Agent Home")),
+    message: m(msg("Host base directory (optional). Leave blank for the default (~/.t3).")),
+    placeholder: "~/.t3",
+    initialValue: "",
+    confirmText: m(msg("Copy bind command")),
+  });
+  if (rawBaseDir === undefined) return;
   const command = buildAgentHomeBindCommand({
     slot: slugifyAgentHomeSlot(rawSlot),
     name: thread.title,
     threadId: thread.id,
     projectId: thread.projectId,
     instanceId: thread.providerInstanceId,
+    baseDir: rawBaseDir.trim() || undefined,
   });
   copyText(command);
   showAlert(

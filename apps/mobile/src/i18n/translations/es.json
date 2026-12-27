@@ -2678,6 +2678,7 @@
   "46f608cd8fa95054": "Worktree listo, falló el script de configuración",
   "817181fac980f349": "Cancelar configuración",
   "4566e8a4ab1dd088": "Trabajar en local",
+  "f09348136821a808": "Directorio base del host (opcional). Déjalo vacío para usar el valor predeterminado (~/.t3).",
   "730db67b8fa5c1ac": [["label"], " · no disponible"],
   "04c97ae61f290b83": "Los chats laterales empiezan después del primer mensaje.",
   "a3bf0c85c10be78d": "Los chats laterales no pueden iniciar chats laterales.",

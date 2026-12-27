@@ -20159,10 +20159,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               return yield* refuseHome("Home is bound to another mailbox");
             }
           } else {
-            // Pre-upgrade legacy Homes lack bindingId; verify the original accepted bind receipt
-            // before allowing adoption (from hermes-home only) or retirement.
-            const legacyReceipt = yield* commandReceipts
-              .getByCommandId(CommandId.make(`home:bind:${bindingId}`))
+            // Pre-upgrade legacy Homes lack bindingId; verify this binding is the latest accepted
+            // home lifecycle owner for this thread (not a superseded historical bind).
+            const latestHomeLifecycle = yield* commandReceipts
+              .getLatestAcceptedHomeLifecycle(threadId)
               .pipe(
                 Effect.mapError(
                   (cause) =>
@@ -20174,9 +20174,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 ),
               );
             const ownsLegacyHome =
-              Option.isSome(legacyReceipt) &&
-              legacyReceipt.value.status === "accepted" &&
-              legacyReceipt.value.threadId === threadId;
+              Option.isSome(latestHomeLifecycle) &&
+              latestHomeLifecycle.value.commandId === `home:bind:${bindingId}`;
             if (!ownsLegacyHome || (action.type === "bind" && slot !== "hermes-home")) {
               return yield* refuseHome("Home is bound to another mailbox");
             }

@@ -2678,6 +2678,7 @@
   "46f608cd8fa95054": "Worktree prêt, échec du script de configuration",
   "817181fac980f349": "Annuler la configuration",
   "4566e8a4ab1dd088": "Travailler en local",
+  "f09348136821a808": "Répertoire de base de l’hôte (facultatif). Laissez vide pour la valeur par défaut (~/.t3).",
   "730db67b8fa5c1ac": [["label"], " · indisponible"],
   "04c97ae61f290b83": "Les discussions annexes sont disponibles après le premier message.",
   "a3bf0c85c10be78d": "Les discussions annexes ne peuvent pas lancer de discussions annexes.",

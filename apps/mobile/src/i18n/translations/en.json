@@ -2678,6 +2678,7 @@
   "46f608cd8fa95054": "Worktree ready, setup script failed",
   "817181fac980f349": "Cancel setup",
   "4566e8a4ab1dd088": "Work locally",
+  "f09348136821a808": "Host base directory (optional). Leave blank for the default (~/.t3).",
   "730db67b8fa5c1ac": [["label"], " · unavailable"],
   "04c97ae61f290b83": "Side chats start after the first message.",
   "a3bf0c85c10be78d": "Side chats cannot start side chats.",

@@ -5441,7 +5441,22 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           AND run_id IS NULL AND type = 'assistant_message'
           AND ${
             filter.homeReportBindingId === undefined
-              ? sql`turn_item_id GLOB 'home:report:*'`
+              ? sql`turn_item_id GLOB 'home:report:*' AND (
+                  SELECT CASE
+                    WHEN command_id GLOB 'home:bind:*'
+                      THEN substr(turn_item_id, 1, length('home:report:') + length(substr(command_id, 11)) + 1)
+                        = 'home:report:' || substr(command_id, 11) || ':'
+                    ELSE 0
+                  END
+                  FROM orchestration_command_receipts
+                  WHERE aggregate_kind = 'thread'
+                    AND aggregate_id = ${threadId}
+                    AND command_type IN ('hermes.home', 'agent.home')
+                    AND status = 'accepted'
+                    AND (command_id GLOB 'home:bind:*' OR command_id GLOB 'home:unbind:*')
+                  ORDER BY result_sequence DESC, rowid DESC
+                  LIMIT 1
+                ) = 1`
               : sql`substr(turn_item_id, 1, ${`home:report:${filter.homeReportBindingId}:`.length}) = ${`home:report:${filter.homeReportBindingId}:`}`
           }
           AND ordinal < (SELECT ordinal FROM orchestration_v2_projection_turn_items
