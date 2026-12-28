@@ -76,4 +76,24 @@ function ContextStrip({ className, ...props }: ComponentProps<"div">) {
   );
 }
 
-export const ComposerSurface = { Shell, Host, ContextStrip };
+function Body({ className, ...props }: ComponentProps<"div">) {
+  return (
+    <div
+      data-chat-composer-body="true"
+      className={cn("relative px-4 pb-2 pt-3.5 sm:pt-4", className)}
+      {...props}
+    />
+  );
+}
+
+function Footer({ className, ...props }: ComponentProps<"div">) {
+  return (
+    <div
+      data-chat-composer-footer="true"
+      className={cn("flex min-w-0 flex-nowrap items-center overflow-visible px-2 pb-2", className)}
+      {...props}
+    />
+  );
+}
+
+export const ComposerSurface = { Shell, Host, Body, Footer, ContextStrip };

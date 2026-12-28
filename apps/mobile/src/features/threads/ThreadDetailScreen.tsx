@@ -16,6 +16,7 @@ import {
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Dialog from "../../components/ui/Dialog";
+import { AgentChatComposer } from "./AgentChatComposer";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
@@ -1725,6 +1726,7 @@ function ThreadDetailBody(
   };
 
   const canCiteInThread =
+    !props.selectedThread.source.hermesHome?.chat &&
     props.composerDraftKey !== null &&
     !isProviderSubagent &&
     !composerSlotHidden &&
@@ -1836,6 +1838,7 @@ function ThreadDetailBody(
   };
 
   const feedProps = {
+    botChat: !!props.selectedThread.source.hermesHome?.chat,
     toolCallVisibility,
     foldBackgroundUpdates,
     windowsHost: props.serverConfig?.environment.platform.os === "windows",
@@ -2321,6 +2324,13 @@ function ThreadDetailBody(
                         }
                       />
                     </View>
+                  ) : props.selectedThread.source.hermesHome?.chat ? (
+                    <AgentChatComposer
+                      key={props.selectedThread.source.hermesHome.bindingId}
+                      thread={props.selectedThread}
+                      bottomInset={composerBottomInset}
+                      onHeightChange={handleComposerHeightChange}
+                    />
                   ) : (
                     <>
                       <ThreadComposer

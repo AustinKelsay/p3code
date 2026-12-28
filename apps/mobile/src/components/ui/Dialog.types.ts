@@ -9,6 +9,7 @@ export type ConfirmDialogRequest = {
 };
 
 export type TextInputDialogRequest = {
+  readonly secure?: boolean;
   readonly title: string;
   readonly message?: string;
   readonly label?: string;

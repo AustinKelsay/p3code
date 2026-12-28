@@ -400,6 +400,7 @@ export type SettingsRoutes = {
     readonly tracker: string;
     readonly accountId?: string;
   };
+  Bots: undefined;
   ScheduledTasks: undefined;
   Tools: undefined;
   /** One MCP server, by its row's key; `everywhere` shows it past the Settings filter. */

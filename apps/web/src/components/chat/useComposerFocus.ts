@@ -5,10 +5,13 @@ import { isModelPickerOpen } from "../../modelPickerVisibility";
 
 // Kept out of ChatView: a compiler-memoized closure there pins its render's scope, which pins the
 // previous render's, so every thread copy ChatView showed stayed alive until it unmounted.
-export function useComposerFocus(composerRef: ComposerHandleRef) {
+export function useComposerFocus(
+  composerRef: ComposerHandleRef,
+  agentEditorRef?: React.RefObject<{ focusAtEnd: () => void } | null>,
+) {
   const view = useOwnerWindow();
   const focusComposer = useStableCallback(() => {
-    composerRef.current?.focusAtEnd();
+    (composerRef.current ?? agentEditorRef?.current)?.focusAtEnd();
   });
   const scheduleComposerFocus = useStableCallback(() => {
     view.requestAnimationFrame(() => {

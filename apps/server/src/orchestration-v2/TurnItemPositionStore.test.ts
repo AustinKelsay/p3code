@@ -56,3 +56,25 @@ it.effect("reuses an item's position without attempting another allocation inser
     );
   }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect("keeps bot conversations after earlier coding turns in the same thread", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const positions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
+    const threadId = ThreadId.make("thread:bot");
+    const runId = RunId.make("run:earlier");
+    yield* sql`INSERT INTO orchestration_v2_projection_runs
+      (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+      VALUES (${runId}, ${threadId}, 1, 'codex', 'completed', '2026-01-01T00:00:00.000Z', '{}')`;
+    const previous = yield* positions.allocate({
+      threadId,
+      runId,
+      runOrdinal: 1,
+      turnItemId: TurnItemId.make("old"),
+    });
+    const append = (id: string) =>
+      positions.allocate({ threadId, runId: null, turnItemId: TurnItemId.make(id) });
+    assert.equal(yield* append("home:message:question"), previous + 1);
+    assert.equal(yield* append("home:report:reply"), previous + 2);
+  }).pipe(Effect.provide(layerTest)),
+);

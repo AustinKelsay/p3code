@@ -1,5 +1,6 @@
 import {
   agentHomeHasDuplicateNames,
+  automaticRepliesOff,
   canShareAgentHomeThreadWithGuest,
   getAgentHome,
   isAgentHomeThread,
@@ -13,6 +14,7 @@ import { attachSidebarTree } from "../lib/sidebarTree";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
+import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../contextMenuSource";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import {
@@ -307,6 +309,7 @@ import {
 } from "./sidebar/SidebarSearchResults";
 import {
   SortableThreadRow,
+  ThreadRenameInput,
   type SidebarProviderEntry,
   type SidebarSweepAction,
 } from "./sidebar/SidebarThreadRow";
@@ -3997,101 +4000,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 </h2>
                 {agentsExpanded && (
                   <div className="mb-2 max-h-[30dvh] overflow-y-auto">
-                    {homes.map((thread) => {
-                      const home = getAgentHome(thread)!;
-                      const connected = connectedEnvironmentIds.includes(thread.environmentId);
-                      const label = environmentLabelById.get(thread.environmentId);
-                      const selected = threadShellKey(thread) === routeRowThreadKey;
-                      const unread = isHomeUnread(thread);
-                      const subtitle = duplicateHomeNames.has(home.name) ? label : null;
-                      const providerEntry =
-                        providerEntriesByEnvironment
+                    {homes.map((thread) => (
+                      <SidebarAgentRow
+                        key={threadShellKey(thread)}
+                        thread={thread}
+                        selected={threadShellKey(thread) === routeRowThreadKey}
+                        unread={isHomeUnread(thread)}
+                        duplicate={duplicateHomeNames.has(getAgentHome(thread)!.name)}
+                        connected={connectedEnvironmentIds.includes(thread.environmentId)}
+                        label={environmentLabelById.get(thread.environmentId)}
+                        provider={providerEntriesByEnvironment
                           .get(thread.environmentId)
-                          ?.get(thread.providerInstanceId) ?? null;
-                      return (
-                        <SharedTooltipTrigger
-                          key={threadShellKey(thread)}
-                          side="right"
-                          label={
-                            <div>
-                              <div dir="auto">{home.name}</div>
-                              <div className="text-muted-foreground">
-                                {providerEntry && (
-                                  <>
-                                    <bdi>{providerEntry.displayName}</bdi> ·{" "}
-                                  </>
-                                )}
-                                {label && (
-                                  <>
-                                    <bdi>{label}</bdi> ·{" "}
-                                  </>
-                                )}
-                                {connected ? gt`Connected` : gt`Offline`}
-                              </div>
-                            </div>
-                          }
-                          render={
-                            <button
-                              type="button"
-                              aria-current={selected ? "page" : undefined}
-                              aria-description={[label, connected ? gt`Connected` : gt`Offline`]
-                                .filter(Boolean)
-                                .join(" · ")}
-                              className={cn(
-                                "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-sidebar-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                                selected && "bg-sidebar-row-hover",
-                                unread && "font-semibold",
-                              )}
-                              onClick={() =>
-                                void navigateToThread(
-                                  scopeThreadRef(thread.environmentId, thread.id),
-                                )
-                              }
-                            />
-                          }
-                        >
-                          <span
-                            aria-label={connected ? gt`Connected` : gt`Offline`}
-                            role="img"
-                            className={cn(
-                              "size-1.5 shrink-0 rounded-full",
-                              connected ? "bg-success" : "bg-sidebar-muted-foreground",
-                            )}
-                          />
-                          {providerEntry ? (
-                            <ProviderInstanceIcon
-                              driverKind={providerEntry.driverKind}
-                              displayName={providerEntry.displayName}
-                              accentColor={providerEntry.accentColor}
-                              acpRegistryAgentId={providerEntry.acpRegistryAgentId}
-                              acpRegistryIconUrl={providerEntry.acpRegistryIconUrl}
-                              showBadge={false}
-                              size="compact"
-                              iconClassName="opacity-70"
-                            />
-                          ) : (
-                            <BotIcon aria-hidden className="size-3 shrink-0 opacity-60" />
-                          )}
-                          <span className="min-w-0 flex-1 truncate text-start" dir="auto">
-                            {home.name}
-                          </span>
-                          {subtitle && (
-                            <span
-                              dir="auto"
-                              className="max-w-2/5 truncate text-2xs font-normal text-sidebar-muted-foreground"
-                            >
-                              {subtitle}
-                            </span>
-                          )}
-                          {unread && (
-                            <span
-                              className="size-2 shrink-0 rounded-full bg-primary"
-                              data-testid="home-unread"
-                            />
-                          )}
-                        </SharedTooltipTrigger>
-                      );
-                    })}
+                          ?.get(thread.providerInstanceId)}
+                        onOpen={navigateToThread}
+                      />
+                    ))}
                   </div>
                 )}
               </section>
@@ -4780,5 +4703,164 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       </SidebarContent>
       <SidebarChromeFooter isElectron={isElectron} />
     </SidebarFolderDrop>
+  );
+}
+
+function SidebarAgentRow({
+  thread,
+  connected,
+  label,
+  selected,
+  unread,
+  duplicate,
+  provider,
+  onOpen,
+}: {
+  thread: EnvironmentThreadShell;
+  connected: boolean;
+  label: string | undefined;
+  selected: boolean;
+  unread: boolean;
+  duplicate: boolean;
+  provider: SidebarProviderEntry | undefined;
+  onOpen: (ref: ScopedThreadRef) => void;
+}) {
+  const gt = useGT();
+  const home = getAgentHome(thread)!;
+  const pending = connected && automaticRepliesOff(home);
+  const statusLabel = pending ? gt`Automatic replies off` : connected ? gt`Connected` : gt`Offline`;
+  const subtitle = duplicate ? label : null;
+  const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+  const canOperate = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
+  const canRename = home.chat === "mcp" && connected && canOperate;
+  const providerEntry = home.chat ? null : provider;
+  const update = useOrchestrationCommand(threadEnvironment.updateMetadata);
+  const [draft, setDraft] = useState<string | null>(null);
+  const rename = () => setDraft(home.name);
+  if (!canRename && draft !== null) setDraft(null);
+  if (canRename && draft !== null) {
+    return (
+      <div className="flex px-2 py-1.5">
+        <ThreadRenameInput
+          title={draft}
+          onTitleChange={setDraft}
+          onCancel={() => setDraft(null)}
+          onCommit={() => {
+            setDraft(null);
+            const title = draft.trim();
+            if (title && title !== home.name)
+              void update({
+                environmentId: thread.environmentId,
+                input: { threadId: thread.id, title },
+              });
+          }}
+        />
+      </div>
+    );
+  }
+  return (
+    <SharedTooltipTrigger
+      side="right"
+      label={
+        <div>
+          <div dir="auto">{home.name}</div>
+          <div className="text-muted-foreground">
+            {providerEntry && (
+              <>
+                <bdi>{providerEntry.displayName}</bdi> ·{" "}
+              </>
+            )}
+            {label && (
+              <>
+                <bdi>{label}</bdi> ·{" "}
+              </>
+            )}
+            {statusLabel}
+          </div>
+        </div>
+      }
+      render={
+        <button
+          type="button"
+          aria-current={selected ? "page" : undefined}
+          aria-description={[label, statusLabel].filter(Boolean).join(" · ")}
+          className={cn(
+            "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-sidebar-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            selected && "bg-sidebar-row-hover",
+            unread && "font-semibold",
+          )}
+          onClick={() => void onOpen(threadRef)}
+          onDoubleClick={canRename ? rename : undefined}
+          onKeyDown={(event) => {
+            if (canRename && event.key === "F2") {
+              event.preventDefault();
+              event.stopPropagation();
+              rename();
+            } else openContextMenuFromKeyboard(event);
+          }}
+          onContextMenu={(event) => {
+            const api = readLocalApi();
+            if (!api || !connected) return;
+            event.preventDefault();
+
+            void settlePromise(() =>
+              api.contextMenu.show(
+                [
+                  ...(canRename ? [{ id: "rename", label: gt`Rename thread` }] : []),
+                  { id: "manage", label: gt`Manage Agent Home` },
+                ],
+                { x: event.clientX, y: event.clientY },
+                contextMenuSourceOf(event),
+              ),
+            ).then((result) => {
+              if (result._tag === "Failure") return;
+              if (result.value === "rename") rename();
+              if (result.value === "manage") openAgentHomeDialog(threadRef);
+            });
+          }}
+        />
+      }
+    >
+      <span
+        aria-label={statusLabel}
+        role="img"
+        className={cn(
+          "size-1.5 shrink-0 rounded-full",
+          pending
+            ? "bg-warning-foreground"
+            : connected
+              ? "bg-success"
+              : "bg-sidebar-muted-foreground",
+        )}
+      />
+      {providerEntry ? (
+        <ProviderInstanceIcon
+          driverKind={providerEntry.driverKind}
+          displayName={providerEntry.displayName}
+          accentColor={providerEntry.accentColor}
+          acpRegistryAgentId={providerEntry.acpRegistryAgentId}
+          acpRegistryIconUrl={providerEntry.acpRegistryIconUrl}
+          showBadge={false}
+          size="compact"
+          iconClassName="opacity-70"
+        />
+      ) : (
+        <BotIcon aria-hidden className="size-3 shrink-0 opacity-60" />
+      )}
+      <span className="min-w-0 flex-1 truncate text-start" dir="auto">
+        {home.name}
+      </span>
+      {subtitle && (
+        <span
+          dir="auto"
+          className="max-w-2/5 truncate text-2xs font-normal text-sidebar-muted-foreground"
+        >
+          {subtitle}
+        </span>
+      )}
+      {unread && (
+        <span className="size-2 shrink-0 rounded-full bg-primary" data-testid="home-unread" />
+      )}
+    </SharedTooltipTrigger>
   );
 }

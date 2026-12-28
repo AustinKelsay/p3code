@@ -131,6 +131,7 @@ function SettingsScopeBoundary({ pathname, children }: { pathname: string; child
         <p className="text-sm text-muted-foreground">{scope.message}</p>
       </SettingsPageContainer>
     );
+  if (pathname === "/settings/bots") return children;
   if (scope.kind === "environment" && configPending) {
     return (
       <SettingsPageContainer>

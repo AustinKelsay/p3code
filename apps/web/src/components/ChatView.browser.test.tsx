@@ -425,7 +425,10 @@ it("a waiting send follows Auto balance to another machine, but not a project sw
     if (wait === "base")
       await vi.waitFor(() => expect(listRefs).toHaveBeenCalledWith(expect.anything(), other));
     await userEvent.click(page.getByRole("combobox", { name: "render" }));
-    await userEvent.click(page.getByRole("option", { name: /docs\s*On / }));
+    await page
+      .getByRole("option", { name: /docs/ })
+      .filter({ has: page.getByRole("img", { name: /^On / }) })
+      .click();
     await vi.waitFor(() => expect(store.getDraftSession(switched)?.environmentId).toBe(other));
     loaded.resolve();
     // The message was meant for the first project, so nothing may start in the picked one.
@@ -1609,6 +1612,17 @@ it("a model picked for an existing thread reaches the server before any message 
   );
 });
 
+const unfencedEnvironment = {
+  state: {
+    privateProviderInstanceIds: [],
+    cloudProviderInstanceIds: [],
+    fencedProjectIds: [],
+    fencedThreadIds: [],
+    unfencedThreadIds: [],
+  },
+  defaultPrivateProviderInstanceIds: [],
+};
+
 const CLAUDE = ProviderInstanceId.make("claudeAgent");
 const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 
@@ -1648,6 +1662,7 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
   using _environment = installFakeEnvironment([thread], {
     acceptCommands: true,
     providers: [CLAUDE_PROVIDER, CODEX_PROVIDER],
+    fencing: unfencedEnvironment,
   });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   await expect.element(page.getByText(`Answer 2 for ${thread.id}.`)).toBeVisible();
@@ -1954,4 +1969,49 @@ it("the Cite shortcut quotes HTML preview text when the last input in the chat w
   }
 
   await expect.element(page.getByTestId("composer-editor")).toHaveTextContent("Revenue");
+});
+
+it("sends from the standard editor to the bot inbox without starting a coding turn", async () => {
+  const thread = {
+    ...threadWithHistory("bot-chat", 0),
+    title: "Grok Bot",
+    hermesHome: {
+      name: "Grok Bot",
+      chat: "mcp",
+      bindingId: "test-binding",
+      instanceId: ProviderInstanceId.make(CODEX_PROVIDER.instanceId),
+      deliveredAt: null,
+      watch: true,
+    },
+  } as const;
+  using _environment = installFakeEnvironment([thread], {
+    fencing: unfencedEnvironment,
+  });
+  const sent: unknown[] = [];
+  using _send = answerRpc(WS_METHODS.agentHomeSend, (input) => {
+    sent.push(input);
+    return Effect.succeed({ delivery: "inbox" });
+  });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  await editor.click();
+  await insertText("First line");
+  await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+  await insertText("second line");
+  expect(sent).toHaveLength(0);
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .poll(() => sent)
+    .toEqual([
+      expect.objectContaining({
+        threadId: thread.id,
+        bindingId: "test-binding",
+        webhookId: null,
+        text: "First line\nsecond line",
+      }),
+    ]);
+  expect(dispatchedCommands().some((cmd) => cmd.type === "message.dispatch")).toBe(false);
+  await page.getByRole("button", { name: "Set up automatic replies" }).click();
+  await expect.element(page.getByRole("button", { name: "Copy setup message" })).toBeVisible();
 });

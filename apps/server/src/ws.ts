@@ -144,6 +144,9 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
+import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
+import { setupRoute } from "./orchestration-v2/AgentHomeHttp.ts";
+import { makeMessaging } from "./orchestration-v2/AgentHome.ts";
 import { CanRememberProjectApproval } from "./orchestration-v2/CommandPolicy.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
@@ -3438,6 +3441,7 @@ export const layerTerminalWsRpc = TerminalWsRpcGroup.toLayer(
 );
 
 const layerWsRpc = (
+  agentMessaging: Effect.Success<ReturnType<typeof makeMessaging>>,
   currentSession: EnvironmentAuth.AuthenticatedSession,
   clientAnalyticsProps: Readonly<Record<string, unknown>>,
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
@@ -3486,6 +3490,7 @@ const layerWsRpc = (
         const mcpSignIn = yield* McpSignIn.McpSignIn;
         const agentMcpServers = yield* AgentMcpServers.AgentMcpServers;
         const fencingService = yield* Effect.serviceOption(FencingService.FencingService);
+
         const analytics = yield* AnalyticsService.AnalyticsService;
         const originProps = clientAnalyticsProps;
         const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
@@ -4279,6 +4284,8 @@ const layerWsRpc = (
               }),
             };
           }),
+          [WS_METHODS.agentHomeConfigure]: agentMessaging.configure,
+          [WS_METHODS.agentHomeSend]: agentMessaging.send,
           [WS_METHODS.mcpAppsCallTool]: (input) => mcpAppRequests.callTool(input),
           [WS_METHODS.mcpAppsToolInfo]: (input) => mcpAppRequests.toolInfo(input),
           [WS_METHODS.mcpAppsUpdateModelContext]: (input) =>
@@ -5360,7 +5367,11 @@ export const layer = Layer.unwrap(
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const sql = yield* SqlClient.SqlClient;
-    return makeWsRoute((connection) =>
+    const fencing = yield* Effect.serviceOption(FencingService.FencingService);
+    const messaging = yield* makeMessaging(Option.getOrUndefined(fencing)).pipe(
+      Effect.provide(ServerSecretStore.layer),
+    );
+    const wsRoute = makeWsRoute((connection) =>
       RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
         Effect.provide(
           Layer.merge(
@@ -5368,6 +5379,7 @@ export const layer = Layer.unwrap(
             Layer.unwrap(
               Effect.map(serverBrowser.profileReporter, (reportProfiles) =>
                 layerWsRpc(
+                  messaging,
                   connection.session,
                   connection.clientAnalyticsProps,
                   serverBrowser,
@@ -5380,6 +5392,7 @@ export const layer = Layer.unwrap(
               // Handler-context reporters see only request defects, not server-wide defects.
               Layer.provide(DefectReporter.layer),
               Layer.provide(AcpRegistrySessions.layer),
+              Layer.provide(ServerSecretStore.layer),
               Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
               // Installs outlive the connection that started them and lock across clients.
               Layer.provide(
@@ -5428,5 +5441,6 @@ export const layer = Layer.unwrap(
         ),
       ),
     );
+    return Layer.merge(wsRoute, setupRoute(messaging.register));
   }),
 ).pipe(Layer.provide(NpmRelease.layer));

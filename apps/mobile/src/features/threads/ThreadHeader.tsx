@@ -127,7 +127,7 @@ export function ThreadHeader(props: {
     titleMenu.push({ id, ...action, onPress: () => void triage[id](thread) });
     titleMenu.push({
       id: "agentHome",
-      title: isAgentHomeThread(thread) ? gt`Manage Agent Home` : gt`Set up Agent Home`,
+      title: isAgentHomeThread(thread) ? gt`Manage Agent Home` : gt`Add agent`,
       icon: "person.2",
       onPress: () => openAgentHomeCommandPrompt(thread, m),
     });

@@ -62,9 +62,10 @@ export function preparePosition(
       : placement === "newest_run"
         ? sql`(SELECT MAX(ordinal) FROM orchestration_v2_projection_runs
     WHERE thread_id = ${threadId} AND status <> 'queued')`
-        : // Reports arrive between turns. Append to the latest range without
+        : // Agent Home messages arrive between turns. Append to the latest range without
           // making them part of that run (runless imports normally precede it).
-          runId === null && turnItemId.startsWith("home:report:")
+          runId === null &&
+            (turnItemId.startsWith("home:report:") || turnItemId.startsWith("home:message:"))
           ? sql`(SELECT MAX(ordinal) FROM orchestration_v2_projection_runs WHERE thread_id = ${threadId})`
           : sql`(SELECT ordinal FROM orchestration_v2_projection_runs
     WHERE thread_id = ${threadId} AND run_id = ${runId})`;

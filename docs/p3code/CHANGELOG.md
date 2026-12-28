@@ -7,6 +7,20 @@ For the core rule behind hard blocks vs. user warnings, see [`FENCING_PHILOSOPHY
 
 ---
 
+## 2026-12-28
+
+- Direct bot chats use the standard message editor and send controls. Choose **Set up automatic replies** in a pending chat to finish connecting your bot. Rename an MCP bot from **Manage** or by renaming its chat. An amber dot indicates that automatic replies are off.
+
+- Added **Settings → Bots** to connect and manage [agents](./AGENT_HOME.md) on desktop, web and mobile. **Add bot** creates a dedicated chat by default. Choose **Use existing thread** to keep a conversation.
+
+- Grok Bot can now set up automatic [Agent Home](./AGENT_HOME.md) replies from one pasted message. A one-time form links a private routine without copying a webhook key, and the bot reads pending messages through MCP.
+
+- Added two-way [Agent Home](./AGENT_HOME.md) chat for MCP and local bots on web, desktop and mobile. A bot can read messages and reply in the same thread. An optional webhook notifies an MCP bot when you send. Existing provider-backed mailboxes keep their behavior.
+
+## 2026-12-27
+
+- Added [Add agent](./AGENT_HOME.md) to the thread menu and Command Palette on web, desktop and mobile. Grok Bot, Muse and other compatible MCP bots can receive one setup message and post reports to a dedicated thread. Local bots can send reports with `t3 agent post --binding` without exporting three variables.
+
 ## 2026-12-26
 
 - Added the OpenClaw Agent Home integration ([`OPENCLAW_HOME.md`](./OPENCLAW_HOME.md), [`integrations/openclaw-p3/`](../../integrations/openclaw-p3/)) with a reference ACP v1 stdio bridge and zero-dependency mailbox helper, plus a guided **Set up / Manage Agent Home** UI flow (with host-local copyable commands, provider/fencing/paused status, and provider icons in the Agents sidebar).

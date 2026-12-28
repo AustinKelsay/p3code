@@ -60,7 +60,9 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     <>
       <div className="relative min-w-0 px-1 py-0.5">
         {isAgentHomeReport(row.projectedItem?.item) ? (
-          <h3 className="mb-1 text-xs font-medium text-muted-foreground">{gt`Agent report`}</h3>
+          <h3 className="mb-1 text-xs font-medium text-muted-foreground">
+            {row.projectedItem?.item.title ?? gt`Agent report`}
+          </h3>
         ) : (
           <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
         )}

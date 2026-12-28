@@ -1,4 +1,5 @@
 import {
+  agentHomeSearchTerms,
   canShareAgentHomeThreadWithGuest,
   getAgentHome,
 } from "@t3tools/client-runtime/state/agent-home";
@@ -592,8 +593,8 @@ function OpenCommandPaletteContent() {
         actions.push({
           key: "agentHome",
           kind: "action",
-          title: home ? m(msg("Manage Agent Home")) : m(msg("Set up Agent Home")),
-          searchTerms: ["agent", "home", "bot", "mailbox", "openclaw", "hermes", "bind"],
+          title: home ? m(msg("Manage Agent Home")) : m(msg("Add agent")),
+          searchTerms: agentHomeSearchTerms,
           run: () => void openAgentHomeCommandPrompt(activeThread, m),
         });
       }
