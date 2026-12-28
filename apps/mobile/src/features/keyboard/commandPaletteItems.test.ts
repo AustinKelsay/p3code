@@ -63,7 +63,6 @@ it("promotes a leading message past partial project matches but respects exact n
       searchTerms: ["/work/orchid"],
       run: () => {},
     },
-    thread("context", "Fix coupon field", "Orchid"),
     thread("mention", "Launch timing", "Retail"),
   ];
   const search = (query: string) =>
@@ -75,6 +74,9 @@ it("promotes a leading message past partial project matches but respects exact n
       new Map([["mention", { quality: 1 }]]),
       "mention",
     ).map((row) => row.key);
+  expect(search("Orch")).toEqual(["mention", "project"]);
+  expect(search("Orchid")).toEqual(["project", "mention"]);
+  rows.push(thread("context", "Fix coupon field", "Orchid"));
   expect(search("Orch")).toEqual(["mention", "project", "context"]);
   expect(search("Orchid")).toEqual(["project", "mention", "context"]);
   rows.push(thread("direct", "Orchid", "Retail"));

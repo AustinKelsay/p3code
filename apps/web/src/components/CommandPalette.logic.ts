@@ -230,6 +230,8 @@ export interface CommandPaletteItem {
   readonly searchTitle?: string;
   /** The start of a string `title` that is laid out apart from the name after it. */
   readonly titlePrefix?: string;
+  /** A project option shown under a command such as "New thread in". */
+  readonly projectSuggestion?: boolean;
   readonly description?: ReactNode;
   /** Keeps project paths and thread details on their own line. */
   readonly descriptionBelow?: boolean;
@@ -753,7 +755,8 @@ export function filterCommandPaletteGroups(
       incidental &&=
         !isWholeNameMatch(match.quality) &&
         (group.value === "projects-search" ||
-          (titlePrefixLength > 0 &&
+          (item.projectSuggestion === true &&
+            titlePrefixLength > 0 &&
             match.ranges.every((range) => range.start >= titlePrefixLength)));
     }
     if (exactItems.length > 0) {
@@ -781,25 +784,28 @@ export function filterCommandPaletteGroups(
       group.value === "threads-search" && group.items.some((item) => contextOnly.has(item.value)),
   );
   const threadGroup = groups[threadGroupIndex];
-  if (lead !== undefined && threadGroup !== undefined) {
-    let leadGroupIndex = threadGroupIndex;
-    if (contextOnly.has(threadGroup.items[0]!.value)) {
-      // Only pass adjacent groups whose visible matches are incidental.
+  let otherMessages = unlistedMessages;
+  if (lead !== undefined) {
+    // Without a context-only thread, only pass trailing incidental projects.
+    const anchor = threadGroupIndex < 0 ? groups.length : threadGroupIndex;
+    let leadGroupIndex = anchor;
+    if (!threadGroup || contextOnly.has(threadGroup.items[0]!.value)) {
       while (leadGroupIndex > 0 && incidentalGroups.has(groups[leadGroupIndex - 1]!)) {
         leadGroupIndex--;
       }
     }
-    if (leadGroupIndex < threadGroupIndex) {
+    if (leadGroupIndex < anchor) {
       groups.splice(leadGroupIndex, 0, { value: "threads-message-lead", label, items: [lead] });
-    } else {
+    } else if (threadGroup) {
       groups[threadGroupIndex] = {
         ...threadGroup,
         items: insertLead(threadGroup.items, lead, (item) => contextOnly.has(item.value)),
       };
     }
+    if (threadGroup || leadGroupIndex < anchor) {
+      otherMessages = unlistedMessages.filter((item) => item !== lead);
+    }
   }
-  const otherMessages =
-    threadGroup === undefined ? unlistedMessages : unlistedMessages.filter((item) => item !== lead);
   return [
     ...wholeNames,
     ...(phrases.length > 0 ? [{ value: "threads-message-phrases", label, items: phrases }] : []),
@@ -833,7 +839,15 @@ export function buildNestedSearchItems(
         if (topLevelNames.has(title)) return [];
         const { searchTitle: _searchTitle, ...rest } = child;
         // Only the combined title: child keywords like "theme" would list every theme.
-        return [{ ...rest, title, titlePrefix: prefix, searchTerms: [title] }];
+        return [
+          {
+            ...rest,
+            title,
+            titlePrefix: prefix,
+            projectSuggestion: group.value === "projects",
+            searchTerms: [title],
+          },
+        ];
       }),
     );
   });

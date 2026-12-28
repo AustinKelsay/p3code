@@ -127,12 +127,14 @@ export function filterCommandPaletteItems(
       (phraseKeys.has(key) ? phrases : fromMessages).push({ ...item, fromMessages: true });
     }
   }
-  let leadIndex = ranked.findIndex((item) => item.contextOnly);
-  const lead = leadIndex < 0 ? undefined : fromMessages.find((item) => item.key === leadKey);
-  if (lead === undefined) return [...wholeNames, ...phrases, ...ranked, ...fromMessages];
+  const contextIndex = ranked.findIndex((item) => item.contextOnly);
+  let leadIndex = contextIndex < 0 ? ranked.length : contextIndex;
   while (!hasWholeProjectName && leadIndex > 0 && ranked[leadIndex - 1]?.kind === "project") {
     leadIndex--;
   }
+  const lead =
+    leadIndex < ranked.length ? fromMessages.find((item) => item.key === leadKey) : undefined;
+  if (lead === undefined) return [...wholeNames, ...phrases, ...ranked, ...fromMessages];
   ranked.splice(leadIndex, 0, { ...lead, leads: true });
   return [...wholeNames, ...phrases, ...ranked, ...fromMessages.filter((item) => item !== lead)];
 }

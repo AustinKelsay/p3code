@@ -431,7 +431,7 @@ it("promotes a leading message past partial project and submenu matches but resp
     threadSearch: { title, projectTitle, activityAt: null },
   });
   const mention = thread("mention", "Launch timing", "Retail");
-  const threads = [thread("context", "Fix coupon field", "Orchid"), mention];
+  const threads = [mention];
   const search = (query: string) =>
     filterCommandPaletteGroups({
       query,
@@ -451,6 +451,15 @@ it("promotes a leading message past partial project and submenu matches but resp
               groups: [
                 { value: "projects", label: "Projects", items: [action("create", "Orchid")] },
               ],
+            },
+            {
+              kind: "submenu",
+              value: "action:change-theme",
+              title: "Change theme…",
+              icon: null,
+              addonIcon: null,
+              searchTerms: [],
+              groups: [{ value: "themes", label: "Themes", items: [action("theme", "Dracula")] }],
             },
           ],
           query,
@@ -472,6 +481,11 @@ it("promotes a leading message past partial project and submenu matches but resp
       leadingMessageValue: mention.value,
       now: Date.UTC(2026, 11, 21),
     }).flatMap((group) => group.items.map((row) => row.value));
+  expect(search("Orch")[0]).toBe("mention");
+  expect(search("Orchid")[0]).toBe("project");
+  threads.push(thread("context", "Fix coupon field", "Orchid"));
+  threads.push(thread("theme-context", "New colors", "Dracula UI"));
+  expect(search("Dracula")[0]).toBe("theme");
   const partial = search("Orch");
   expect(partial[0]).toBe("mention");
   expect(partial.toSorted()).toEqual(["context", "create", "mention", "project"]);
