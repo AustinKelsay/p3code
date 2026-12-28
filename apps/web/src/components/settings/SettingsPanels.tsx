@@ -43,7 +43,6 @@ import { resolvePastedPath } from "@t3tools/shared/path";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import {
-  APP_VERSION,
   FORK_REPOSITORY_URL,
   HOSTED_APP_CHANNEL,
   HOSTED_APP_CHANNEL_LABEL,
