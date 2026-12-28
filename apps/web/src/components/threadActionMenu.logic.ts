@@ -476,9 +476,7 @@ export function buildSidebarThreadMenuItems(
       : []),
     {
       id: "agent-home" as const,
-      label: state.isAgentHome
-        ? resolve(msg("Manage Agent Home…"))
-        : resolve(msg("Set up Agent Home…")),
+      label: state.isAgentHome ? resolve(msg("Manage Agent Home…")) : resolve(msg("Add agent…")),
     },
     ...(state.canShareWithGuest
       ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest…")) }]
@@ -656,9 +654,7 @@ export function buildThreadActionMenuItems(
       : []),
     {
       id: "agent-home" as const,
-      label: state.isAgentHome
-        ? resolve(msg("Manage Agent Home…"))
-        : resolve(msg("Set up Agent Home…")),
+      label: state.isAgentHome ? resolve(msg("Manage Agent Home…")) : resolve(msg("Add agent…")),
       icon: "bot",
     },
     ...(state.canShareWithGuest

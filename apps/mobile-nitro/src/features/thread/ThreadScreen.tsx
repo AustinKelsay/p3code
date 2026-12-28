@@ -174,6 +174,7 @@ import { ThreadTerminalScreen } from "../terminal/ThreadTerminalScreen.tsx";
 import { useThreadTerminalMenu } from "../terminal/useThreadTerminalMenu.ts";
 import { openAgentHomeCommandPrompt } from "./agentHomePrompt.ts";
 import { ChildThreadApprovals } from "./ChildThreadApprovals.tsx";
+import { AgentChatComposer } from "./AgentChatComposer.tsx";
 import { Composer, insertComposerCitation, useComposerQuoteLocked } from "./Composer.tsx";
 import { useThreadContentInsets, useTimelineEmbedWidth } from "./embedWidth.ts";
 import { GitOverviewScreen } from "./git/GitOverviewScreen.tsx";
@@ -884,9 +885,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       ? [
           {
             id: "thread-agent-home",
-            title: isAgentHomeThread(shell)
-              ? m(msg("Manage Agent Home"))
-              : m(msg("Set up Agent Home")),
+            title: isAgentHomeThread(shell) ? m(msg("Manage Agent Home")) : m(msg("Add agent")),
             icon: "person.2",
             onPress: () => void openAgentHomeCommandPrompt(shell, m),
           },
@@ -1544,6 +1543,12 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           >
             <ThreadHandoffCard thread={shell} />
           </View>
+        ) : shell?.source.hermesHome?.chat ? (
+          <AgentChatComposer
+            key={shell.source.hermesHome.bindingId}
+            thread={shell}
+            bottomInset={bottomInset}
+          />
         ) : (
           <Composer
             threadRef={threadRef}

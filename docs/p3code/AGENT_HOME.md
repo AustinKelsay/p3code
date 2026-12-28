@@ -2,17 +2,51 @@
 
 An **Agent Home** gives any autonomous bot or persistent agent one permanent conversation on a P3 Code server, pinned under **Agents** in the sidebar across paired web, desktop, and mobile clients.
 
-- **Replies (You → Bot):** go through the thread's existing P3 provider (native provider or local ACP executable).
-- **Proactive messages (Bot → You):** travel through a durable, host-local mailbox directory (`<stateDir>/agent-homes/<slot>/`), even while P3 Code is offline.
-- **No central registry or extra network listener:** a single P3 server can host one or many Agent Homes, and existing single-bot Hermes hosts (`<stateDir>/hermes-home/`) continue working unchanged.
+In a bot chat, type a message under **Agents** and the bot can answer in the same thread. P3 saves both sides without starting a coding model. For a bot that only sends reports, you can keep using the thread’s existing provider to discuss them.
 
 For the Hermes-specific plugin recipe, see [`HERMES_HOME.md`](./HERMES_HOME.md). For the OpenClaw recipe and reference ACP stdio bridge, see [`OPENCLAW_HOME.md`](./OPENCLAW_HOME.md).
 
-## Set up a bot
+## Add an agent
 
-1. On the bot host, create a dedicated ordinary thread in P3 Code using the bot's provider (an existing provider instance or local ACP provider). Keep its project, readers, and fencing settings appropriate for all reports it will send.
-2. Open the thread menu or Command Palette and choose **Set up Agent Home...** to generate the ready-to-run host command, or fetch the thread's `threadId`, `projectId`, and `providerInstanceId` with `t3 thread show "$THREAD" --json --base-dir "$P3_BASE"`.
-3. Bind a host-local mailbox slot once using the local CLI:
+Open a dedicated thread and choose **Add agent** from its menu or the Command Palette. The sidebar name also appears above new bot replies. Use one thread per bot.
+
+### Connect Grok Bot
+
+1. Choose **Grok Bot → Copy setup message** in a dedicated thread. This sets the thread to **Supervised**. It keeps that setting after disconnect.
+2. Paste the message into a private Grok Bot chat within 15 minutes. Approve the connection and private webhook routine if prompted. Grok can reuse an existing connection to the same P3 server.
+3. Look for **Automatic replies on.** in P3. Send your next message in P3. No “check P3” prompt is needed.
+
+The setup message contains a one-time code for this chat. Grok’s browser uses the code to register the routine through a password field. Keep the setup message private. The webhook key stays out of chat. When you send a message, P3 notifies the routine without sending the message text in the notification. Grok reads the inbox and replies through its signed-in MCP connection.
+
+Both Grok’s connector and its browser need to reach the same HTTPS address. P3 suggests an address when available, including an existing Tailscale HTTPS address on desktop. Use **Advanced** to change it. If setup expires or the server restarts before registration, copy a fresh message from **Manage Agent Home**. Only the newest code works.
+
+**Remove webhook** stops automatic notifications. **Disconnect Agent Home** also disables the inbox. Delete or pause the routine in Grok when you no longer need it. For a Grok connection made before automatic setup was available, disconnect and add Grok Bot again in the same thread to keep your history.
+
+### Connect another MCP bot
+
+Choose **Muse** or **Other MCP bot**, check the HTTPS address and choose **Copy setup message**. Paste it into the bot and approve access. Some bots require you to add the MCP server in their settings first. The bot can read the thread with `t3_thread_read` and reply with `t3_agent_post`. Without a webhook or a watch, ask the bot to check the thread.
+
+### Notify the bot when you send
+
+If your bot accepts incoming webhooks, ask it to create a routine that uses the same connection to reply. In [Grok Bot’s routine settings](https://docs.grok.com/grok-bot/routine-triggers), choose the webhook trigger and get the POST URL and bearer key. In P3, choose **Manage Agent Home → Add webhook**. Paste the HTTPS URL and key there. Leave the key blank only if your bot doesn’t require one. Keep both out of chat.
+
+With a manually configured webhook, each send makes one POST with the new `text`, `messageId`, `threadId` and `bindingId`. The bot should check the two destination IDs and pass the message ID as `replyTo` to `t3_agent_post` so a retry cannot duplicate a reply. The request does not include earlier messages. The bot can read them separately through MCP. A successful POST means the service accepted the notification. The reply appears when the bot posts back.
+
+If delivery is unconfirmed, your message is still in P3. Check the thread before sending again. **Remove webhook** stops notifications and clears the saved URL and key. Disconnecting also clears them. Disable any routine on the bot’s side separately.
+
+Bot chat requires an unfenced thread and a running server. You need permission to manage access and operate threads to set one up. The bot needs write access and can have other P3 permissions under the same sign-in. Any authorized MCP client with write access to this thread and the current IDs can call `t3_agent_post`. The IDs grant no access by themselves.
+
+Use **Manage Agent Home** to copy the message again or disconnect. Disconnecting invalidates the old ID and preserves the conversation. Revoke the app’s MCP access separately if you want to end its sign-in.
+
+### Connect a local bot
+
+Choose **Hermes**, **OpenClaw**, or **Other local bot**. Run the generated command once on the P3 host. Use **Advanced** to change the mailbox slot or specify a custom P3 data directory. Open **Manage Agent Home** for the test command. Local bots can queue reports while the P3 server is offline.
+
+**Other local bot** includes `--chat` in the command. Under **Manage Agent Home**, give the bot the **Read messages** and **Local reports** commands. Have it read new user messages with `t3 thread show "$THREAD" --json` and pipe each reply to `t3 agent post --binding "$P3_HOME_BINDING" -`. The bot decides when to check. P3 does not start the bot.
+
+**Hermes** and **OpenClaw** keep their existing provider or ACP chat by default. For a local bot that reads the thread itself, add `--chat` when creating the binding. Omit it for a reports-only mailbox.
+
+To set up a mailbox manually, get the IDs with `t3 thread show "$THREAD" --json --base-dir "$P3_BASE"` and run the following command.
 
 ```sh
 t3 agent bind studio \
@@ -33,7 +67,13 @@ P3_HOME_BINDING=<bindingUuid>
 
 A running P3 server picks up new and disabled bindings automatically within a few seconds—no restart required.
 
-## Sending reports from any bot
+## Sending reports from a local bot
+
+Pipe a report to the command from **Manage Agent Home**, using the current binding ID.
+
+```sh
+printf '%s\n' "Nightly build passed." | t3 agent post --binding "$P3_HOME_BINDING" --base-dir "$P3_BASE" -
+```
 
 With `P3_HOME_DIR`, `P3_HOME_CHANNEL`, and `P3_HOME_BINDING` set in the bot's environment, any bot, cron job, or wrapper can queue a text/Markdown report with one command (works even while P3 is stopped):
 
@@ -47,7 +87,7 @@ Or a bot in any language can write directly to the mailbox protocol:
 2. Write `{"text": "..."}` to a private temp file inside `$P3_HOME_DIR/<binding.id>/`, `fsync`, and atomically rename it to `<epoch_ns>-<32_lowercase_hex>.json`.
 3. P3 commits the message and its idempotency receipt together, then removes the file.
 
-## Inspecting and retiring a Home
+## Inspecting and retiring a local Home
 
 ```sh
 t3 agent list --base-dir "$P3_BASE"
@@ -60,7 +100,7 @@ Legacy Hermes bindings can also be inspected with `t3 agent list` and disabled w
 
 ## Trust boundary and fencing
 
-- Only host-local bindings choose a mailbox's destination; remote paired clients cannot bind, unbind, or redirect local bot mailboxes.
+- Only the host can create, disable or redirect a local mailbox. MCP connections are stored separately in the thread and never open a local mailbox.
 - Incoming reports do not start a model turn and inherit the thread's existing fence and access controls.
 - While Agent Home is active, guest sharing and cross-machine thread moves are blocked, and forked threads never inherit mailbox ownership.
-- On the next user reply in the thread, P3 quotes intervening reports from the active binding as reference-only context for the bound provider.
+- For reports-only mailboxes, on the next user reply in the thread, P3 quotes intervening reports from the active binding as reference-only context for the bound provider.

@@ -1,5 +1,8 @@
-import { msg } from "gt-i18n";
+import * as Redacted from "effect/Redacted";
+import { msg, type M } from "gt-i18n";
+import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { AgentHomeConfiguration, AgentHomeConfigured } from "@t3tools/contracts/rpc";
 import type { AgentHome } from "@t3tools/contracts/orchestrationV2";
 import type { EnvironmentThreadShell } from "./shell.ts";
 import { hasUnseenCompletion, type ThreadUnseenCompletionInput } from "./threadStatus.ts";
@@ -147,6 +150,7 @@ function shellQuote(value: string): string {
 
 export function buildAgentHomeBindCommand(input: {
   readonly slot: string;
+  readonly chat?: boolean;
   readonly name: string;
   readonly threadId: string;
   readonly projectId: string;
@@ -164,6 +168,7 @@ export function buildAgentHomeBindCommand(input: {
     shellQuote(input.projectId),
     "--instance",
     shellQuote(input.instanceId),
+    ...(input.chat ? ["--chat"] : []),
   ];
   if (input.baseDir && input.baseDir.trim().length > 0) {
     parts.push("--base-dir", shellQuote(input.baseDir.trim()));
@@ -171,7 +176,9 @@ export function buildAgentHomeBindCommand(input: {
   return parts.join(" ");
 }
 
-export function buildAgentHomePostCommand(): string {
+export function buildAgentHomePostCommand(bindingId?: string, baseDir?: string): string {
+  if (bindingId)
+    return `printf '%s\\n' 'Status update from my bot' | ${agentHomeReportCommand(bindingId, baseDir)}`;
   return "printf '%s\\n' 'Status update from my bot' | t3 agent post -";
 }
 
@@ -197,4 +204,451 @@ export function buildAgentHomeDisableCommand(input: {
     parts.push("--base-dir", shellQuote(input.baseDir.trim()));
   }
   return parts.join(" ");
+}
+
+export const agentHomePresets = [
+  { id: "grok-bot", name: "Grok Bot", mcp: true },
+  { id: "muse", name: "Muse", mcp: true },
+  { id: "hermes-agent", name: "Hermes", mcp: false },
+  { id: "openclaw", name: "OpenClaw", mcp: false },
+] as const;
+
+export const agentHomeSearchTerms = [
+  "add agent",
+  "set up agent home",
+  "bot",
+  "mailbox",
+  "openclaw",
+  "hermes",
+  "grokbot",
+  "grok bot",
+  "muse",
+  "dots",
+  "duet",
+  "openbot",
+  "mcp",
+  "bind",
+];
+
+export function agentHomeSetupOptions(resolve: M) {
+  return [
+    ...agentHomePresets,
+    { id: "local", name: resolve(msg("Other local bot")), mcp: false },
+    { id: "mcp", name: resolve(msg("Other MCP bot")), mcp: true },
+  ];
+}
+
+export function suggestedAgentName(id: string, threadTitle: string) {
+  return agentHomePresets.find((preset) => preset.id === id)?.name ?? threadTitle;
+}
+
+export function agentHomeMcpUrl(base: string | null | undefined): string | null {
+  if (!base) return null;
+  try {
+    const url = new URL(base);
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      isLocalLoopbackHost(url.hostname)
+    )
+      return null;
+    return new URL("/mcp", url.origin).href;
+  } catch {
+    return null;
+  }
+}
+
+export function buildAgentHomeSetupMessage(input: {
+  readonly threadId: string;
+  readonly bindingId: string;
+  readonly url: string;
+  readonly watch?: boolean;
+  readonly setupCode?: AgentHomeConfigured["setupCode"];
+}): string | null {
+  const url = agentHomeMcpUrl(input.url);
+  if (!url) return null;
+  if (input.watch) {
+    if (!input.setupCode) return null;
+    const ids = JSON.stringify({ threadId: input.threadId, bindingId: input.bindingId });
+    const form = new URL("/api/agent-home/setup", url).href;
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- Instructions for Grok Bot.
+    return `Connect P3 via ${url} (reuse this exact MCP app or add with OAuth, Supervised write). Use ${ids}. Verify t3_agent_inbox with these IDs. Create or reuse one private webhook routine for this binding. On every POST read t3_agent_inbox with these IDs and answer each pending message via t3_agent_post with those IDs, replyTo=message id and text=answer. Use t3_thread_read for context. No coding turns or polling. On your cloud browser open ${form} and submit code ${Redacted.value(input.setupCode)}, routine URL and webhook key via secure fill with the routine secret handle. Never print keys. After success check pending messages and post "Automatic replies on." via t3_agent_post without replyTo. If blocked, tell me why.`;
+  }
+  const args = JSON.stringify({
+    threadId: input.threadId,
+    bindingId: input.bindingId,
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- Sample report in the bot setup prompt.
+    text: "Connected to Agent Home.",
+  });
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- Instructions sent to an external agent.
+  return `Connect to the P3 Code MCP server at ${url} using OAuth and let me approve access. Call t3_agent_post with ${args}. This is our chat. Use t3_thread_read with that threadId and view "messages" to read new user messages and context. Reply via t3_agent_post with those exact IDs and your answer as text. Never answer your own posts or start a coding turn. If you support inbound webhooks, create a private webhook routine for this chat. On each POST for these IDs, answer the user text once per messageId using the same MCP tools, setting replyTo to that messageId. Show me where to copy its URL and bearer key privately into Manage Agent Home. Never put credentials in a message. If webhooks are unavailable, check the thread when I ask. Do not schedule polling.`;
+}
+
+export function agentHomeReadCommand(threadId: string, baseDir?: string) {
+  return [
+    "t3 thread show",
+    shellQuote(threadId),
+    "--json",
+    ...(baseDir?.trim() ? ["--base-dir", shellQuote(baseDir.trim())] : []),
+  ].join(" ");
+}
+
+export function agentHomeReportCommand(bindingId: string, baseDir?: string): string {
+  const dir = baseDir?.trim();
+  return [
+    "t3 agent post --binding",
+    shellQuote(bindingId),
+    ...(dir ? ["--base-dir", shellQuote(dir)] : []),
+    "-",
+  ].join(" ");
+}
+
+export function agentChat(thread: EnvironmentThreadShell | null | undefined, m: M) {
+  const home = getAgentHome(thread);
+  if (!thread || !home?.chat || !home.bindingId) return null;
+  const { bindingId, webhook, name } = home;
+  const pause = agentHomePauseReason(agentHomeStatusSummary(thread));
+  return {
+    bindingId,
+    name,
+    environmentId: thread.environmentId,
+    paused: pause !== null,
+    placeholder: m(msg`Message ${{ name }}`),
+    status: pause
+      ? m(pause)
+      : webhook
+        ? m(msg`Webhook · ${{ host: webhook.host }}`)
+        : home.chat === "local"
+          ? m(msg("Your bot reads messages when it checks this thread."))
+          : m(
+              msg(
+                "Your bot reads messages when it checks this thread. Add a webhook to notify it when you send.",
+              ),
+            ),
+    sendLabel: m(msg("Send")),
+    request: (text: string, creationSource: "web" | "mobile") => ({
+      environmentId: thread.environmentId,
+      input: {
+        threadId: thread.id,
+        bindingId,
+        webhookId: webhook?.id ?? null,
+        text: text.trim(),
+        creationSource,
+      },
+    }),
+    feedback: (delivery: "inbox" | "notified" | "unconfirmed" | "failed") =>
+      delivery === "failed"
+        ? m(msg("Could not confirm delivery. Check the thread before retrying."))
+        : delivery === "unconfirmed"
+          ? m(msg("Saved in this thread. The webhook did not confirm delivery."))
+          : "",
+  };
+}
+export type AgentChat = NonNullable<ReturnType<typeof agentChat>>;
+
+export function agentWebhookChange(
+  bindingId: string,
+  url: string,
+  key: string,
+): AgentHomeConfiguration["change"] {
+  return {
+    type: "webhook",
+    bindingId,
+    endpoint: { url: Redacted.make(url.trim()), key: Redacted.make(key.trim()) },
+  };
+}
+
+interface AgentPrompt {
+  readonly secure?: boolean;
+  readonly title: string;
+  readonly message: string;
+  readonly label: string;
+  readonly initialValue: string;
+  readonly placeholder?: string;
+  readonly confirmText: string;
+}
+
+type ConfigureHome = (
+  change: AgentHomeConfiguration["change"],
+) => Promise<AgentHomeConfigured | null>;
+
+export async function prepareAgentHomeSetup(
+  input: {
+    threadId: string;
+    name: string;
+    bindingId?: string | undefined;
+    url: string;
+    watch: boolean;
+  },
+  configure: ConfigureHome,
+) {
+  if (!agentHomeMcpUrl(input.url)) return null;
+  const { bindingId, watch, name } = input;
+  if (bindingId && !watch) return buildAgentHomeSetupMessage({ ...input, bindingId });
+  const result = await configure(
+    bindingId
+      ? { type: "setup", bindingId }
+      : { type: "connect", name, ...(watch ? { watch: true } : {}) },
+  );
+  return result && buildAgentHomeSetupMessage({ ...input, ...result });
+}
+
+export type AgentHomePromptUI = {
+  readonly configure: ConfigureHome | null;
+  readonly choose: (
+    title: string,
+    choices: ReadonlyArray<{ readonly text: string; readonly onPress: () => void }>,
+  ) => void;
+  readonly prompt: (input: AgentPrompt, onConfirm: (value: string) => void) => void;
+  readonly alert: (title: string, body: string) => void;
+  readonly copy: (text: string, onCopied: () => void) => void;
+};
+
+export function promptAgentHome(
+  thread: EnvironmentThreadShell,
+  m: M,
+  baseUrl: string | null,
+  ui: AgentHomePromptUI,
+) {
+  const home = getAgentHome(thread);
+  const title = home ? m(msg("Manage Agent Home")) : m(msg("Add agent"));
+  const copyCommand = m(msg("Copy command"));
+  const directory = (done: (value: string) => void) =>
+    ui.prompt(
+      {
+        title,
+        message: m(msg("Leave blank to use ~/.t3, or enter a custom data directory.")),
+        label: m(msg("Custom data directory")),
+        placeholder: "~/.t3",
+        initialValue: "",
+        confirmText: copyCommand,
+      },
+      done,
+    );
+  const copy = (command: string, body: string) =>
+    ui.copy(command, () => ui.alert(m(msg("Agent Home command copied")), body + "\n\n" + command));
+  const error = () =>
+    ui.alert(title, m(msg("Check your connection. Bot chat requires an unfenced thread.")));
+  const connect = (name: string, existingId?: string, watch = false) => {
+    const hint = m(msg("Enter this machine’s HTTPS address that your bot can reach."));
+    const watchHint = m(
+      msg(
+        "Paste into Grok Bot within 15 minutes. Approve Supervised access and the private routine for automatic replies.",
+      ),
+    );
+    ui.prompt(
+      {
+        title: name,
+        message: watch ? watchHint : hint,
+        label: m(msg("MCP server URL")),
+        initialValue: agentHomeMcpUrl(baseUrl) ?? "",
+        placeholder: "https://…/mcp",
+        confirmText: m(msg("Copy setup message")),
+      },
+      async (address) => {
+        const url = agentHomeMcpUrl(address);
+        if (!url) {
+          ui.alert(title, hint);
+          return;
+        }
+        if (!ui.configure) return error();
+        const message = await prepareAgentHomeSetup(
+          { threadId: thread.id, name, bindingId: existingId, url, watch },
+          ui.configure,
+        );
+        if (!message) return error();
+        ui.copy(message, () =>
+          ui.alert(
+            m(msg("Copied")),
+            watch
+              ? watchHint
+              : m(
+                  msg(
+                    "Paste this into your bot and approve access. Add a webhook in Manage Agent Home to notify it when you send.",
+                  ),
+                ),
+          ),
+        );
+      },
+    );
+  };
+  if (home) {
+    const pauseReason = agentHomePauseReason(agentHomeStatusSummary(thread));
+    const bindingId = home.bindingId;
+    if (home.chat === "mcp" && bindingId) {
+      if (!ui.configure) {
+        ui.alert(title, m(msg("You don’t have permission to manage connections.")));
+        return;
+      }
+      const configure = ui.configure;
+      const addHook = () =>
+        ui.prompt(
+          {
+            title: m(msg("Add webhook")),
+            label: m(msg("Webhook URL")),
+            message: m(msg("Paste the webhook URL from your bot’s routine.")),
+            initialValue: "",
+            secure: true,
+            confirmText: m(msg("Next")),
+          },
+          (url) => {
+            if (!url.trim()) return;
+            ui.prompt(
+              {
+                title: m(msg("Bearer key")),
+                label: m(msg("Bearer key")),
+                message: m(msg("Leave blank if the webhook needs no key.")),
+                initialValue: "",
+                secure: true,
+                confirmText: m(msg("Save")),
+              },
+              async (key) => {
+                if (!(await configure(agentWebhookChange(bindingId, url, key)))) error();
+              },
+            );
+          },
+        );
+      ui.choose(pauseReason ? m(pauseReason) : home.name, [
+        ...(!pauseReason && !home.webhook?.wakeOnly
+          ? [
+              {
+                text: m(msg("Copy setup message")),
+                onPress: () => connect(home.name, bindingId, home.watch && !home.webhook),
+              },
+            ]
+          : []),
+        {
+          text: home.webhook ? m(msg("Remove webhook")) : m(msg("Add webhook")),
+          onPress: home.webhook
+            ? async () => {
+                if (!(await configure({ type: "webhook", bindingId, endpoint: null }))) error();
+              }
+            : addHook,
+        },
+        {
+          text: m(msg("Disconnect Agent Home")),
+          onPress: async () => {
+            if (!(await configure({ type: "disconnect", bindingId }))) error();
+          },
+        },
+      ]);
+      return;
+    }
+    const disconnect = () =>
+      directory((baseDir) => {
+        const disable = buildAgentHomeDisableCommand({ slot: home.slot, bindingId, baseDir });
+        copy(
+          disable ?? buildAgentHomeListCommand(baseDir),
+          disable
+            ? m(msg("Run this on the bot’s machine to stop reports. Your conversation stays here."))
+            : m(msg("Run this on the bot’s machine to find the slot to disconnect.")),
+        );
+      });
+    const actions = [];
+    if (!pauseReason && bindingId) {
+      if (home.chat === "local")
+        actions.push({
+          text: m(msg("Read messages")),
+          onPress: () =>
+            directory((dir) =>
+              copy(agentHomeReadCommand(thread.id, dir), m(msg("Run once on the P3 host"))),
+            ),
+        });
+      actions.push({
+        text: m(msg("Send a test report")),
+        onPress: () =>
+          directory((dir) =>
+            copy(buildAgentHomePostCommand(bindingId, dir), m(msg("Run once on the P3 host"))),
+          ),
+      });
+      actions.push({
+        text: m(msg("Local reports")),
+        onPress: () =>
+          directory((baseDir) =>
+            copy(
+              agentHomeReportCommand(bindingId, baseDir),
+              m(msg("Pipe text or Markdown into this command on the host.")),
+            ),
+          ),
+      });
+    }
+    actions.push({ text: m(msg("Disconnect Agent Home")), onPress: disconnect });
+    ui.choose(pauseReason ? m(pauseReason) : home.name, actions);
+    return;
+  }
+  ui.choose(
+    title,
+    agentHomeSetupOptions(m)
+      .filter((option) => !option.mcp || ui.configure !== null)
+      .map((option) => ({
+        text: option.name,
+        onPress: () =>
+          option.id === "grok-bot"
+            ? connect(option.name, undefined, true)
+            : ui.prompt(
+                {
+                  title: option.name,
+                  message: option.mcp
+                    ? m(
+                        msg(
+                          "Chat directly with your bot. MCP clients with write access can reply here.",
+                        ),
+                      )
+                    : option.id === "local"
+                      ? m(msg("Your bot reads messages when it checks this thread."))
+                      : m(
+                          msg(
+                            "Get reports from your bot in this thread. Your replies still use the same provider.",
+                          ),
+                        ),
+                  label: m(msg("Sidebar name")),
+                  initialValue: suggestedAgentName(option.id, thread.title),
+                  confirmText: m(msg("Next")),
+                },
+                (rawName) => {
+                  const name = rawName.trim() || thread.title;
+                  if (option.mcp) {
+                    connect(name);
+                    return;
+                  }
+                  const bind = (slot: string, baseDir?: string) =>
+                    copy(
+                      buildAgentHomeBindCommand({
+                        chat: option.id === "local",
+                        name,
+                        slot,
+                        baseDir,
+                        threadId: thread.id,
+                        projectId: thread.projectId,
+                        instanceId: thread.providerInstanceId,
+                      }),
+                      m(
+                        msg(
+                          "Run this on the P3 host, then open Manage Agent Home for connection instructions.",
+                        ),
+                      ),
+                    );
+                  const slot = slugifyAgentHomeSlot(name);
+                  ui.choose(name, [
+                    { text: copyCommand, onPress: () => bind(slot) },
+                    {
+                      text: m(msg("Advanced")),
+                      onPress: () =>
+                        ui.prompt(
+                          {
+                            title,
+                            message: m(msg("Choose a unique slot for this bot on its machine.")),
+                            label: m(msg("Host slot")),
+                            initialValue: slot,
+                            confirmText: m(msg("Next")),
+                          },
+                          (value) => directory((dir) => bind(value.trim() || slot, dir)),
+                        ),
+                    },
+                  ]);
+                },
+              ),
+      })),
+  );
 }

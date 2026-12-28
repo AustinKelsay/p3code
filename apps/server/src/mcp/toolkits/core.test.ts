@@ -1,4 +1,11 @@
 import { expect, it } from "@effect/vitest";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as Redacted from "effect/Redacted";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import {
   CommandId,
   EnvironmentId,
@@ -45,6 +52,13 @@ import * as AssetSigner from "../../assets/AssetSigner.ts";
 import * as ServerConfig from "../../config.ts";
 import { CodexProviderCapabilities } from "../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
+import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
+import { makeMessaging, makeReconciler } from "../../orchestration-v2/AgentHome.ts";
+import {
+  bindAgentHome,
+  disableAgentHome,
+  postBoundAgentReport,
+} from "../../orchestration-v2/AgentHomeStore.ts";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import {
   OrchestratorCommandRejectedError,
@@ -204,6 +218,9 @@ const layerCoreSupport = (options: CoreSupportOptions = {}) => {
   );
 };
 
+const decodeInbox = Schema.decodeUnknownEffect(
+  Schema.Struct({ messages: Schema.Array(Schema.Struct({ id: Schema.String })) }),
+);
 const layerThreadServer = (options: CoreSupportOptions = {}) =>
   McpHttpServer.layerThreadToolkit.pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
@@ -215,6 +232,267 @@ const layerOrchestratorServer = (options: CoreSupportOptions = {}) =>
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provide(layerCoreSupport(options)),
   );
+
+it.effect(
+  "accepts reports only from authorized clients for the opted-in current Agent Home",
+  () => {
+    const shell = McpToolAccessTestkit.liveThreadShell(threadId, {
+      activeRunId: null,
+      runtimeMode: "full-access",
+    });
+    return Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      yield* fs.makeDirectory(stateDir, { recursive: true });
+      const database = path.join(stateDir, "statev2.sqlite");
+      if (!(yield* fs.exists(database))) yield* fs.writeFileString(database, "");
+      const inbox = yield* makeReconciler(stateDir);
+      const secrets = yield* ServerSecretStore.make;
+      let fencedThread = false;
+      const messaging = yield* makeMessaging({
+        resolveThreadFence: () =>
+          Effect.succeed({ fenced: fencedThread, reason: fencedThread ? "thread" : "open" }),
+      }).pipe(Effect.provideService(ServerSecretStore.ServerSecretStore, secrets));
+      const configureMcpHome = messaging.configure;
+      const first = yield* bindAgentHome({
+        stateDir,
+        slot: "ops",
+        chat: true,
+        threadId,
+        projectId: shell.projectId,
+        instanceId: shell.providerInstanceId,
+        name: "Ops",
+      });
+      const watch = (bindingId: string) =>
+        server
+          .callTool({ name: "t3_agent_inbox", arguments: { threadId, bindingId } })
+          .pipe(
+            Effect.provideService(
+              McpInvocationContext.McpInvocationContext,
+              clientScope("read-only"),
+            ),
+            Effect.provideService(McpSchema.McpServerClient, client),
+          );
+      const send = (
+        bindingId: string,
+        invocation = clientScope("approval-required"),
+        replyTo?: string,
+      ) =>
+        server
+          .callTool({
+            name: "t3_agent_post",
+            arguments: { threadId, bindingId, text: "Deployed", ...(replyTo ? { replyTo } : {}) },
+          })
+          .pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
+            Effect.provideService(McpSchema.McpServerClient, client),
+          );
+      yield* inbox.tick();
+      expect((yield* send(first.binding.id)).isError).toBe(true);
+      const unlinkLocal = yield* Effect.result(
+        configureMcpHome({
+          threadId,
+          change: { type: "disconnect", bindingId: first.binding.id },
+        }),
+      );
+      expect(unlinkLocal._tag).toBe("Failure");
+      expect(
+        (yield* messaging.send({
+          threadId,
+          bindingId: first.binding.id,
+          text: "Check local",
+          creationSource: "mobile",
+          webhookId: null,
+        })).delivery,
+      ).toBe("inbox");
+      yield* postBoundAgentReport({
+        stateDir,
+        bindingId: first.binding.id,
+        text: "Local",
+      });
+      yield* inbox.tick();
+      yield* disableAgentHome({ stateDir, bindingId: first.binding.id });
+      yield* inbox.tick();
+      fencedThread = true;
+      expect(
+        (yield* Effect.result(
+          configureMcpHome({ threadId, change: { type: "connect", name: "Ops" } }),
+        ))._tag,
+      ).toBe("Failure");
+      fencedThread = false;
+      const second = yield* configureMcpHome({
+        threadId,
+        change: { type: "connect", name: "Ops", watch: true },
+      });
+      expect((yield* threads.getThreadShell(threadId))?.runtimeMode).toBe("approval-required");
+      expect((yield* watch(first.binding.id)).isError).toBe(true);
+      expect((yield* watch(second.bindingId)).structuredContent).toEqual({ messages: [] });
+      expect((yield* send(first.binding.id)).isError).toBe(true);
+      expect((yield* send(second.bindingId, clientScope("read-only"))).isError).toBe(true);
+      const message = {
+        threadId,
+        bindingId: second.bindingId,
+        creationSource: "web" as const,
+        webhookId: null,
+        text: "What shipped?",
+      };
+      fencedThread = true;
+      expect((yield* Effect.result(messaging.send(message)))._tag).toBe("Failure");
+      fencedThread = false;
+      expect((yield* messaging.send(message)).delivery).toBe("inbox");
+      const read = yield* server
+        .callTool({ name: "t3_thread_read", arguments: { threadId, view: "messages" } })
+        .pipe(
+          Effect.provideService(
+            McpInvocationContext.McpInvocationContext,
+            clientScope("approval-required"),
+          ),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+      expect(JSON.stringify(read.structuredContent)).toContain("What shipped?");
+      const pending = (yield* watch(second.bindingId)).structuredContent;
+      expect(pending).toEqual({
+        messages: [
+          { id: expect.stringContaining("home:message:" + second.bindingId), text: message.text },
+        ],
+      });
+      expect((yield* watch(second.bindingId)).structuredContent).toEqual(pending);
+      const replyTo = (yield* decodeInbox(pending)).messages[0]!.id;
+      expect((yield* send(second.bindingId, undefined, replyTo + "missing")).isError).toBe(true);
+      const sent = yield* send(second.bindingId, undefined, replyTo);
+      expect((yield* send(second.bindingId, undefined, replyTo)).structuredContent).toEqual(
+        sent.structuredContent,
+      );
+      expect((yield* watch(second.bindingId)).structuredContent).toEqual({ messages: [] });
+      expect(sent.structuredContent).toMatchObject({
+        delivered: true,
+        messageId: expect.stringContaining(`home:report:${second.bindingId}:`),
+      });
+      const received: unknown[] = [];
+      yield* HttpRouter.serve(
+        HttpRouter.add(
+          "POST",
+          "/hook",
+          Effect.gen(function* () {
+            const request = yield* HttpServerRequest.HttpServerRequest;
+            received.push({ key: request.headers.authorization, body: yield* request.json });
+            return HttpServerResponse.empty({ status: received.length === 1 ? 204 : 503 });
+          }),
+        ),
+        { disableListenLog: true, disableLogger: true },
+      ).pipe(Layer.build);
+      const port = new URL(HttpServer.formatAddress((yield* HttpServer.HttpServer).address)).port;
+      const bindingId = second.bindingId;
+      yield* configureMcpHome({
+        threadId,
+        change: {
+          type: "webhook",
+          bindingId,
+          endpoint: {
+            url: Redacted.make(`http://127.0.0.1:${port}/hook`),
+            key: Redacted.make("Authorization: Bearer test-only"),
+          },
+        },
+      });
+      const target = yield* threads.getThreadShell(threadId);
+      expect(JSON.stringify(target)).not.toContain("test-only");
+      expect(JSON.stringify(target)).not.toContain("/hook");
+      const webhookId = target!.hermesHome!.webhook!.id;
+      expect((yield* Effect.result(messaging.send(message)))._tag).toBe("Failure");
+      expect((yield* messaging.send({ ...message, webhookId, text: "What next?" })).delivery).toBe(
+        "notified",
+      );
+      expect(received).toEqual([
+        {
+          key: "Bearer test-only",
+          body: {
+            threadId,
+            bindingId,
+            text: "What next?",
+            messageId: expect.stringContaining("home:message:"),
+          },
+        },
+      ]);
+      expect((yield* messaging.send({ ...message, webhookId, text: "Try once" })).delivery).toBe(
+        "unconfirmed",
+      );
+      expect(received).toHaveLength(2);
+      expect((yield* watch(bindingId)).structuredContent).toEqual({ messages: [] });
+      yield* configureMcpHome({ threadId, change: { type: "webhook", bindingId, endpoint: null } });
+      expect((yield* secrets.get(`agent-home-hook-${webhookId}`))._tag).toBe("None");
+      const issueSetup = Effect.gen(function* () {
+        const result = yield* configureMcpHome({ threadId, change: { type: "setup", bindingId } });
+        if (!("setupCode" in result)) return yield* Effect.die("No setup code");
+        return Redacted.value(result.setupCode);
+      });
+      const register = (code: string, host = "api2.cursor.sh") =>
+        messaging
+          .register(code, `https://${host}/automations/webhook/sample`, "private-test-key")
+          .pipe(Effect.isSuccess);
+      const expired = yield* issueSetup;
+      yield* TestClock.adjust("16 minutes");
+      expect(yield* register(expired)).toBe(false);
+      const old = yield* issueSetup;
+      const fresh = yield* issueSetup;
+      expect(yield* register(old)).toBe(false);
+      expect(yield* register(fresh, "unrelated.example")).toBe(false);
+      expect(
+        yield* messaging
+          .register(fresh, "https://api2.cursor.sh/other", "test")
+          .pipe(Effect.isSuccess),
+      ).toBe(false);
+      fencedThread = true;
+      expect(yield* register(fresh)).toBe(false);
+      fencedThread = false;
+      expect(yield* register(fresh)).toBe(true);
+      const linked = yield* threads.getThreadShell(threadId);
+      expect(linked?.hermesHome?.webhook).toMatchObject({ host: "api2.cursor.sh", wakeOnly: true });
+      expect(JSON.stringify(linked)).not.toContain("private-test-key");
+      expect((yield* watch(bindingId)).structuredContent).toMatchObject({
+        messages: [{ text: "What next?" }, { text: "Try once" }],
+      });
+      yield* configureMcpHome({ threadId, change: { type: "webhook", bindingId, endpoint: null } });
+      expect(yield* register(fresh)).toBe(false);
+      const disconnectedCode = yield* issueSetup;
+      const disconnect = (bindingId: string) =>
+        configureMcpHome({ threadId, change: { type: "disconnect", bindingId } });
+      expect((yield* Effect.result(disconnect(first.binding.id)))._tag).toBe("Failure");
+      yield* disconnect(second.bindingId);
+      expect(yield* register(disconnectedCode)).toBe(false);
+      expect((yield* watch(second.bindingId)).isError).toBe(true);
+      expect((yield* Effect.result(messaging.send(message)))._tag).toBe("Failure");
+      expect((yield* send(second.bindingId)).isError).toBe(true);
+      const records = yield* threads.getThreadRecords(threadId, ["runs", "messages"]);
+      expect(records.runs).toHaveLength(0);
+      expect(records.messages.map((row) => [row.role, row.text])).toEqual([
+        ["user", "Check local"],
+        ["assistant", "Local"],
+        ["user", "What shipped?"],
+        ["assistant", "Deployed"],
+        ["user", "What next?"],
+        ["user", "Try once"],
+      ]);
+    }).pipe(
+      Effect.provide(
+        Layer.merge(McpHttpServer.layerThreadToolkit, McpHttpServer.layerOrchestratorToolkit).pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provideMerge(layerCoreSupport({ seedThreads: [shell] })),
+          Layer.provideMerge(NodeHttpServer.layerTest),
+          Layer.provideMerge(
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({
+                T3CODE_MCP_WEBHOOK_ALLOWED_HOSTS: "127.0.0.1,api2.cursor.sh",
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+  },
+);
 
 it.effect("checks capability through the production registration", () =>
   Effect.gen(function* () {

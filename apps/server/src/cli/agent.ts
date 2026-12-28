@@ -19,6 +19,7 @@ import {
   disableAgentHome,
   listAgentHomes,
   postAgentHomeReport,
+  postBoundAgentReport,
   type ListedAgentHome,
 } from "../orchestration-v2/AgentHomeStore.ts";
 import { baseDirFlag } from "./config.ts";
@@ -86,6 +87,12 @@ const agentBindCommand = Command.make("bind", {
   project: Flag.String("project").pipe(
     Flag.withDescription("Project ID currently owning the thread."),
   ),
+  chat: Flag.Boolean("chat").pipe(
+    Flag.withDefault(false),
+    Flag.withDescription(
+      "Let the bot read and answer messages here instead of starting provider turns.",
+    ),
+  ),
   instance: Flag.String("instance").pipe(
     Flag.withDescription("Provider instance ID assigned to the thread."),
   ),
@@ -98,6 +105,7 @@ const agentBindCommand = Command.make("bind", {
       const created = yield* bindAgentHome({
         stateDir,
         slot: flags.slot,
+        chat: flags.chat,
         name: flags.name,
         threadId: ThreadId.make(flags.thread.trim()),
         projectId: ProjectId.make(flags.project.trim()),
@@ -140,28 +148,50 @@ const agentListCommand = Command.make("list", {
   ),
 );
 
+const postReport = Effect.fn("cli.agent.postReport")(function* (
+  flags: { readonly binding: Option.Option<string>; readonly baseDir: Option.Option<string> },
+  text: string,
+) {
+  if (Option.isSome(flags.binding)) {
+    const { stateDir } = yield* resolveSettingsPaths(flags.baseDir);
+    return yield* postBoundAgentReport({
+      stateDir,
+      bindingId: flags.binding.value.trim(),
+      text,
+    });
+  }
+  const homeDir = Option.getOrUndefined(yield* envHomeDir)?.trim();
+  const channel = Option.getOrUndefined(yield* envHomeChannel)?.trim();
+  const bindingId = Option.getOrUndefined(yield* envHomeBinding)?.trim();
+  if (!homeDir || !channel || !bindingId) {
+    return yield* new AgentHomeStoreError({
+      detail:
+        "Set P3_HOME_DIR, P3_HOME_CHANNEL, and P3_HOME_BINDING from `t3 agent bind` before posting.",
+    });
+  }
+  return yield* postAgentHomeReport({ homeDir, channel, bindingId, text });
+});
+
 const agentPostCommand = Command.make("post", {
+  baseDir: baseDirFlag,
+  binding: Flag.String("binding").pipe(
+    Flag.withDescription(
+      "Post to this active binding on the local host instead of reading P3_HOME_*.",
+    ),
+    Flag.optional,
+  ),
   message: Argument.String("message").pipe(
     Argument.withDescription("Report text to queue, or `-` to read from stdin."),
   ),
   json: jsonFlag,
 }).pipe(
   Command.withDescription(
-    "Queue a proactive report into the Agent Home configured by P3_HOME_DIR, P3_HOME_CHANNEL, and P3_HOME_BINDING.",
+    "Queue a report with --binding or the P3_HOME_DIR, P3_HOME_CHANNEL and P3_HOME_BINDING environment variables.",
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
-      const homeDir = Option.getOrUndefined(yield* envHomeDir)?.trim();
-      const channel = Option.getOrUndefined(yield* envHomeChannel)?.trim();
-      const bindingId = Option.getOrUndefined(yield* envHomeBinding)?.trim();
-      if (!homeDir || !channel || !bindingId) {
-        return yield* new AgentHomeStoreError({
-          detail:
-            "Set P3_HOME_DIR, P3_HOME_CHANNEL, and P3_HOME_BINDING from `t3 agent bind` before posting.",
-        });
-      }
       const text = yield* readMessageArgument(flags.message);
-      const posted = yield* postAgentHomeReport({ homeDir, channel, bindingId, text });
+      const posted = yield* postReport(flags, text);
       if (flags.json) {
         yield* Console.log(
           yield* encodeJson({

@@ -8,6 +8,14 @@ export function createMcpAppEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
   return {
+    sendAgentMessage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:agent-home:send",
+      tag: WS_METHODS.agentHomeSend,
+    }),
+    configureAgentHome: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:agent-home:configure",
+      tag: WS_METHODS.agentHomeConfigure,
+    }),
     callTool: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:mcp-apps:call-tool",
       tag: WS_METHODS.mcpAppsCallTool,

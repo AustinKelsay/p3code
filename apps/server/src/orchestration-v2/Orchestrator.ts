@@ -9110,6 +9110,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
         : undefined,
     );
+    if (
+      projection.thread.hermesHome?.chat &&
+      command.createdBy === "user" &&
+      (command.creationSource === "web" || command.creationSource === "mobile")
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Use the connected bot composer to message this Agent Home.",
+      });
+    }
     // An answer declined as a steer comes back as a follow-up of its stored message.
     const askedOn =
       options?.askingProviderThreadId ??
@@ -20124,6 +20135,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           });
         if (!thread || thread.deletedAt)
           return yield* refuseHome("Home thread not found or deleted");
+        if (thread.hermesHome && command.chat !== thread.hermesHome.chat) {
+          return yield* refuseHome("Home uses a different connection type");
+        }
         // First bind enforces project ownership; adopting an already-bound legacy Home
         // allows threads that were moved between local projects before upgrading.
         if (
@@ -20181,13 +20195,50 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             }
           }
         }
+        if (action.type === "send" && !thread.hermesHome?.chat)
+          return yield* refuseHome("Home chat is not enabled");
+        if (action.type === "webhook" && thread.hermesHome?.chat !== "mcp") {
+          return yield* refuseHome("Home is not connected to MCP");
+        }
+        if (
+          action.type === "webhook" &&
+          (thread.hermesHome?.webhook?.id ?? null) !== action.previousId
+        )
+          return yield* refuseHome("The webhook has changed");
+        if (
+          action.type === "send" &&
+          (thread.hermesHome?.webhook?.id ?? null) !== action.webhookId
+        ) {
+          return yield* refuseHome(
+            "The bot connection changed. Check the recipient and try again.",
+          );
+        }
         if (action.type === "deliver" && !thread.hermesHome) {
           return yield* refuseHome("Home thread is no longer bound");
+        }
+        // Apply both changes in one dispatch so a refused connection never changes the thread's mode.
+        const supervise = action.type === "bind" && action.watch && command.chat === "mcp";
+        if (supervise && thread.runtimeMode !== "approval-required") {
+          const shell = yield* projectionStore
+            .getThreadShell(threadId)
+            .pipe(mapDispatchError(command));
+          if (shell?.activeRunId) return yield* refuseHome("Wait for the active turn to finish");
+          yield* dispatchThreadMutation(
+            {
+              type: "thread.runtime-mode.set",
+              commandId: command.commandId,
+              threadId,
+              runtimeMode: "approval-required",
+            },
+            events,
+            effects,
+          );
         }
         const emitEvent = emit(events, command);
         const common = { threadId, providerInstanceId: instanceId, occurredAt: now };
         const effectiveBindingId = bindingId ?? thread.hermesHome?.bindingId;
         const effectiveSlot = slot ?? thread.hermesHome?.slot;
+        const webhook = action.type === "webhook" ? action.webhook : thread.hermesHome?.webhook;
         const hermesHome =
           action.type === "unbind"
             ? undefined
@@ -20200,20 +20251,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     : (thread.hermesHome?.deliveredAt ?? null),
                 ...(effectiveBindingId !== undefined ? { bindingId: effectiveBindingId } : {}),
                 ...(effectiveSlot !== undefined ? { slot: effectiveSlot } : {}),
+                ...(supervise || thread.hermesHome?.watch ? { watch: true as const } : {}),
+                ...(command.chat ? { chat: command.chat } : {}),
+                ...(webhook ? { webhook } : {}),
               };
         yield* emitEvent({
           ...common,
           type: "thread.metadata-updated",
           payload: {
             ...thread,
+            runtimeMode: supervise ? "approval-required" : thread.runtimeMode,
             hermesHome,
             updatedAt: now,
-            ...(action.type === "deliver"
+            ...(action.type === "deliver" || action.type === "send"
               ? { settledAt: null, settledOverride: null, unsettledAt: now }
               : {}),
           },
         });
-        if (action.type !== "deliver") break;
+        if (action.type !== "deliver" && action.type !== "send") break;
         // A report is already an answer. It must neither create a run nor finish an active one.
         const messageId = MessageId.make(command.commandId);
         const body = {
@@ -20230,9 +20285,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           payload: {
             ...body,
             id: messageId,
-            createdBy: "agent",
-            creationSource: "server",
-            role: "assistant",
+            createdBy: action.type === "send" ? "user" : "agent",
+            creationSource: action.type === "send" ? action.creationSource : "server",
+            role: action.type === "send" ? "user" : "assistant",
             createdAt: now,
             attachments: [],
           },
@@ -20242,13 +20297,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           type: "turn-item.updated",
           payload: {
             ...body,
-            type: "assistant_message",
+            ...(action.type === "send"
+              ? {
+                  type: "user_message" as const,
+                  createdBy: "user" as const,
+                  creationSource: action.creationSource,
+                  inputIntent: "turn_start" as const,
+                  attachments: [],
+                }
+              : { type: "assistant_message" as const, phase: "final_answer" as const }),
             messageId,
             id: TurnItemId.make(command.commandId),
             status: "completed",
             startedAt: now,
             completedAt: now,
-            title: null,
+            title: action.type === "deliver" && command.chat ? command.name : null,
             ordinal: yield* nextTurnItemOrdinal({ thread }),
             providerThreadId: null,
             providerTurnId: null,

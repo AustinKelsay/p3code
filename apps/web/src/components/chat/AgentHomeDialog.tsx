@@ -1,5 +1,16 @@
+import { isTailscaleHttpsEndpoint } from "@t3tools/client-runtime/environment-access";
+import { isLocalEnvironmentDisabled } from "~/localEnvironment";
+import { desktopNetworkAccessStateAtom } from "~/state/desktopNetworkAccess";
+import { useEnvironmentQuery } from "~/state/query";
 import { useAtomValue } from "@effect/atom-react";
 import {
+  agentHomeMcpUrl,
+  agentWebhookChange,
+  agentHomeReadCommand,
+  agentHomeReportCommand,
+  agentHomeSetupOptions,
+  prepareAgentHomeSetup,
+  suggestedAgentName,
   agentHomePauseReason,
   agentHomeStatusSummary,
   buildAgentHomeBindCommand,
@@ -11,15 +22,35 @@ import {
 } from "@t3tools/client-runtime/state/agent-home";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT, useMessages } from "gt-react";
-import { BotIcon, ChevronRightIcon, LockIcon } from "lucide-react";
+import {
+  CheckIcon,
+  CopyIcon,
+  TerminalIcon,
+  CloudIcon,
+  BotIcon,
+  ChevronRightIcon,
+  LockIcon,
+} from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
+import { useCloudLinkState } from "~/cloud/cloudLinkState";
+import { mcpAppEnvironment } from "~/state/mcpApps";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { usePrimarySettings } from "~/hooks/useSettings";
 import { brandProviderInstanceEntries, deriveProviderInstanceEntries } from "~/providerInstances";
-import { useEnvironmentConnected, useEnvironmentLabel } from "~/state/environments";
+import {
+  usePrimaryEnvironment,
+  useEnvironmentHttpBaseUrl,
+  useRelayEnvironmentDiscovery,
+  useEnvironmentConnected,
+  useEnvironmentLabel,
+} from "~/state/environments";
 import { useQuietThreadShell } from "~/state/entities";
 import { resolveThreadFenceInSnapshot, useFencingSnapshot } from "~/state/fencing";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "~/state/server";
+import { useCopyToClipboard, namedClipboardTarget } from "~/hooks/useCopyToClipboard";
+import { MCP_APPS } from "../mcp/mcpApps";
+import { DiscoveryList, DiscoveryListRow } from "../ui/discovery-list";
 import { CommandBlock } from "../CommandBlock";
 import { DialogWindow } from "../DialogWindow";
 import { Badge } from "../ui/badge";
@@ -65,6 +96,198 @@ function Disclosure({ label, children }: { label: string; children: ReactNode })
   );
 }
 
+function Webhook({
+  threadRef,
+  bindingId,
+  host,
+}: {
+  threadRef: ScopedThreadRef;
+  bindingId: string;
+  host: string | undefined;
+}) {
+  const gt = useGT();
+  const configure = useAtomCommand(mcpAppEnvironment.configureAgentHome);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const formId = useId();
+  const submit = async (form: HTMLFormElement) => {
+    if (busy) return;
+    const fields = new FormData(form);
+    setBusy(true);
+    const result = await configure({
+      environmentId: threadRef.environmentId,
+      input: {
+        threadId: threadRef.threadId,
+        change: host
+          ? { type: "webhook", bindingId, endpoint: null }
+          : agentWebhookChange(bindingId, String(fields.get("url")), String(fields.get("key"))),
+      },
+    });
+    setBusy(false);
+    setFailed(result._tag !== "Success");
+    if (result._tag === "Success") form.reset();
+  };
+  return (
+    <div className="border-t pt-3 text-sm">
+      <Disclosure label={host ? gt`Webhook · ${{ host }}` : gt`Add webhook`}>
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit(e.currentTarget);
+          }}
+        >
+          {!host && (
+            <>
+              <p className="text-sm text-muted-foreground">{gt`Paste the webhook URL from your bot’s routine.`}</p>
+              <div className="space-y-1.5">
+                <Label htmlFor={formId}>{gt`Webhook URL`}</Label>
+                <Input
+                  id={formId}
+                  name="url"
+                  type="url"
+                  dir="ltr"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="https://…"
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor={formId + "-key"}>{gt`Bearer key`}</Label>
+                <Input
+                  id={formId + "-key"}
+                  name="key"
+                  type="password"
+                  dir="ltr"
+                  autoComplete="new-password"
+                  placeholder={gt`Leave blank if the webhook needs no key.`}
+                />
+              </div>
+            </>
+          )}
+          {failed && (
+            <p
+              role="alert"
+              className="text-sm text-destructive"
+            >{gt`Check the webhook URL and try again.`}</p>
+          )}
+          <Button type="submit" disabled={busy} variant={host ? "outline" : "default"}>
+            {host ? gt`Remove webhook` : gt`Save`}
+          </Button>
+        </form>
+      </Disclosure>
+    </div>
+  );
+}
+
+function ConnectApp({
+  threadRef,
+  name,
+  bindingId,
+  watch,
+}: {
+  threadRef: ScopedThreadRef;
+  watch: boolean;
+  name: string;
+  bindingId: string | undefined;
+}) {
+  const configure = useAtomCommand(mcpAppEnvironment.configureAgentHome);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const host = useCloudLinkState(threadRef.environmentId).data?.tunnelHostname;
+  const gt = useGT();
+  const m = useMessages();
+  const primary = usePrimaryEnvironment();
+  const network = useEnvironmentQuery(
+    window.desktopBridge &&
+      !isLocalEnvironmentDisabled() &&
+      primary?.environmentId === threadRef.environmentId
+      ? desktopNetworkAccessStateAtom
+      : null,
+    m,
+  );
+  const tailnet = network.data?.advertisedEndpoints.find(
+    (endpoint) => isTailscaleHttpsEndpoint(endpoint) && endpoint.status === "available",
+  )?.httpBaseUrl;
+  const base = useEnvironmentHttpBaseUrl(threadRef.environmentId);
+  const relay = useRelayEnvironmentDiscovery().environments.get(threadRef.environmentId)
+    ?.environment.endpoint.httpBaseUrl;
+  const [address, setAddress] = useState<string | null>(null);
+  const suggested =
+    (watch ? agentHomeMcpUrl(tailnet) : null) ??
+    agentHomeMcpUrl(relay) ??
+    (host ? agentHomeMcpUrl("https://" + host) : null) ??
+    agentHomeMcpUrl(base) ??
+    agentHomeMcpUrl(tailnet) ??
+    "";
+  const url = address ?? suggested;
+  const valid = agentHomeMcpUrl(url) !== null;
+  const { copyToClipboard, isCopied } = useCopyToClipboard({
+    target: namedClipboardTarget(gt`Copy setup message`),
+  });
+  const copy = async () => {
+    if (!valid || busy) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      const message = await prepareAgentHomeSetup(
+        { threadId: threadRef.threadId, name, bindingId, url, watch },
+        async (change) => {
+          const result = await configure({
+            environmentId: threadRef.environmentId,
+            input: { threadId: threadRef.threadId, change },
+          });
+          return result._tag === "Success" ? result.value : null;
+        },
+      );
+      if (message) await copyToClipboard(message, undefined);
+      else setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const id = useId();
+  const addressField = (
+    <div className="space-y-2">
+      <Label htmlFor={id}>{gt`MCP server URL`}</Label>
+      <Input
+        id={id}
+        dir="ltr"
+        type="url"
+        value={url}
+        onChange={(e) => setAddress(e.target.value)}
+        placeholder="https://…/mcp"
+      />
+    </div>
+  );
+  return (
+    <div className="space-y-3">
+      {(!watch || !suggested) && addressField}
+      <p className="text-sm text-muted-foreground">
+        {valid
+          ? watch
+            ? gt`Paste into Grok Bot within 15 minutes. Approve Supervised access and the private routine for automatic replies.`
+            : gt`Paste this into your bot and approve access. Add a webhook in Manage Agent Home to notify it when you send.`
+          : gt`Enter this machine’s HTTPS address that your bot can reach.`}
+      </p>
+      {failed && (
+        <p
+          role="alert"
+          className="text-sm text-destructive"
+        >{gt`Check your connection. Bot chat requires an unfenced thread.`}</p>
+      )}
+      <div className="flex flex-wrap items-center gap-4">
+        <Button disabled={!valid || busy} onClick={copy}>
+          {isCopied ? <CheckIcon /> : <CopyIcon />}
+          {isCopied ? gt`Copied` : gt`Copy setup message`}
+        </Button>
+        {watch && suggested && <Disclosure label={gt`Advanced`}>{addressField}</Disclosure>}
+      </div>
+    </div>
+  );
+}
+
 function AgentHomeDialog({
   threadRef,
   onClose,
@@ -88,6 +311,13 @@ function AgentHomeDialog({
   const home = getAgentHome(thread);
   const pauseReason = agentHomePauseReason(agentHomeStatusSummary(thread));
 
+  const allowed = useAtomValue(
+    mcpAppEnvironment.configureAgentHome.permissionAtom(threadRef.environmentId),
+  );
+  const configure = useAtomCommand(mcpAppEnvironment.configureAgentHome);
+  const options = agentHomeSetupOptions(m).filter((option) => !option.mcp || allowed);
+  const [selected, setSelected] = useState<string | null>(null);
+  const choice = options.find((o) => o.id === selected);
   const initialName = home?.name ?? thread?.title ?? "Agent";
   const [name, setName] = useState(initialName);
   const [slot, setSlot] = useState<string | null>(home?.slot ?? null);
@@ -111,6 +341,48 @@ function AgentHomeDialog({
     );
   }
 
+  if (!home && !choice)
+    return (
+      <Dialog open onOpenChange={(open) => !open && onClose()}>
+        <DialogPopup>
+          <DialogHeader>
+            <DialogTitle>{gt`Add agent`}</DialogTitle>
+            <DialogDescription>{gt`Connect a bot to this thread for chat or reports.`}</DialogDescription>
+          </DialogHeader>
+          <DialogPanel>
+            <DiscoveryList>
+              {options.map((option) => {
+                const logo = MCP_APPS.find((app) => app.id === option.id)?.logo;
+                return (
+                  <DiscoveryListRow
+                    key={option.id}
+                    title={option.name}
+                    icon={
+                      logo ? (
+                        <img src={logo} className="size-7 rounded-lg" alt="" />
+                      ) : option.mcp ? (
+                        <CloudIcon className="size-7 text-muted-foreground" />
+                      ) : (
+                        <TerminalIcon className="size-7 text-muted-foreground" />
+                      )
+                    }
+                    description={option.mcp ? gt`Connect with MCP` : gt`Run a local command`}
+                    action={
+                      <ChevronRightIcon aria-hidden className="size-4 text-muted-foreground" />
+                    }
+                    onClick={() => {
+                      setSelected(option.id);
+                      setName(suggestedAgentName(option.id, thread.title));
+                      setSlot(null);
+                    }}
+                  />
+                );
+              })}
+            </DiscoveryList>
+          </DialogPanel>
+        </DialogPopup>
+      </Dialog>
+    );
   const trimmedBaseDir = baseDir.trim() || undefined;
   const entries = deriveProviderInstanceEntries(providers);
   const instanceId = home?.instanceId ?? thread.providerInstanceId;
@@ -139,7 +411,15 @@ function AgentHomeDialog({
       bindingId: home.bindingId,
       baseDir: trimmedBaseDir,
     });
-  const testReport = (
+  const testReport = home?.bindingId ? (
+    <div className="space-y-2">
+      <p className="text-sm text-muted-foreground">{gt`Pipe text or Markdown into this command on the host.`}</p>
+      <CommandBlock wrap command={agentHomeReportCommand(home.bindingId, trimmedBaseDir)} />
+      <Disclosure label={gt`Send a test report`}>
+        <CommandBlock wrap command={buildAgentHomePostCommand(home.bindingId, trimmedBaseDir)} />
+      </Disclosure>
+    </div>
+  ) : (
     <div className="space-y-2">
       <p className="text-sm text-muted-foreground">
         {gt`Export the three variables from t3 agent bind in your bot’s environment, then run this command.`}
@@ -152,20 +432,33 @@ function AgentHomeDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogPopup>
         <DialogHeader>
-          <DialogTitle>{home ? gt`Manage Agent Home` : gt`Set up Agent Home`}</DialogTitle>
-          {!home && (
+          <DialogTitle>
+            {home ? gt`Manage Agent Home` : choice?.id === "grok-bot" ? choice.name : gt`Add agent`}
+          </DialogTitle>
+          {!home && choice?.id !== "grok-bot" && (
             <DialogDescription>
-              {gt`Get reports from your bot in this thread. Your replies still use the same provider.`}
+              {choice?.mcp
+                ? gt`Chat directly with your bot. MCP clients with write access can reply here.`
+                : choice?.id === "local"
+                  ? gt`Your bot reads messages when it checks this thread.`
+                  : gt`Get reports from your bot in this thread. Your replies still use the same provider.`}
             </DialogDescription>
           )}
         </DialogHeader>
         <DialogPanel>
           <div className="space-y-1.5">
+            {!home && (
+              <div className="truncate text-sm font-medium" dir="auto">
+                {thread.title}
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-2 empty:hidden" role="status">
               {home && <bdi className="wrap-anywhere text-sm font-medium">{home.name}</bdi>}
               {home &&
-                (pauseReason ? (
+                (pauseReason || (home.chat && isFenced) ? (
                   <Badge variant="warning">{gt`Reports paused`}</Badge>
+                ) : connected && home.chat && !home.deliveredAt ? (
+                  <Badge variant="secondary">{gt`Waiting for first reply`}</Badge>
                 ) : connected ? (
                   <Badge variant="success">{gt`Active`}</Badge>
                 ) : (
@@ -179,7 +472,9 @@ function AgentHomeDialog({
               )}
             </div>
             <div className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
-              {provider ? (
+              {home?.chat === "mcp" || (!home && choice?.mcp) ? (
+                <BotIcon aria-hidden className="size-3.5" />
+              ) : provider ? (
                 <ProviderInstanceIcon
                   driverKind={provider.driverKind}
                   displayName={provider.displayName}
@@ -191,7 +486,13 @@ function AgentHomeDialog({
               ) : (
                 <BotIcon aria-hidden className="size-3.5" />
               )}
-              <bdi className="wrap-anywhere">{provider?.displayName ?? instanceId}</bdi>
+              <bdi className="wrap-anywhere">
+                {home?.chat === "mcp" || (!home && choice?.mcp)
+                  ? "MCP"
+                  : home?.chat === "local" || choice?.id === "local"
+                    ? gt`Other local bot`
+                    : (provider?.displayName ?? instanceId)}
+              </bdi>
               {machine && (
                 <>
                   · <bdi className="wrap-anywhere">{machine}</bdi>
@@ -210,11 +511,78 @@ function AgentHomeDialog({
               </div>
             )}
           </div>
-          {home ? (
+          {(home ? home.chat === "mcp" : choice?.mcp) ? (
+            !allowed ? (
+              <p className="text-sm text-muted-foreground">{gt`You don’t have permission to manage connections.`}</p>
+            ) : (
+              <>
+                {!home && choice?.id !== "grok-bot" && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor={formId}>{gt`Sidebar name`}</Label>
+                    <Input
+                      id={formId}
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder={thread.title}
+                    />
+                  </div>
+                )}
+                {isFenced ? (
+                  <p className="text-sm text-muted-foreground">{gt`Use an unfenced thread for bot chat.`}</p>
+                ) : (
+                  !pauseReason &&
+                  !home?.webhook?.wakeOnly && (
+                    <ConnectApp
+                      watch={home ? !!home.watch && !home.webhook : choice?.id === "grok-bot"}
+                      threadRef={threadRef}
+                      bindingId={home?.bindingId}
+                      name={home?.name ?? agentName}
+                    />
+                  )
+                )}
+                {home?.bindingId && (
+                  <Webhook
+                    key={home.webhook?.id ?? home.bindingId}
+                    bindingId={home.bindingId}
+                    host={home.webhook?.host}
+                    threadRef={threadRef}
+                  />
+                )}
+                {home?.bindingId && (
+                  <div className="border-t pt-3 text-sm">
+                    <Disclosure label={gt`Disconnect Agent Home`}>
+                      <Button
+                        variant="outline"
+                        onClick={async () => {
+                          if (!home.bindingId) return;
+                          const result = await configure({
+                            environmentId: threadRef.environmentId,
+                            input: {
+                              threadId: thread.id,
+                              change: { type: "disconnect", bindingId: home.bindingId },
+                            },
+                          });
+                          if (result._tag === "Success") onClose();
+                        }}
+                      >{gt`Disconnect`}</Button>
+                    </Disclosure>
+                  </div>
+                )}
+              </>
+            )
+          ) : home ? (
             <>
+              {home.chat === "local" && !pauseReason && (
+                <div className="space-y-1.5">
+                  <h3 className="text-sm font-medium">{gt`Read messages`}</h3>
+                  <CommandBlock wrap command={agentHomeReadCommand(thread.id, trimmedBaseDir)} />
+                </div>
+              )}
               {!pauseReason && (
                 <div className="space-y-1.5">
-                  <h3 className="text-sm font-medium">{gt`Send a test report`}</h3>
+                  <h3 className="text-sm font-medium">
+                    {home.bindingId ? gt`Local reports` : gt`Send a test report`}
+                  </h3>
                   {testReport}
                 </div>
               )}
@@ -273,10 +641,11 @@ function AgentHomeDialog({
                 </div>
               </div>
               <div className="space-y-2">
-                <h3 className="text-sm font-medium">{gt`Run on the machine that hosts your bot`}</h3>
+                <h3 className="text-sm font-medium">{gt`Run once on the P3 host`}</h3>
                 <CommandBlock
                   wrap
                   command={buildAgentHomeBindCommand({
+                    chat: choice?.id === "local",
                     slot: slot?.trim() || defaultSlot,
                     name: agentName,
                     threadId: thread.id,
@@ -287,13 +656,11 @@ function AgentHomeDialog({
                 />
                 <p className="text-xs text-muted-foreground">{gt`This window updates when the thread is linked.`}</p>
               </div>
-              <div className="text-sm">
-                <Disclosure label={gt`Send a test report`}>{testReport}</Disclosure>
-              </div>
             </>
           )}
         </DialogPanel>
         <DialogFooter variant="bare">
+          {!home && <Button variant="ghost" onClick={() => setSelected(null)}>{gt`Back`}</Button>}
           <Button variant="outline" onClick={onClose}>{gt`Done`}</Button>
         </DialogFooter>
       </DialogPopup>

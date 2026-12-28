@@ -2268,7 +2268,7 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
     >
       {isAgentHomeReport(message.projectedItem?.item) ? (
         <Text className="mb-1 font-t3-medium text-xs text-foreground-muted">
-          {m(msg("Agent report"))}
+          {message.projectedItem?.item.title ?? m(msg("Agent report"))}
         </Text>
       ) : null}
       {renderedText.trim().length > 0 ? (
