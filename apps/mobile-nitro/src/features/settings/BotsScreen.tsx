@@ -5,6 +5,7 @@ import { msg } from "gt-i18n";
 import { useState } from "react";
 import { View } from "nitro-ui-renderer";
 import { useMessages } from "../../i18n/messages.ts";
+import { environmentPresentations } from "../../state/environments.ts";
 import { useThreadSearch } from "../../state/threadList.ts";
 import { environmentProjects, environmentThreadShells } from "../../state/threads.ts";
 import { GroupedSection } from "../../ui/Grouped.tsx";
@@ -20,7 +21,9 @@ const botThreadsAtom = quietThreadShellList(environmentThreadShells.threadShells
 export function BotsScreen() {
   const theme = useTheme();
   const m = useMessages();
-  const { selectedTargets, selectedProjectKey, projectGroups } = useSettingsScopeFilter();
+  const environments = useAtomValue(environmentPresentations.presentationsAtom);
+  const { selectedTargets, selectedIds, selectedProjectKey, projectGroups } =
+    useSettingsScopeFilter();
   const threads = useAtomValue(botThreadsAtom);
   const projects = useAtomValue(environmentProjects.projectsAtom);
   const [query, setQuery] = useState<string | null>(null);
@@ -34,7 +37,12 @@ export function BotsScreen() {
   useThreadSearch(adding ? selectedTargets.map((e) => e.environmentId) : [], query ?? "", {
     titlesOnly: true,
   });
-  const rows = agentSettingsRows(threads, selectedTargets, projects, members, query, m);
+  const rows = agentSettingsRows(
+    threads,
+    { environments, selectedIds, projects, members },
+    query,
+    m,
+  );
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
       <NavigationBar
@@ -63,12 +71,13 @@ export function BotsScreen() {
               : m(msg("Start a thread first, then come back to connect your bot."))}
           </Note>
         ) : null}
-        {rows.map(({ key, title, detail, thread }) => (
+        {rows.map(({ key, title, detail, thread, ready }) => (
           <GroupedSection key={key}>
             <ActionRow
               icon={adding ? "text.bubble" : "bubble.left.and.bubble.right"}
               title={title}
               line={detail}
+              disabled={!ready}
               onPress={() => {
                 dismissKeyboard();
                 setQuery(null);

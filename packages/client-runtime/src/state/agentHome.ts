@@ -4,6 +4,8 @@ import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { AgentHomeConfiguration, AgentHomeConfigured } from "@t3tools/contracts/rpc";
 import type { AgentHome } from "@t3tools/contracts/orchestrationV2";
+import type { EnvironmentPresentation } from "../connection/presentation.ts";
+import { supportsSharedSettingsSync } from "./sharedSettings.ts";
 import type { EnvironmentProject, EnvironmentThreadShell } from "./shell.ts";
 import { filterSearchableThreads, threadTitleMatchesQuery } from "./threadSearch.ts";
 import { hasUnseenCompletion, type ThreadUnseenCompletionInput } from "./threadStatus.ts";
@@ -233,31 +235,52 @@ export const agentHomeSearchTerms = [
 
 export function agentSettingsRows(
   threads: readonly EnvironmentThreadShell[],
-  environments: readonly { environmentId: EnvironmentId; label: string }[],
-  projects: readonly Pick<EnvironmentProject, "environmentId" | "id" | "title">[],
-  projectScope: readonly Pick<EnvironmentProject, "environmentId" | "id">[] | null,
+  scope: {
+    environments: ReadonlyMap<EnvironmentId, EnvironmentPresentation>;
+    selectedIds?: ReadonlySet<EnvironmentId> | null;
+    projects: readonly Pick<EnvironmentProject, "environmentId" | "id" | "title">[];
+    members: readonly Pick<EnvironmentProject, "environmentId" | "id">[] | null;
+  },
   query: string | null,
   m: M,
 ) {
-  const labels = new Map(environments.map((e) => [e.environmentId, e.label]));
+  const { environments, selectedIds, projects, members } = scope;
   const key = (p: Pick<EnvironmentProject, "environmentId" | "id">) => `${p.environmentId}:${p.id}`;
   const names = new Map(projects.map((p) => [key(p), p.title]));
-  const allowed = projectScope && new Set(projectScope.map(key));
+  const allowed = members && new Set(members.map(key));
   const candidates =
     query === null
       ? threads.filter(isAgentHomeThread)
       : filterSearchableThreads(threads).filter((thread) => !isAgentHomeThread(thread));
   return candidates
     .flatMap((thread) => {
-      const machine = labels.get(thread.environmentId);
+      const environment = environments.get(thread.environmentId);
+      if (!environment || (selectedIds && !selectedIds.has(thread.environmentId))) return [];
+      const connected = environment.connection.phase === "connected";
+      const ready = supportsSharedSettingsSync(environment);
+      if (query !== null && !ready) return [];
       const projectKey = `${thread.environmentId}:${thread.projectId}`;
-      if (!machine || (allowed && !allowed.has(projectKey))) return [];
+      if (allowed && !allowed.has(projectKey)) return [];
       const home = getAgentHome(thread);
       const title = thread.title.trim() || m(msg("Untitled thread"));
-      const detail = [machine, names.get(projectKey), home && title].filter(Boolean).join(" · ");
+      const detail = [
+        !connected && m(msg("Offline")),
+        environment.entry.target.label,
+        names.get(projectKey),
+        home && title,
+      ]
+        .filter(Boolean)
+        .join(" · ");
       if (query && !threadTitleMatchesQuery(`${title} ${detail}`, query)) return [];
       return [
-        { key: `${thread.environmentId}:${thread.id}`, title: home?.name ?? title, detail, thread },
+        {
+          key: `${thread.environmentId}:${thread.id}`,
+          title: home?.name ?? title,
+          detail,
+          thread,
+          connected,
+          ready,
+        },
       ];
     })
     .sort((a, b) =>

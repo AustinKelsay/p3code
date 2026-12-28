@@ -3,6 +3,7 @@ import { agentSettingsRows } from "@t3tools/client-runtime/state/agent-home";
 import { useGT, useMessages } from "gt-react";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
+import { cn } from "../../lib/utils";
 import { useDestinationThreadShells, useProjects } from "../../state/entities";
 import { useThreadSearch } from "../../state/queries";
 import { textDirection } from "../../textDirection";
@@ -25,7 +26,7 @@ export function BotsSettings() {
   const gt = useGT();
   const m = useMessages();
   const setting = useSearchableSetting();
-  const { scope, connectedEnvironments } = useSettingsScope();
+  const { scope, environments, connectedEnvironments } = useSettingsScope();
   const projects = useProjects();
   const threads = useDestinationThreadShells(true);
   const [open, setOpen] = useState(false);
@@ -34,10 +35,15 @@ export function BotsSettings() {
   useThreadSearch(open ? connectedEnvironments.map((e) => e.environmentId) : [], query, {
     titlesOnly: true,
   });
-  const homes = agentSettingsRows(threads, connectedEnvironments, projects, members, null, m);
-  const rows = open
-    ? agentSettingsRows(threads, connectedEnvironments, projects, members, query, m)
-    : [];
+  const selection = {
+    environments: new Map(
+      environments.map((environment) => [environment.environmentId, environment]),
+    ),
+    projects,
+    members,
+  };
+  const homes = agentSettingsRows(threads, selection, null, m);
+  const rows = open ? agentSettingsRows(threads, selection, query, m) : [];
   const items = rows.map((row) => row.key);
   const changeOpen = (next: boolean) => {
     setOpen(next);
@@ -102,15 +108,28 @@ export function BotsSettings() {
           </Combobox>
         }
       >
-        {homes.map(({ key, thread, title, detail }) => (
+        {homes.map(({ key, thread, title, detail, connected, ready }) => (
           <SettingsRow
             key={key}
-            title={title}
+            title={
+              <span className="flex items-center gap-2">
+                <span
+                  role="img"
+                  aria-label={connected ? gt`Connected` : gt`Offline`}
+                  className={cn(
+                    "size-1.5 shrink-0 rounded-full",
+                    connected ? "bg-success" : "bg-muted-foreground",
+                  )}
+                />
+                <bdi>{title}</bdi>
+              </span>
+            }
             description={detail}
             control={
               <Button
                 variant="outline"
                 size="sm"
+                disabled={!ready}
                 onClick={() => openAgentHomeDialog(scopeThreadRef(thread.environmentId, thread.id))}
               >
                 {gt`Manage`}

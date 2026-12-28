@@ -465,7 +465,6 @@ function settingsSections(input: {
           id: "bots",
           icon: "bubble.left.and.bubble.right",
           title: m(msg("Bots")),
-          disabled: noServer,
           terms: [msg("Add agent"), msg("Manage Agent Home"), ...agentHomeSearchTerms],
           open: openPage("Bots"),
         },

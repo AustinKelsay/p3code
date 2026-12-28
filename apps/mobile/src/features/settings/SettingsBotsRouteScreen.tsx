@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { LegendList } from "@legendapp/list/react-native";
 import { agentSettingsRows } from "@t3tools/client-runtime/state/agent-home";
 import { useGT, useMessages } from "gt-react-native";
@@ -10,6 +11,7 @@ import { SearchField } from "../../components/ui/SearchField";
 import { cn } from "../../lib/cn";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useDestinationThreadShells, useProjects } from "../../state/entities";
+import { environmentPresentations } from "../../state/presentation";
 import { useThreadSearch } from "../../state/queries";
 import { openAgentHomeCommandPrompt } from "../threads/agentHomePrompt";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
@@ -19,7 +21,9 @@ import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 export function SettingsBotsRouteScreen() {
   const gt = useGT();
   const m = useMessages();
-  const { selectedTargets, selectedProjectKey, projectGroups } = useSettingsEnvironmentFilter();
+  const environments = useAtomValue(environmentPresentations.presentationsAtom);
+  const { selectedTargets, selectedIds, selectedProjectKey, projectGroups } =
+    useSettingsEnvironmentFilter();
   const menu = useSettingsEnvironmentMenu();
   const insets = useSafeAreaInsets();
   const threads = useDestinationThreadShells();
@@ -37,7 +41,12 @@ export function SettingsBotsRouteScreen() {
   useThreadSearch(adding ? selectedTargets.map((e) => e.environmentId) : [], query ?? "", {
     titlesOnly: true,
   });
-  const rows = agentSettingsRows(threads, selectedTargets, projects, members, query, m);
+  const rows = agentSettingsRows(
+    threads,
+    { environments, selectedIds, projects, members },
+    query,
+    m,
+  );
   return (
     <SettingsScreen
       title={gt`Bots`}
@@ -103,9 +112,12 @@ export function SettingsBotsRouteScreen() {
             className={cn(
               index === 0 ? "rounded-t-2xl" : "border-t border-border-subtle",
               index === rows.length - 1 && "rounded-b-2xl",
+              !item.ready && "opacity-100",
             )}
+            titleClassName={item.ready ? "text-foreground" : "text-foreground-muted"}
             title={item.title}
             subtitle={item.detail}
+            disabled={!item.ready}
             onPress={() => {
               Keyboard.dismiss();
               setQuery(null);
