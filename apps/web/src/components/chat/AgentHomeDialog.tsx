@@ -284,24 +284,26 @@ function ConnectApp({
     setFailed(null);
     try {
       const threadId = await destination();
-      if (!threadId) return;
-      const message = await prepareAgentHomeSetup(
-        { threadId, name, bindingId: bindingId ?? createdBinding, url, watch },
-        async (change) => {
-          const result = await configure({
-            environmentId,
-            input: { threadId, change },
-          });
-          if (result._tag !== "Success") return null;
-          setCreatedBinding(result.value.bindingId);
-          return result.value;
-        },
-      );
-      if (message) await copyToClipboard(message, undefined);
-      else setFailed("connect");
-    } finally {
-      setBusy(false);
+      if (threadId) {
+        const message = await prepareAgentHomeSetup(
+          { threadId, name, bindingId: bindingId ?? createdBinding, url, watch },
+          async (change) => {
+            const result = await configure({
+              environmentId,
+              input: { threadId, change },
+            });
+            if (result._tag !== "Success") return null;
+            setCreatedBinding(result.value.bindingId);
+            return result.value;
+          },
+        );
+        if (message) await copyToClipboard(message, undefined);
+        else setFailed("connect");
+      }
+    } catch {
+      setFailed("connect");
     }
+    setBusy(false);
   };
   const id = useId();
   const addressField = (
@@ -383,24 +385,21 @@ export function AddBotDialog({
     if (creating || !name.trim()) return null;
     setCreating(true);
     setFailed(null);
-    try {
-      const thread = await createBotThread({
-        registry,
-        environmentId,
-        project,
-        name,
-        commandId,
-        config: registry.get(serverEnvironment.configValueAtom(environmentId)),
-        source: "web",
-        openScratch: projectEnvironment.openScratch,
-        launch: mcpAppEnvironment.launchBotThread,
-      });
-      setCreated(thread);
-      setFailed(thread ? null : "create");
-      return thread;
-    } finally {
-      setCreating(false);
-    }
+    const thread = await createBotThread({
+      registry,
+      environmentId,
+      project,
+      name,
+      commandId,
+      config: registry.get(serverEnvironment.configValueAtom(environmentId)),
+      source: "web",
+      openScratch: projectEnvironment.openScratch,
+      launch: mcpAppEnvironment.launchBotThread,
+    }).catch(() => null);
+    setCreated(thread);
+    setFailed(thread ? null : "create");
+    setCreating(false);
+    return thread;
   };
   const copyCommand = async () => {
     const thread = await create();

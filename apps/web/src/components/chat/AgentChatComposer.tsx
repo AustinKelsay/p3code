@@ -86,10 +86,11 @@ function AgentChatComposer({
         setCursor(0);
       }
       setProblem(chat.feedback(result._tag === "Success" ? result.value.delivery : "failed"));
-    } finally {
-      sending.current = false;
-      setBusy(false);
+    } catch {
+      setProblem(chat.feedback("failed"));
     }
+    sending.current = false;
+    setBusy(false);
   };
   return (
     <ComposerSurface.Shell>
