@@ -1,6 +1,7 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   agentSettingsRows,
+  automaticRepliesOff,
   newBotTarget,
   type NewBotTarget,
 } from "@t3tools/client-runtime/state/agent-home";
@@ -76,10 +77,20 @@ export function BotsSettings() {
               <span className="flex items-center gap-2">
                 <span
                   role="img"
-                  aria-label={connected ? gt`Connected` : gt`Offline`}
+                  aria-label={
+                    !connected
+                      ? gt`Offline`
+                      : automaticRepliesOff(thread.source.hermesHome)
+                        ? gt`Automatic replies off`
+                        : gt`Connected`
+                  }
                   className={cn(
                     "size-1.5 shrink-0 rounded-full",
-                    connected ? "bg-success" : "bg-muted-foreground",
+                    !connected
+                      ? "bg-muted-foreground"
+                      : automaticRepliesOff(thread.source.hermesHome)
+                        ? "bg-warning-foreground"
+                        : "bg-success",
                   )}
                 />
                 <bdi>{title}</bdi>

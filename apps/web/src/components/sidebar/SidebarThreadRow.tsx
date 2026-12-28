@@ -273,6 +273,9 @@ export function SidebarProviderStack(props: {
   thread: SidebarThreadSummary;
   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
 }) {
+  if (props.thread.source.hermesHome?.chat) {
+    return <BotIcon aria-hidden className="size-3.5 shrink-0 opacity-60" />;
+  }
   const stack = resolveThreadProviderStack(props.thread);
   const currentInstanceId = stack[stack.length - 1]!;
   const currentEntry = props.providerEntryByInstanceId.get(currentInstanceId) ?? null;
@@ -354,7 +357,7 @@ function SidebarThreadTooltip({
   terminalStatus: TerminalStatusIndicator | null;
   terminalProcessCount: number;
 }) {
-  const driverKind = providerEntry?.driverKind ?? null;
+  const driverKind = thread.source.hermesHome?.chat ? null : (providerEntry?.driverKind ?? null);
   const worktreePath = thread.worktreePath?.trim();
   const previousProviderNames = thread.providerInstanceHistory
     .filter((instanceId) => instanceId !== modelInstanceId)
@@ -956,7 +959,7 @@ type SidebarThreadRowProps = {
 };
 
 // Mounted only while renaming, so each rename starts uncommitted.
-function ThreadRenameInput(props: {
+export function ThreadRenameInput(props: {
   title: string;
   onTitleChange: (title: string) => void;
   onCommit: () => void;

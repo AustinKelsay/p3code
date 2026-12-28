@@ -41,9 +41,9 @@ export function AgentChatComposer({
       style={{ paddingBottom: bottomInset + 8 }}
       onLayout={(event) => onHeightChange(event.nativeEvent.layout.height)}
     >
-      <AppText className="text-xs text-foreground-secondary">
-        {chat.name} · {problem || chat.status}
-      </AppText>
+      {problem || chat.status ? (
+        <AppText className="text-xs text-foreground-secondary">{problem || chat.status}</AppText>
+      ) : null}
       <View className="flex-row items-end gap-2">
         <TextInput
           className="min-h-[44px] android:min-h-[48px] max-h-32 flex-1 rounded-2xl bg-surface px-3 py-3 text-foreground"

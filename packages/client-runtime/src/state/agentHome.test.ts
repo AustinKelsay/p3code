@@ -85,7 +85,7 @@ describe("agentHome client-runtime state", () => {
         { environmentId: envA, project: null, label: "Laptop", useExisting },
         mSource,
         null,
-        { choose, prompt, create, configure, alert: vi.fn(), copy },
+        { choose, prompt, create, configure, alert: vi.fn(), copy, rename: vi.fn() },
       );
     start();
     const options = choose.mock.calls[0]![1];

@@ -451,6 +451,16 @@ it.effect(
       const linked = yield* threads.getThreadShell(threadId);
       expect(linked?.hermesHome?.webhook).toMatchObject({ host: "api2.cursor.sh", wakeOnly: true });
       expect(JSON.stringify(linked)).not.toContain("private-test-key");
+      yield* threads.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("rename-connected-bot"),
+        threadId,
+        title: "Chief",
+      });
+      expect((yield* threads.getThreadShell(threadId))?.hermesHome).toEqual({
+        ...linked?.hermesHome,
+        name: "Chief",
+      });
       expect((yield* watch(bindingId)).structuredContent).toMatchObject({
         messages: [{ text: "What next?" }, { text: "Try once" }],
       });

@@ -1837,6 +1837,7 @@ function ThreadDetailBody(
   };
 
   const feedProps = {
+    botChat: !!props.selectedThread.source.hermesHome?.chat,
     toolCallVisibility,
     foldBackgroundUpdates,
     windowsHost: props.serverConfig?.environment.platform.os === "windows",

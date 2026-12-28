@@ -2269,9 +2269,15 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       {showEmptyPlaceholder ? (
         <ThreadPlaceholder
           title={m(msg("No conversation yet"))}
-          detail={m(
-            msg("Ask the agent to inspect the repo, run a command, or continue the active thread."),
-          )}
+          detail={
+            projection.thread.hermesHome?.chat
+              ? m(msg("Send a message to start the conversation."))
+              : m(
+                  msg(
+                    "Ask the agent to inspect the repo, run a command, or continue the active thread.",
+                  ),
+                )
+          }
           left={contentSidesLeft}
           right={contentSidesRight}
         />

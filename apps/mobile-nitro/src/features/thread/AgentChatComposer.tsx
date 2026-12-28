@@ -42,9 +42,11 @@ export function AgentChatComposer({
     <View
       layout={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: bottomInset + 8, gap: 8 }}
     >
-      <Text fontSize={13} color={theme.muted}>
-        {chat.name} · {problem || chat.status}
-      </Text>
+      {problem || chat.status ? (
+        <Text fontSize={13} color={theme.muted}>
+          {problem || chat.status}
+        </Text>
+      ) : null}
       <View layout={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <View layout={{ flex: 1 }}>
           <TextInput

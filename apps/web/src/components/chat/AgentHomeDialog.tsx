@@ -1,4 +1,6 @@
 import { createBotThread } from "@t3tools/client-runtime/state/mcp-apps";
+import { threadEnvironment } from "~/state/threads";
+import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { projectEnvironment } from "~/state/projects";
 import { randomUUID } from "~/lib/utils";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -9,6 +11,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   agentHomeMcpUrl,
+  automaticRepliesOff,
   agentWebhookChange,
   agentHomeReadCommand,
   agentHomeReportCommand,
@@ -550,6 +553,8 @@ function AgentHomeDialog({
   const options = agentHomeSetupOptions(m).filter((option) => !option.mcp || allowed);
   const [selected, setSelected] = useState<string | null>(null);
   const choice = options.find((o) => o.id === selected);
+  const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata);
+  const [savingName, setSavingName] = useState(false);
   const initialName = home?.name ?? thread?.title ?? "Agent";
   const [name, setName] = useState(initialName);
   const [slot, setSlot] = useState<string | null>(home?.slot ?? null);
@@ -668,6 +673,8 @@ function AgentHomeDialog({
               {home &&
                 (pauseReason || (home.chat && isFenced) ? (
                   <Badge variant="warning">{gt`Reports paused`}</Badge>
+                ) : connected && automaticRepliesOff(home) ? (
+                  <Badge variant="warning">{gt`Automatic replies off`}</Badge>
                 ) : connected && home.chat && !home.deliveredAt ? (
                   <Badge variant="secondary">{gt`Waiting for first reply`}</Badge>
                 ) : connected ? (
@@ -683,7 +690,7 @@ function AgentHomeDialog({
               )}
             </div>
             <div className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
-              {home?.chat === "mcp" || (!home && choice?.mcp) ? (
+              {home?.chat || (!home && choice?.mcp) ? (
                 <BotIcon aria-hidden className="size-3.5" />
               ) : provider ? (
                 <ProviderInstanceIcon
@@ -727,7 +734,38 @@ function AgentHomeDialog({
               <p className="text-sm text-muted-foreground">{gt`You don’t have permission to manage connections.`}</p>
             ) : (
               <>
-                {!home && (
+                {home ? (
+                  <form
+                    className="space-y-1.5"
+                    onSubmit={async (event) => {
+                      event.preventDefault();
+                      const title = name.trim();
+                      if (!title || title === home.name || savingName) return;
+                      setSavingName(true);
+                      const result = await updateMetadata({
+                        environmentId: threadRef.environmentId,
+                        input: { threadId: thread.id, title },
+                      });
+                      setSavingName(false);
+                      if (result._tag === "Success") setName(title);
+                    }}
+                  >
+                    <Label htmlFor={formId}>{gt`Bot name`}</Label>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        id={formId}
+                        value={name}
+                        readOnly={savingName}
+                        onChange={(event) => setName(event.target.value)}
+                      />
+                      <Button
+                        variant="outline"
+                        type="submit"
+                        disabled={savingName || !name.trim() || name.trim() === home.name}
+                      >{gt`Save`}</Button>
+                    </div>
+                  </form>
+                ) : (
                   <div className="space-y-1.5">
                     <Label htmlFor={formId}>{gt`Sidebar name`}</Label>
                     <Input

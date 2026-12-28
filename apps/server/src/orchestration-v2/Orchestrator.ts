@@ -6656,6 +6656,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return {
             ...thread,
             ...(command.title === undefined ? {} : { title: command.title, titleRenamed: true }),
+            ...(command.title !== undefined && thread.hermesHome?.chat === "mcp"
+              ? { hermesHome: { ...thread.hermesHome, name: command.title } }
+              : {}),
             ...(command.limitRecovery === undefined ? {} : { limitRecovery }),
             ...(command.limitRecovery !== undefined &&
             limitRecovery?.snooze === true &&
@@ -20244,7 +20247,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? undefined
             : {
                 instanceId,
-                name: command.name,
+                name: thread.hermesHome?.chat === "mcp" ? thread.hermesHome.name : command.name,
                 deliveredAt:
                   action.type === "deliver"
                     ? DateTime.formatIso(now)

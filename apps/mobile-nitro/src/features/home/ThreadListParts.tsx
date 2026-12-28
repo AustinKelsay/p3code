@@ -101,6 +101,7 @@ export function AgentHomeRow(props: {
   readonly name: string;
   readonly subtitle: string | null;
   readonly connected: boolean;
+  readonly pending: boolean;
   readonly selected: boolean;
   readonly unread: boolean;
   readonly onPress: () => void;
@@ -126,7 +127,14 @@ export function AgentHomeRow(props: {
     >
       <View
         layout={{ width: 8, height: 8 }}
-        style={{ background: props.connected ? theme.online : mutedColor, cornerRadius: 4 }}
+        style={{
+          background: !props.connected
+            ? mutedColor
+            : props.pending
+              ? theme.warningForeground
+              : theme.online,
+          cornerRadius: 4,
+        }}
       />
       <Text
         fontSize={14}

@@ -2,6 +2,7 @@ import {
   agentHomeHasDuplicateNames,
   canShareAgentHomeThreadWithGuest,
   getAgentHome,
+  automaticRepliesOff,
   isAgentHomeThread,
   isAgentHomeUnread,
 } from "@t3tools/client-runtime/state/agent-home";
@@ -597,6 +598,7 @@ export function ThreadListAgentsSection(props: {
           {props.homes.map((thread) => {
             const home = getAgentHome(thread)!;
             const connected = props.connectedEnvironmentIds.has(thread.environmentId);
+            const pending = connected && automaticRepliesOff(home);
             const envLabel = props.environmentLabelsById.get(thread.environmentId);
             const key = `${thread.environmentId}:${thread.id}`;
             const selected = key === props.selectedThreadKey;
@@ -605,7 +607,11 @@ export function ThreadListAgentsSection(props: {
             return (
               <Pressable
                 key={key}
-                accessibilityLabel={[home.name, envLabel, connected ? gt`Connected` : gt`Offline`]
+                accessibilityLabel={[
+                  home.name,
+                  envLabel,
+                  pending ? gt`Automatic replies off` : connected ? gt`Connected` : gt`Offline`,
+                ]
                   .filter(Boolean)
                   .join(" · ")}
                 accessibilityRole="button"
@@ -621,7 +627,11 @@ export function ThreadListAgentsSection(props: {
                 <View
                   className={cn(
                     "size-2 shrink-0 rounded-full",
-                    connected ? "bg-adaptive-emerald-600-400" : "bg-foreground-muted/50",
+                    pending
+                      ? "bg-warning-foreground"
+                      : connected
+                        ? "bg-adaptive-emerald-600-400"
+                        : "bg-foreground-muted/50",
                   )}
                 />
                 <Text
@@ -1718,7 +1728,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     };
   }, [thread, props.providers]);
 
-  const providerInstance = props.providerInstance;
+  const providerInstance = thread.source.hermesHome?.chat ? null : props.providerInstance;
   const providerNameLabel = providerInstance
     ? providerInstanceNameLabel({
         provider: providerInstance.driverKind,

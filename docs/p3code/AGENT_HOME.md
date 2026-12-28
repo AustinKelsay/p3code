@@ -12,11 +12,15 @@ Open **Settings → Bots → Add bot**, choose your bot and give it a name. P3 c
 
 To keep an existing conversation, choose **Use existing thread** in the bot picker. You can also choose **Add agent** from a thread’s menu or the Command Palette. Return to **Settings → Bots** to manage connections.
 
+Rename an MCP bot in **Manage** or rename its chat. Both names update together. On desktop, double-click the bot under **Agents** to rename it.
+
 ### Connect Grok Bot
 
 1. Choose **Grok Bot**, enter a name and choose **Copy setup message**. This sets the thread to **Supervised**. It keeps that setting after disconnect.
 2. Paste the message into a private Grok Bot chat within 15 minutes. Approve the connection and private webhook routine if prompted. Grok can reuse an existing connection to the same P3 server.
 3. Look for **Automatic replies on.** in P3. Send your next message in P3. No “check P3” prompt is needed.
+
+An amber dot means automatic replies are off. If setup stalls, open **Manage** on the existing bot and copy a fresh setup message. Keep the same chat.
 
 The setup message contains a one-time code for this chat. Grok’s browser uses the code to register the routine through a password field. Keep the setup message private. The webhook key stays out of chat. When you send a message, P3 notifies the routine without sending the message text in the notification. Grok reads the inbox and replies through its signed-in MCP connection.
 

@@ -762,7 +762,7 @@ interface ThreadCardProps {
 
 function threadCardProvider(thread: EnvironmentThreadShell, context: CardContext) {
   const instance = context.providerInstance;
-  if (instance === null) return null;
+  if (instance === null || thread.source.hermesHome?.chat) return null;
   const iconUrl = context.providers?.find(
     (provider) =>
       provider.instanceId ===

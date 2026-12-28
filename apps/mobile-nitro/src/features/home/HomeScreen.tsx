@@ -1,6 +1,7 @@
 import {
   agentHomeHasDuplicateNames,
   getAgentHome,
+  automaticRepliesOff,
   isAgentHomeUnread,
   selectAgentHomeThreads,
 } from "@t3tools/client-runtime/state/agent-home";
@@ -239,6 +240,7 @@ type Rows = {
     readonly name: string;
     readonly subtitle: string | null;
     readonly connected: boolean;
+    readonly pending: boolean;
     readonly selected: boolean;
     readonly unread: boolean;
     readonly onPress: () => void;
@@ -435,6 +437,7 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
     left.data.name === right.data.name &&
     left.data.subtitle === right.data.subtitle &&
     left.data.connected === right.data.connected &&
+    left.data.pending === right.data.pending &&
     left.data.selected === right.data.selected &&
     left.data.unread === right.data.unread &&
     left.data.sidebarPane === right.data.sidebarPane,
@@ -1727,6 +1730,7 @@ function ChatsContent() {
               name: home.name,
               subtitle,
               connected: connectedEnvironmentIds.has(thread.environmentId),
+              pending: automaticRepliesOff(home),
               selected: `${thread.environmentId}:${thread.id}` === selectedThreadKey,
               unread: isAgentHomeUnread(thread, selectedThreadKey),
               onPress: () =>

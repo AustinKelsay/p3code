@@ -241,6 +241,10 @@ type BotScope = {
   members: readonly Pick<EnvironmentProject, "environmentId" | "id">[] | null;
 };
 
+export function automaticRepliesOff(home: AgentHome | undefined) {
+  return home?.watch === true && !home.webhook;
+}
+
 export function agentSettingsRows(
   threads: readonly EnvironmentThreadShell[],
   scope: BotScope,
@@ -267,7 +271,9 @@ export function agentSettingsRows(
       const home = getAgentHome(thread);
       const title = thread.title.trim() || m(msg("Untitled thread"));
       const detail = [
-        !connected && m(msg("Offline")),
+        !connected
+          ? m(msg("Offline"))
+          : automaticRepliesOff(home) && m(msg("Automatic replies off")),
         environment.entry.target.label,
         names.get(projectKey),
         home && title !== home.name && title,
@@ -378,17 +384,7 @@ export function agentChat(thread: EnvironmentThreadShell | null | undefined, m: 
     environmentId: thread.environmentId,
     paused: pause !== null,
     placeholder: m(msg`Message ${{ name }}`),
-    status: pause
-      ? m(pause)
-      : webhook
-        ? m(msg`Webhook · ${{ host: webhook.host }}`)
-        : home.chat === "local"
-          ? m(msg("Your bot reads messages when it checks this thread."))
-          : m(
-              msg(
-                "Your bot reads messages when it checks this thread. Add a webhook to notify it when you send.",
-              ),
-            ),
+    status: pause ? m(pause) : automaticRepliesOff(home) ? m(msg("Automatic replies off")) : "",
     sendLabel: m(msg("Send")),
     request: (text: string, creationSource: "web" | "mobile") => ({
       environmentId: thread.environmentId,
@@ -405,7 +401,9 @@ export function agentChat(thread: EnvironmentThreadShell | null | undefined, m: 
         ? m(msg("Could not confirm delivery. Check the thread before retrying."))
         : delivery === "unconfirmed"
           ? m(msg("Saved in this thread. The webhook did not confirm delivery."))
-          : "",
+          : delivery === "inbox" && !home.watch
+            ? m(msg("Your bot reads messages when it checks this thread."))
+            : "",
   };
 }
 export type AgentChat = NonNullable<ReturnType<typeof agentChat>>;
@@ -489,6 +487,7 @@ export function newBotTarget(scope: BotScope, preferred?: EnvironmentId): NewBot
 }
 
 export type AgentHomePromptUI = {
+  readonly rename: (threadId: BotThread["id"], title: string) => Promise<boolean>;
   readonly configure:
     | ((
         threadId: BotThread["id"],
@@ -616,6 +615,26 @@ export function promptAgentHome(
           },
         );
       ui.choose(pauseReason ? m(pauseReason) : home.name, [
+        {
+          text: m(msg("Rename thread")),
+          onPress: () =>
+            ui.prompt(
+              {
+                title: m(msg("Rename thread")),
+                label: m(msg("Sidebar name")),
+                message: "",
+                initialValue: home.name,
+                confirmText: m(msg("Save")),
+              },
+              async (value) => {
+                const name = value.trim();
+                if (!name) return ui.alert(title, m(msg("Enter a bot name.")));
+                if (name !== home.name && !(await ui.rename(thread.id, name))) {
+                  ui.alert(title, m(msg("Failed to rename thread")));
+                }
+              },
+            ),
+        },
         ...(!pauseReason && !home.webhook?.wakeOnly
           ? [
               {

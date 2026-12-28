@@ -1,5 +1,6 @@
 import { randomUUID } from "../../platform/native.ts";
 import { createBotThread } from "@t3tools/client-runtime/state/mcp-apps";
+import { threadEnvironment } from "../../state/threads.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -30,6 +31,13 @@ export function openAgentHomeCommandPrompt(thread: BotPromptTarget, m: MessageRe
             launch: mcpAppEnvironment.launchBotThread,
           })
         : thread,
+    rename: async (threadId, title) => {
+      const result = await runAtomCommand(appAtomRegistry, threadEnvironment.updateMetadata, {
+        environmentId: thread.environmentId,
+        input: { threadId, title },
+      });
+      return result._tag === "Success";
+    },
     configure: appAtomRegistry.get(command.permissionAtom(thread.environmentId))
       ? async (threadId, change) => {
           const result = await runAtomCommand(appAtomRegistry, command, {
