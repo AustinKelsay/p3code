@@ -8856,7 +8856,6 @@
   "3943d8479dc44551": "Odpytuj stan zasilania hosta, gdy żaden klient na pierwszym planie nie jest aktywny.",
   "d13f97c11d2f322b": "Przywróć wszystko",
   "cc310b2ec0179edf": "Skonfiguruj aktywność w tle",
-  "bd31fe0586e6349b": "Wybierz osobny wątek na wiadomości i raporty bota.",
   "f9808ed6776e5b04": "Prefiks statyczny",
   "902116e86a4329e5": "Prefiks semantyczny",
   "696d4f99ef8a6902": "Niestandardowe instrukcje",
@@ -10781,7 +10780,6 @@
   "5c4e7c23312b0d86": "Wątek docelowy",
   "8b479a8cc85ec5d8": "Szukaj w wątkach",
   "367fab878cfd0424": "Brak pasujących wątków",
-  "6bcaa5c42db7c177": "Najpierw rozpocznij wątek, a potem wróć tutaj, aby połączyć bota.",
   "86a99c2fdac34df7": "Zarządzaj",
   "93b04434101c9bf1": "Szukaj we wszystkich wątkach...",
   "541e21fa1e96b792": "Zaplanowane zadanie jest niekompletne",
@@ -14146,5 +14144,12 @@
   "bb1270b2126e33f3": ["W środowiskach: ", ["count"]],
   "7411bdeb7cecff5d": ["Wylogować wszystkich pozostałych klientów na ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Wylogować wszystkich pozostałych klientów w środowiskach (", ["count"], ")?"],
-  "5effc6199cade99e": ["Połączenia z innych komputerów przestaną działać: ", ["machines"], "."]
+  "5effc6199cade99e": ["Połączenia z innych komputerów przestaną działać: ", ["machines"], "."],
+  "70c4276eea57cad1": "Nazwa bota",
+  "7a6cb3c062e0562a": "Użyj istniejącego wątku",
+  "2b866eaca681d0bd": "Dodaj bota",
+  "e1753bddcccb8351": ["P3 utworzy nowy czat na urządzeniu ", ["machine"], "."],
+  "d2686198cd39fd5c": "Wpisz nazwę bota.",
+  "ff38d42bcd045a1b": "Nie udało się utworzyć czatu z botem.",
+  "9609af26d1f515ca": "Połącz bota, aby rozmawiać lub otrzymywać raporty."
 }

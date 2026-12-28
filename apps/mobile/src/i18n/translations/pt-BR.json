@@ -7840,8 +7840,6 @@
   "a5da2235db62fa30": ["Argumento ", ["number"]],
   "4209f0b66bb8820d": "Adicionar argumento",
   "03027d58fe8e299a": "Bots",
-  "bd31fe0586e6349b": "Escolha uma conversa exclusiva para as mensagens e os relatórios do seu bot.",
-  "6bcaa5c42db7c177": "Inicie uma conversa e volte aqui para conectar seu bot.",
   "c91ec63c9409a518": "Mover para o início",
   "9d72616168a15185": "Mover para o fim",
   "d410bd202b803e05": "Favoritos",
@@ -8301,5 +8299,11 @@
   "a3ba97233cdeb61c": ["Desconectar todos os outros clientes em ", ["count"], " ambientes?"],
   "5effc6199cade99e": ["Os vínculos de outras máquinas param de funcionar: ", ["machines"], "."],
   "c3576f0a514c0b5c": "Diretório de dados personalizado",
-  "f2ab95e48ba8e50a": "Slot do host"
+  "f2ab95e48ba8e50a": "Slot do host",
+  "7a6cb3c062e0562a": "Usar conversa existente",
+  "2b866eaca681d0bd": "Adicionar bot",
+  "e1753bddcccb8351": ["O P3 criará uma conversa em ", ["machine"], "."],
+  "d2686198cd39fd5c": "Digite um nome para o bot.",
+  "ff38d42bcd045a1b": "Não foi possível criar a conversa com o bot.",
+  "9609af26d1f515ca": "Conecte um bot para conversar ou receber relatórios."
 }

@@ -8454,7 +8454,6 @@
   "3943d8479dc44551": "Energiestatus des Hosts abfragen, wenn kein Client im Vordergrund aktiv ist.",
   "d13f97c11d2f322b": "Alle zurücksetzen",
   "cc310b2ec0179edf": "Hintergrundaktivität konfigurieren",
-  "bd31fe0586e6349b": "Wähle einen eigenen Thread für Nachrichten und Berichte deines Bots.",
   "f9808ed6776e5b04": "Statisches Präfix",
   "902116e86a4329e5": "Semantisches Präfix",
   "696d4f99ef8a6902": "Eigene Anweisungen",
@@ -10351,7 +10350,6 @@
   "5c4e7c23312b0d86": "Ziel-Thread",
   "8b479a8cc85ec5d8": "Threads durchsuchen",
   "367fab878cfd0424": "Keine passenden Threads",
-  "6bcaa5c42db7c177": "Starte zuerst einen Thread und kehre dann hierher zurück, um deinen Bot zu verbinden.",
   "86a99c2fdac34df7": "Verwalten",
   "93b04434101c9bf1": "Alle Threads durchsuchen...",
   "541e21fa1e96b792": "Geplante Aufgabe ist unvollständig",
@@ -13575,5 +13573,12 @@
   "bb1270b2126e33f3": ["Auf ", ["count"], " Umgebungen"],
   "7411bdeb7cecff5d": ["Alle anderen Clients auf ", ["environment"], " abmelden?"],
   "a3ba97233cdeb61c": ["Alle anderen Clients auf ", ["count"], " Umgebungen abmelden?"],
-  "5effc6199cade99e": ["Verknüpfungen von anderen Rechnern funktionieren dann nicht mehr: ", ["machines"], "."]
+  "5effc6199cade99e": ["Verknüpfungen von anderen Rechnern funktionieren dann nicht mehr: ", ["machines"], "."],
+  "70c4276eea57cad1": "Bot-Name",
+  "7a6cb3c062e0562a": "Vorhandenen Thread verwenden",
+  "2b866eaca681d0bd": "Bot hinzufügen",
+  "e1753bddcccb8351": ["P3 erstellt einen neuen Chat auf ", ["machine"], "."],
+  "d2686198cd39fd5c": "Gib einen Bot-Namen ein.",
+  "ff38d42bcd045a1b": "Der Bot-Chat konnte nicht erstellt werden.",
+  "9609af26d1f515ca": "Verbinde einen Bot für Chats oder Berichte."
 }

@@ -7636,8 +7636,6 @@
   "a5da2235db62fa30": ["Argument ", ["number"]],
   "4209f0b66bb8820d": "Lägg till argument",
   "03027d58fe8e299a": "Bottar",
-  "bd31fe0586e6349b": "Välj en separat tråd för bottens meddelanden och rapporter.",
-  "6bcaa5c42db7c177": "Starta först en tråd och kom sedan tillbaka hit för att ansluta din bot.",
   "c91ec63c9409a518": "Flytta överst",
   "9d72616168a15185": "Flytta nederst",
   "d410bd202b803e05": "Favoriter",
@@ -8097,5 +8095,11 @@
   "a3ba97233cdeb61c": ["Logga ut alla andra klienter på ", ["count"], " miljöer?"],
   "5effc6199cade99e": ["Länkar från andra datorer slutar fungera: ", ["machines"], "."],
   "c3576f0a514c0b5c": "Anpassad datakatalog",
-  "f2ab95e48ba8e50a": "Värdplats"
+  "f2ab95e48ba8e50a": "Värdplats",
+  "7a6cb3c062e0562a": "Använd befintlig tråd",
+  "2b866eaca681d0bd": "Lägg till bot",
+  "e1753bddcccb8351": ["P3 skapar en ny chatt på ", ["machine"], "."],
+  "d2686198cd39fd5c": "Ange ett namn på boten.",
+  "ff38d42bcd045a1b": "Det gick inte att skapa botchatten.",
+  "9609af26d1f515ca": "Anslut en bot för chatt eller rapporter."
 }

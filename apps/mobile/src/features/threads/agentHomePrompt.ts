@@ -1,7 +1,10 @@
+import { uuidv4 as randomUUID } from "../../lib/uuid";
+import { createBotThread } from "@t3tools/client-runtime/state/mcp-apps";
+import { projectEnvironment } from "../../state/projects";
+import { serverEnvironment } from "../../state/server";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { mcpAppEnvironment } from "../../state/mcpApps";
-import { promptAgentHome } from "@t3tools/client-runtime/state/agent-home";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { promptAgentHome, type BotPromptTarget } from "@t3tools/client-runtime/state/agent-home";
 import * as Clipboard from "expo-clipboard";
 import { msg } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -9,20 +12,31 @@ import type { MessageResolver } from "../../i18n/messages";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentSession } from "../../state/session";
 
-export function openAgentHomeCommandPrompt(
-  thread: EnvironmentThreadShell,
-  m: MessageResolver,
-): void {
+export function openAgentHomeCommandPrompt(thread: BotPromptTarget, m: MessageResolver): void {
   const command = mcpAppEnvironment.configureAgentHome;
   const prepared = appAtomRegistry.get(
     environmentSession.preparedConnectionValueAtom(thread.environmentId),
   );
   promptAgentHome(thread, m, prepared._tag === "Some" ? prepared.value.httpBaseUrl : null, {
+    create: async (name) =>
+      "useExisting" in thread
+        ? createBotThread({
+            registry: appAtomRegistry,
+            environmentId: thread.environmentId,
+            project: thread.project,
+            config: appAtomRegistry.get(serverEnvironment.configValueAtom(thread.environmentId)),
+            commandId: randomUUID(),
+            name,
+            source: "mobile",
+            openScratch: projectEnvironment.openScratch,
+            launch: mcpAppEnvironment.launchBotThread,
+          })
+        : thread,
     configure: appAtomRegistry.get(command.permissionAtom(thread.environmentId))
-      ? async (change) => {
+      ? async (threadId, change) => {
           const result = await runAtomCommand(appAtomRegistry, command, {
             environmentId: thread.environmentId,
-            input: { threadId: thread.id, change },
+            input: { threadId, change },
           });
           return result._tag === "Success" ? result.value : null;
         }

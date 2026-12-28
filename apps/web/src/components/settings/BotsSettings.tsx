@@ -1,5 +1,9 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { agentSettingsRows } from "@t3tools/client-runtime/state/agent-home";
+import {
+  agentSettingsRows,
+  newBotTarget,
+  type NewBotTarget,
+} from "@t3tools/client-runtime/state/agent-home";
 import { useGT, useMessages } from "gt-react";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
@@ -7,6 +11,7 @@ import { cn } from "../../lib/utils";
 import { useDestinationThreadShells, useProjects } from "../../state/entities";
 import { useThreadSearch } from "../../state/queries";
 import { textDirection } from "../../textDirection";
+import { AddBotDialog } from "../chat/AgentHomeDialog";
 import { openAgentHomeDialog } from "../chat/agentHomeDialogState";
 import { Button } from "../ui/button";
 import {
@@ -26,9 +31,10 @@ export function BotsSettings() {
   const gt = useGT();
   const m = useMessages();
   const setting = useSearchableSetting();
-  const { scope, environments, connectedEnvironments } = useSettingsScope();
+  const { scope, environments, connectedEnvironments, environment } = useSettingsScope();
   const projects = useProjects();
   const threads = useDestinationThreadShells(true);
+  const [adding, setAdding] = useState<NewBotTarget | null>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const members = scope.kind === "project" || scope.kind === "checkout" ? scope.members : null;
@@ -42,6 +48,7 @@ export function BotsSettings() {
     projects,
     members,
   };
+  const target = newBotTarget(selection, environment?.environmentId);
   const homes = agentSettingsRows(threads, selection, null, m);
   const rows = open ? agentSettingsRows(threads, selection, query, m) : [];
   const items = rows.map((row) => row.key);
@@ -54,58 +61,12 @@ export function BotsSettings() {
       <SettingsSection
         {...setting("bots")}
         variant={homes.length ? "grouped" : "plain"}
-        description={gt`Choose a dedicated thread for your bot’s messages and reports.`}
+        description={gt`Connect a bot for chat or reports.`}
         headerAction={
-          <Combobox
-            items={items}
-            filteredItems={items}
-            filter={null}
-            value={null}
-            autoHighlight
-            open={open}
-            onOpenChange={changeOpen}
-            onValueChange={(key) => {
-              const row = rows.find((item) => item.key === key);
-              if (!row) return;
-              changeOpen(false);
-              openAgentHomeDialog(scopeThreadRef(row.thread.environmentId, row.thread.id));
-            }}
-          >
-            <ComboboxTrigger
-              disabled={!connectedEnvironments.length}
-              render={<Button variant="outline" size="sm" />}
-            >
-              <PlusIcon />
-              {gt`Add agent`}
-            </ComboboxTrigger>
-            <ComboboxPopup align="end" className="w-96">
-              <ComboboxSearchInput
-                aria-label={gt`Search threads`}
-                placeholder={gt`Search threads`}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-              <ComboboxEmpty>
-                {query
-                  ? gt`No matching threads`
-                  : gt`Start a thread first, then come back to connect your bot.`}
-              </ComboboxEmpty>
-              <ComboboxList scrollAreaClassName="max-h-72">
-                {rows.map((row, index) => (
-                  <ComboboxItem key={row.key} value={row.key} index={index}>
-                    <div className="min-w-0">
-                      <div className="truncate" dir={textDirection(row.title)}>
-                        {row.title}
-                      </div>
-                      <div className="truncate text-xs text-muted-foreground" dir="auto">
-                        {row.detail}
-                      </div>
-                    </div>
-                  </ComboboxItem>
-                ))}
-              </ComboboxList>
-            </ComboboxPopup>
-          </Combobox>
+          <Button variant="outline" size="sm" disabled={!target} onClick={() => setAdding(target)}>
+            <PlusIcon />
+            {gt`Add bot`}
+          </Button>
         }
       >
         {homes.map(({ key, thread, title, detail, connected, ready }) => (
@@ -138,6 +99,63 @@ export function BotsSettings() {
           />
         ))}
       </SettingsSection>
+      {adding && (
+        <AddBotDialog
+          target={adding}
+          onClose={() => {
+            changeOpen(false);
+            setAdding(null);
+          }}
+          existing={
+            <Combobox
+              items={items}
+              filteredItems={items}
+              filter={null}
+              value={null}
+              autoHighlight
+              open={open}
+              onOpenChange={changeOpen}
+              onValueChange={(key) => {
+                const row = rows.find((item) => item.key === key);
+                if (!row) return;
+                changeOpen(false);
+                setAdding(null);
+                openAgentHomeDialog(scopeThreadRef(row.thread.environmentId, row.thread.id));
+              }}
+            >
+              <ComboboxTrigger
+                disabled={!connectedEnvironments.length}
+                render={<Button variant="ghost" />}
+              >
+                {gt`Use existing thread`}
+              </ComboboxTrigger>
+              <ComboboxPopup align="end" className="w-96">
+                <ComboboxSearchInput
+                  aria-label={gt`Search threads`}
+                  placeholder={gt`Search threads`}
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+                <ComboboxEmpty>{gt`No matching threads`}</ComboboxEmpty>
+                <ComboboxList scrollAreaClassName="max-h-72">
+                  {rows.map((row, index) => (
+                    <ComboboxItem key={row.key} value={row.key} index={index}>
+                      <div className="min-w-0">
+                        <div className="truncate" dir={textDirection(row.title)}>
+                          {row.title}
+                        </div>
+                        <div className="truncate text-xs text-muted-foreground" dir="auto">
+                          {row.detail}
+                        </div>
+                      </div>
+                    </ComboboxItem>
+                  ))}
+                </ComboboxList>
+              </ComboboxPopup>
+            </Combobox>
+          }
+        />
+      )}
     </SettingsPageContainer>
   );
 }

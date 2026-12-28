@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { agentSettingsRows } from "@t3tools/client-runtime/state/agent-home";
+import { agentSettingsRows, newBotTarget } from "@t3tools/client-runtime/state/agent-home";
 import { quietThreadShellList } from "@t3tools/client-runtime/state/threads";
 import { msg } from "gt-i18n";
 import { useState } from "react";
@@ -37,12 +37,9 @@ export function BotsScreen() {
   useThreadSearch(adding ? selectedTargets.map((e) => e.environmentId) : [], query ?? "", {
     titlesOnly: true,
   });
-  const rows = agentSettingsRows(
-    threads,
-    { environments, selectedIds, projects, members },
-    query,
-    m,
-  );
+  const scope = { environments, selectedIds, projects, members };
+  const target = newBotTarget(scope);
+  const rows = agentSettingsRows(threads, scope, query, m);
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
       <NavigationBar
@@ -56,21 +53,18 @@ export function BotsScreen() {
         <GroupedSection key="add">
           <ActionRow
             icon={adding ? "xmark" : "plus"}
-            title={adding ? m(msg("Cancel")) : m(msg("Add agent"))}
-            disabled={!adding && !selectedTargets.length}
-            onPress={() => setQuery(adding ? null : "")}
+            title={adding ? m(msg("Cancel")) : m(msg("Add bot"))}
+            disabled={!adding && !target}
+            onPress={() =>
+              adding
+                ? setQuery(null)
+                : target &&
+                  openAgentHomeCommandPrompt({ ...target, useExisting: () => setQuery("") }, m)
+            }
           />
         </GroupedSection>
-        <Note key="help">
-          {m(msg("Choose a dedicated thread for your bot’s messages and reports."))}
-        </Note>
-        {adding && !rows.length ? (
-          <Note key="empty">
-            {query
-              ? m(msg("No matching threads"))
-              : m(msg("Start a thread first, then come back to connect your bot."))}
-          </Note>
-        ) : null}
+        <Note key="help">{m(msg("Connect a bot for chat or reports."))}</Note>
+        {adding && !rows.length ? <Note key="empty">{m(msg("No matching threads"))}</Note> : null}
         {rows.map(({ key, title, detail, thread, ready }) => (
           <GroupedSection key={key}>
             <ActionRow

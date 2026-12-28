@@ -8,11 +8,13 @@ For the Hermes-specific plugin recipe, see [`HERMES_HOME.md`](./HERMES_HOME.md).
 
 ## Add an agent
 
-Open **Settings → Bots → Add agent** and choose a saved thread on the machine you want the bot to connect to. You can also choose **Add agent** from a thread’s menu or the Command Palette. Return to **Settings → Bots** to manage existing connections. The sidebar name also appears above new bot replies. Use one thread per bot.
+Open **Settings → Bots → Add bot**, choose your bot and give it a name. P3 creates a dedicated chat when you copy the setup message or local command. To use a different machine or project, select it in Settings before adding the bot.
+
+To keep an existing conversation, choose **Use existing thread** in the bot picker. You can also choose **Add agent** from a thread’s menu or the Command Palette. Return to **Settings → Bots** to manage connections.
 
 ### Connect Grok Bot
 
-1. Choose **Grok Bot → Copy setup message** in a dedicated thread. This sets the thread to **Supervised**. It keeps that setting after disconnect.
+1. Choose **Grok Bot**, enter a name and choose **Copy setup message**. This sets the thread to **Supervised**. It keeps that setting after disconnect.
 2. Paste the message into a private Grok Bot chat within 15 minutes. Approve the connection and private webhook routine if prompted. Grok can reuse an existing connection to the same P3 server.
 3. Look for **Automatic replies on.** in P3. Send your next message in P3. No “check P3” prompt is needed.
 

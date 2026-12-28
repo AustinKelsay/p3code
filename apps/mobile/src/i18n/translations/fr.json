@@ -7896,8 +7896,6 @@
   "a5da2235db62fa30": ["Argument ", ["number"]],
   "4209f0b66bb8820d": "Ajouter un argument",
   "03027d58fe8e299a": "Bots",
-  "bd31fe0586e6349b": "Choisissez un fil dédié aux messages et aux rapports de votre bot.",
-  "6bcaa5c42db7c177": "Créez d’abord un fil, puis revenez ici pour connecter votre bot.",
   "c91ec63c9409a518": "Placer en haut",
   "9d72616168a15185": "Placer en bas",
   "d410bd202b803e05": "Favoris",
@@ -8357,5 +8355,11 @@
   "a3ba97233cdeb61c": ["Déconnecter tous les autres clients sur ", ["count"], " environnements ?"],
   "5effc6199cade99e": ["Les liens d’autres machines cessent de fonctionner : ", ["machines"], "."],
   "c3576f0a514c0b5c": "Dossier de données personnalisé",
-  "f2ab95e48ba8e50a": "Emplacement hôte"
+  "f2ab95e48ba8e50a": "Emplacement hôte",
+  "7a6cb3c062e0562a": "Utiliser un fil existant",
+  "2b866eaca681d0bd": "Ajouter un bot",
+  "e1753bddcccb8351": ["P3 créera une discussion sur ", ["machine"], "."],
+  "d2686198cd39fd5c": "Saisissez un nom pour le bot.",
+  "ff38d42bcd045a1b": "Impossible de créer la discussion du bot.",
+  "9609af26d1f515ca": "Connectez un bot pour discuter ou recevoir des rapports."
 }

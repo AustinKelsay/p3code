@@ -1,13 +1,28 @@
+import { CommandId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import type { ServerConfig } from "@t3tools/contracts/server";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { scheduledTaskDefaultModel } from "../scheduledTaskModel.ts";
+import type { EnvironmentProject } from "./models.ts";
+import type { createProjectEnvironmentAtoms } from "./projectCommands.ts";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type * as Atom from "effect/reactivity/Atom";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
-import { createEnvironmentRpcCommand, createEnvironmentRpcQueryAtomFamily } from "./runtime.ts";
+import {
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
+  runAtomCommand,
+} from "./runtime.ts";
 
 export function createMcpAppEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
   return {
+    launchBotThread: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:agent-home:launch",
+      tag: ORCHESTRATION_V2_WS_METHODS.launchThread,
+    }),
     sendAgentMessage: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:agent-home:send",
       tag: WS_METHODS.agentHomeSend,
@@ -38,4 +53,43 @@ export function createMcpAppEnvironmentAtoms<R, E>(
       tag: WS_METHODS.mcpAppsUpdateModelContext,
     }),
   };
+}
+
+// Launching without an initial message creates a conversation without starting a provider run.
+export async function createBotThread(input: {
+  registry: AtomRegistry.AtomRegistry;
+  environmentId: EnvironmentId;
+  project: EnvironmentProject | null;
+  config: ServerConfig | null;
+  commandId: string;
+  name: string;
+  source: "web" | "mobile";
+  openScratch: ReturnType<typeof createProjectEnvironmentAtoms>["openScratch"];
+  launch: ReturnType<typeof createMcpAppEnvironmentAtoms>["launchBotThread"];
+}) {
+  const { registry, environmentId, config, name } = input;
+  if (!config || !name.trim()) return null;
+  let project = input.project;
+  if (!project) {
+    const result = await runAtomCommand(registry, input.openScratch, { environmentId, input: {} });
+    if (result._tag !== "Success") return null;
+    project = result.value;
+  }
+  if (project.environmentId !== environmentId || project.archivedAt != null) return null;
+  const modelSelection = scheduledTaskDefaultModel(config, project);
+  if (!modelSelection) return null;
+  const result = await runAtomCommand(registry, input.launch, {
+    environmentId,
+    input: {
+      commandId: CommandId.make(input.commandId),
+      creationSource: input.source,
+      projectId: project.id,
+      title: name.trim(),
+      modelSelection,
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      workspaceStrategy: { type: "root" },
+    },
+  });
+  return result._tag === "Success" ? result.value.projection.thread : null;
 }

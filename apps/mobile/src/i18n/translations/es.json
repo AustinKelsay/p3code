@@ -7876,8 +7876,6 @@
   "a5da2235db62fa30": ["Argumento ", ["number"]],
   "4209f0b66bb8820d": "Añadir argumento",
   "03027d58fe8e299a": "Bots",
-  "bd31fe0586e6349b": "Elige un hilo exclusivo para los mensajes e informes de tu bot.",
-  "6bcaa5c42db7c177": "Primero inicia un hilo y luego vuelve aquí para conectar tu bot.",
   "c91ec63c9409a518": "Mover al principio",
   "9d72616168a15185": "Mover al final",
   "d410bd202b803e05": "Favoritos",
@@ -8337,5 +8335,11 @@
   "a3ba97233cdeb61c": ["¿Cerrar la sesión de los demás clientes en ", ["count"], " entornos?"],
   "5effc6199cade99e": ["Los vínculos de otros equipos dejan de funcionar: ", ["machines"], "."],
   "c3576f0a514c0b5c": "Directorio de datos personalizado",
-  "f2ab95e48ba8e50a": "Slot del host"
+  "f2ab95e48ba8e50a": "Slot del host",
+  "7a6cb3c062e0562a": "Usar un hilo existente",
+  "2b866eaca681d0bd": "Añadir bot",
+  "e1753bddcccb8351": ["P3 creará un chat nuevo en ", ["machine"], "."],
+  "d2686198cd39fd5c": "Introduce un nombre para el bot.",
+  "ff38d42bcd045a1b": "No se pudo crear el chat del bot.",
+  "9609af26d1f515ca": "Conecta un bot para chatear o recibir informes."
 }

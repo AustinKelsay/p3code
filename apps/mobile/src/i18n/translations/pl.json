@@ -8494,8 +8494,6 @@
   "a5da2235db62fa30": ["Argument ", ["number"]],
   "4209f0b66bb8820d": "Dodaj argument",
   "03027d58fe8e299a": "Boty",
-  "bd31fe0586e6349b": "Wybierz osobny wątek na wiadomości i raporty bota.",
-  "6bcaa5c42db7c177": "Najpierw rozpocznij wątek, a potem wróć tutaj, aby połączyć bota.",
   "c91ec63c9409a518": "Przenieś na górę",
   "9d72616168a15185": "Przenieś na dół",
   "d410bd202b803e05": "Ulubione",
@@ -8977,5 +8975,11 @@
   "a3ba97233cdeb61c": ["Wylogować wszystkich pozostałych klientów w środowiskach (", ["count"], ")?"],
   "5effc6199cade99e": ["Połączenia z innych komputerów przestaną działać: ", ["machines"], "."],
   "c3576f0a514c0b5c": "Własny katalog danych",
-  "f2ab95e48ba8e50a": "Slot hosta"
+  "f2ab95e48ba8e50a": "Slot hosta",
+  "7a6cb3c062e0562a": "Użyj istniejącego wątku",
+  "2b866eaca681d0bd": "Dodaj bota",
+  "e1753bddcccb8351": ["P3 utworzy nowy czat na urządzeniu ", ["machine"], "."],
+  "d2686198cd39fd5c": "Wpisz nazwę bota.",
+  "ff38d42bcd045a1b": "Nie udało się utworzyć czatu z botem.",
+  "9609af26d1f515ca": "Połącz bota, aby rozmawiać lub otrzymywać raporty."
 }

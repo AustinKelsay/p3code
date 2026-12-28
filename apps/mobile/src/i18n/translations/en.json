@@ -7384,8 +7384,6 @@
   "a5da2235db62fa30": ["Argument ", ["number"]],
   "4209f0b66bb8820d": "Add argument",
   "03027d58fe8e299a": "Bots",
-  "bd31fe0586e6349b": "Choose a dedicated thread for your bot’s messages and reports.",
-  "6bcaa5c42db7c177": "Start a thread first, then come back to connect your bot.",
   "c91ec63c9409a518": "Move to top",
   "9d72616168a15185": "Move to bottom",
   "d410bd202b803e05": "Favorites",
@@ -7845,5 +7843,11 @@
   "a3ba97233cdeb61c": ["Sign out all other clients on ", ["count"], " environments?"],
   "5effc6199cade99e": ["Links from other machines stop working: ", ["machines"], "."],
   "c3576f0a514c0b5c": "Custom data directory",
-  "f2ab95e48ba8e50a": "Host slot"
+  "f2ab95e48ba8e50a": "Host slot",
+  "7a6cb3c062e0562a": "Use existing thread",
+  "2b866eaca681d0bd": "Add bot",
+  "e1753bddcccb8351": ["P3 will create a new chat on ", ["machine"], "."],
+  "d2686198cd39fd5c": "Enter a bot name.",
+  "ff38d42bcd045a1b": "Could not create the bot chat.",
+  "9609af26d1f515ca": "Connect a bot for chat or reports."
 }

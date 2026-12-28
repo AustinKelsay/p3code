@@ -8174,7 +8174,6 @@
   "3943d8479dc44551": "Consulta o estado de energia do host quando nenhum cliente em primeiro plano está ativo.",
   "d13f97c11d2f322b": "Redefinir tudo",
   "cc310b2ec0179edf": "Configurar a atividade em segundo plano",
-  "bd31fe0586e6349b": "Escolha uma conversa exclusiva para as mensagens e os relatórios do seu bot.",
   "f9808ed6776e5b04": "Prefixo fixo",
   "902116e86a4329e5": "Prefixo semântico",
   "696d4f99ef8a6902": "Instruções personalizadas",
@@ -10065,7 +10064,6 @@
   "5c4e7c23312b0d86": "Thread de destino",
   "8b479a8cc85ec5d8": "Pesquisar threads",
   "367fab878cfd0424": "Nenhuma conversa encontrada",
-  "6bcaa5c42db7c177": "Inicie uma conversa e volte aqui para conectar seu bot.",
   "86a99c2fdac34df7": "Gerenciar",
   "93b04434101c9bf1": "Pesquisar em todas as threads...",
   "541e21fa1e96b792": "A tarefa agendada está incompleta",
@@ -13281,5 +13279,12 @@
   "bb1270b2126e33f3": ["Em ", ["count"], " ambientes"],
   "7411bdeb7cecff5d": ["Desconectar todos os outros clientes em ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Desconectar todos os outros clientes em ", ["count"], " ambientes?"],
-  "5effc6199cade99e": ["Os vínculos de outras máquinas param de funcionar: ", ["machines"], "."]
+  "5effc6199cade99e": ["Os vínculos de outras máquinas param de funcionar: ", ["machines"], "."],
+  "70c4276eea57cad1": "Nome do bot",
+  "7a6cb3c062e0562a": "Usar conversa existente",
+  "2b866eaca681d0bd": "Adicionar bot",
+  "e1753bddcccb8351": ["O P3 criará uma conversa em ", ["machine"], "."],
+  "d2686198cd39fd5c": "Digite um nome para o bot.",
+  "ff38d42bcd045a1b": "Não foi possível criar a conversa com o bot.",
+  "9609af26d1f515ca": "Conecte um bot para conversar ou receber relatórios."
 }

@@ -8265,7 +8265,6 @@
   "3943d8479dc44551": "Interroger l’état d’alimentation de l’hôte quand aucun client n’est au premier plan.",
   "d13f97c11d2f322b": "Tout réinitialiser",
   "cc310b2ec0179edf": "Configurer l’activité en arrière-plan",
-  "bd31fe0586e6349b": "Choisissez un fil dédié aux messages et aux rapports de votre bot.",
   "f9808ed6776e5b04": "Préfixe fixe",
   "902116e86a4329e5": "Préfixe sémantique",
   "696d4f99ef8a6902": "Instructions personnalisées",
@@ -10160,7 +10159,6 @@
   "5c4e7c23312b0d86": "Fil de destination",
   "8b479a8cc85ec5d8": "Rechercher des fils",
   "367fab878cfd0424": "Aucun fil correspondant",
-  "6bcaa5c42db7c177": "Créez d’abord un fil, puis revenez ici pour connecter votre bot.",
   "86a99c2fdac34df7": "Gérer",
   "93b04434101c9bf1": "Rechercher dans tous les fils...",
   "541e21fa1e96b792": "La tâche planifiée est incomplète",
@@ -13380,5 +13378,12 @@
   "bb1270b2126e33f3": ["Sur ", ["count"], " environnements"],
   "7411bdeb7cecff5d": ["Déconnecter tous les autres clients sur ", ["environment"], " ?"],
   "a3ba97233cdeb61c": ["Déconnecter tous les autres clients sur ", ["count"], " environnements ?"],
-  "5effc6199cade99e": ["Les liens d’autres machines cessent de fonctionner : ", ["machines"], "."]
+  "5effc6199cade99e": ["Les liens d’autres machines cessent de fonctionner : ", ["machines"], "."],
+  "70c4276eea57cad1": "Nom du bot",
+  "7a6cb3c062e0562a": "Utiliser un fil existant",
+  "2b866eaca681d0bd": "Ajouter un bot",
+  "e1753bddcccb8351": ["P3 créera une discussion sur ", ["machine"], "."],
+  "d2686198cd39fd5c": "Saisissez un nom pour le bot.",
+  "ff38d42bcd045a1b": "Impossible de créer la discussion du bot.",
+  "9609af26d1f515ca": "Connectez un bot pour discuter ou recevoir des rapports."
 }

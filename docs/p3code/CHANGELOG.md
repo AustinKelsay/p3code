@@ -9,7 +9,7 @@ For the core rule behind hard blocks vs. user warnings, see [`FENCING_PHILOSOPHY
 
 ## 2026-12-28
 
-- Added **Settings → Bots** to connect and manage [agents](./AGENT_HOME.md) on desktop, web and mobile.
+- Added **Settings → Bots** to connect and manage [agents](./AGENT_HOME.md) on desktop, web and mobile. **Add bot** creates a dedicated chat by default. Choose **Use existing thread** to keep a conversation.
 
 - Grok Bot can now set up automatic [Agent Home](./AGENT_HOME.md) replies from one pasted message. A one-time form links a private routine without copying a webhook key, and the bot reads pending messages through MCP.
 

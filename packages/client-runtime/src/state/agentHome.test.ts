@@ -3,9 +3,12 @@ import { latestResultCompletedAt } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Redacted from "effect/Redacted";
 import * as DateTime from "effect/DateTime";
-import { describe, expect, it } from "vite-plus/test";
+import { mSource } from "gt-i18n";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
   agentHomeMcpUrl,
+  promptAgentHome,
+  type AgentHomePromptUI,
   agentHomeReportCommand,
   buildAgentHomeSetupMessage,
   agentHomeHasDuplicateNames,
@@ -67,6 +70,50 @@ const makeThread = (overrides: {
   }) as const;
 
 describe("agentHome client-runtime state", () => {
+  it("waits for a valid setup address before creating and binding a named Grok chat", async () => {
+    const choose = vi.fn<AgentHomePromptUI["choose"]>();
+    const prompt = vi.fn<AgentHomePromptUI["prompt"]>();
+    const create = vi.fn(async () => makeThread({ id: "new-home" }));
+    const configure = vi.fn(async () => ({
+      bindingId: "binding",
+      setupCode: Redacted.make("test-code"),
+    }));
+    const copy = vi.fn();
+    const useExisting = vi.fn();
+    const start = () =>
+      promptAgentHome(
+        { environmentId: envA, project: null, label: "Laptop", useExisting },
+        mSource,
+        null,
+        { choose, prompt, create, configure, alert: vi.fn(), copy },
+      );
+    start();
+    const options = choose.mock.calls[0]![1];
+    options.find((item) => item.text === "Use existing thread")!.onPress();
+    expect(useExisting).toHaveBeenCalledOnce();
+    const enterName = () => {
+      start();
+      choose.mock.lastCall![1].find((item) => item.text === "Grok Bot")!.onPress();
+      prompt.mock.lastCall![1]("  Chief  ");
+    };
+    enterName();
+    await prompt.mock.lastCall![1]("http://localhost");
+    expect(create).not.toHaveBeenCalled();
+    enterName();
+    expect(create).not.toHaveBeenCalled();
+    await prompt.mock.lastCall![1]("https://example.org");
+    expect(create).toHaveBeenCalledExactlyOnceWith("Chief");
+    expect(configure).toHaveBeenCalledWith("new-home", {
+      type: "connect",
+      name: "Chief",
+      watch: true,
+    });
+    expect(copy).toHaveBeenCalledWith(
+      expect.stringContaining('"threadId":"new-home"'),
+      expect.any(Function),
+    );
+  });
+
   it("limits the setup message to the server endpoint and the selected report destination", () => {
     const url = "https://p3.example.org:8443/pair?token=privateToken#secretFragment";
     expect(agentHomeMcpUrl(url)).toBe("https://p3.example.org:8443/mcp");

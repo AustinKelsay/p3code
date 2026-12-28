@@ -8036,8 +8036,6 @@
   "a5da2235db62fa30": ["Argument ", ["number"]],
   "4209f0b66bb8820d": "Argument hinzufügen",
   "03027d58fe8e299a": "Bots",
-  "bd31fe0586e6349b": "Wähle einen eigenen Thread für Nachrichten und Berichte deines Bots.",
-  "6bcaa5c42db7c177": "Starte zuerst einen Thread und kehre dann hierher zurück, um deinen Bot zu verbinden.",
   "c91ec63c9409a518": "Ganz nach oben",
   "9d72616168a15185": "Ganz nach unten",
   "d410bd202b803e05": "Favoriten",
@@ -8497,5 +8495,11 @@
   "a3ba97233cdeb61c": ["Alle anderen Clients auf ", ["count"], " Umgebungen abmelden?"],
   "5effc6199cade99e": ["Verknüpfungen von anderen Rechnern funktionieren dann nicht mehr: ", ["machines"], "."],
   "c3576f0a514c0b5c": "Eigenes Datenverzeichnis",
-  "f2ab95e48ba8e50a": "Host-Slot"
+  "f2ab95e48ba8e50a": "Host-Slot",
+  "7a6cb3c062e0562a": "Vorhandenen Thread verwenden",
+  "2b866eaca681d0bd": "Bot hinzufügen",
+  "e1753bddcccb8351": ["P3 erstellt einen neuen Chat auf ", ["machine"], "."],
+  "d2686198cd39fd5c": "Gib einen Bot-Namen ein.",
+  "ff38d42bcd045a1b": "Der Bot-Chat konnte nicht erstellt werden.",
+  "9609af26d1f515ca": "Verbinde einen Bot für Chats oder Berichte."
 }

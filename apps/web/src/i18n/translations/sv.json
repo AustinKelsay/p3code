@@ -7954,7 +7954,6 @@
   "3943d8479dc44551": "Kontrollera värdens strömstatus när ingen klient i förgrunden är aktiv.",
   "d13f97c11d2f322b": "Återställ alla",
   "cc310b2ec0179edf": "Konfigurera bakgrundsaktivitet",
-  "bd31fe0586e6349b": "Välj en separat tråd för bottens meddelanden och rapporter.",
   "f9808ed6776e5b04": "Statiskt prefix",
   "902116e86a4329e5": "Semantiskt prefix",
   "696d4f99ef8a6902": "Anpassade instruktioner",
@@ -9845,7 +9844,6 @@
   "5c4e7c23312b0d86": "Måltråd",
   "8b479a8cc85ec5d8": "Sök trådar",
   "367fab878cfd0424": "Inga matchande trådar",
-  "6bcaa5c42db7c177": "Starta först en tråd och kom sedan tillbaka hit för att ansluta din bot.",
   "86a99c2fdac34df7": "Hantera",
   "93b04434101c9bf1": "Sök bland alla trådar...",
   "541e21fa1e96b792": "Den schemalagda uppgiften är ofullständig",
@@ -13061,5 +13059,12 @@
   "bb1270b2126e33f3": ["På ", ["count"], " miljöer"],
   "7411bdeb7cecff5d": ["Logga ut alla andra klienter på ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Logga ut alla andra klienter på ", ["count"], " miljöer?"],
-  "5effc6199cade99e": ["Länkar från andra datorer slutar fungera: ", ["machines"], "."]
+  "5effc6199cade99e": ["Länkar från andra datorer slutar fungera: ", ["machines"], "."],
+  "70c4276eea57cad1": "Botnamn",
+  "7a6cb3c062e0562a": "Använd befintlig tråd",
+  "2b866eaca681d0bd": "Lägg till bot",
+  "e1753bddcccb8351": ["P3 skapar en ny chatt på ", ["machine"], "."],
+  "d2686198cd39fd5c": "Ange ett namn på boten.",
+  "ff38d42bcd045a1b": "Det gick inte att skapa botchatten.",
+  "9609af26d1f515ca": "Anslut en bot för chatt eller rapporter."
 }

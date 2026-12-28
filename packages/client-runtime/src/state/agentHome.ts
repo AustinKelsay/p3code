@@ -218,6 +218,7 @@ export const agentHomePresets = [
 
 export const agentHomeSearchTerms = [
   "add agent",
+  "add bot",
   "set up agent home",
   "bot",
   "mailbox",
@@ -233,14 +234,16 @@ export const agentHomeSearchTerms = [
   "bind",
 ];
 
+type BotScope = {
+  environments: ReadonlyMap<EnvironmentId, EnvironmentPresentation>;
+  selectedIds?: ReadonlySet<EnvironmentId> | null;
+  projects: readonly EnvironmentProject[];
+  members: readonly Pick<EnvironmentProject, "environmentId" | "id">[] | null;
+};
+
 export function agentSettingsRows(
   threads: readonly EnvironmentThreadShell[],
-  scope: {
-    environments: ReadonlyMap<EnvironmentId, EnvironmentPresentation>;
-    selectedIds?: ReadonlySet<EnvironmentId> | null;
-    projects: readonly Pick<EnvironmentProject, "environmentId" | "id" | "title">[];
-    members: readonly Pick<EnvironmentProject, "environmentId" | "id">[] | null;
-  },
+  scope: BotScope,
   query: string | null,
   m: M,
 ) {
@@ -267,7 +270,7 @@ export function agentSettingsRows(
         !connected && m(msg("Offline")),
         environment.entry.target.label,
         names.get(projectKey),
-        home && title,
+        home && title !== home.name && title,
       ]
         .filter(Boolean)
         .join(" · ");
@@ -454,8 +457,45 @@ export async function prepareAgentHomeSetup(
   return result && buildAgentHomeSetupMessage({ ...input, ...result });
 }
 
+type BotThread = Pick<EnvironmentThreadShell, "id" | "projectId" | "providerInstanceId">;
+
+export type NewBotTarget = {
+  environmentId: EnvironmentId;
+  project: EnvironmentProject | null;
+  label: string;
+};
+export type BotPromptTarget = EnvironmentThreadShell | (NewBotTarget & { useExisting: () => void });
+
+export function newBotTarget(scope: BotScope, preferred?: EnvironmentId): NewBotTarget | null {
+  const { environments, selectedIds, members } = scope;
+  const available = [...environments].filter(
+    ([id, env]) =>
+      (!selectedIds || selectedIds.has(id)) &&
+      supportsSharedSettingsSync(env) &&
+      (!members || members.some((p) => p.environmentId === id)),
+  );
+  const entry =
+    available.find(([id]) => id === preferred) ??
+    available.find(([, env]) => env.entry.target._tag === "PrimaryConnectionTarget") ??
+    available[0];
+  if (!entry) return null;
+  const [environmentId, env] = entry;
+  const member = members?.find((p) => p.environmentId === environmentId);
+  const project = member
+    ? scope.projects.find((p) => p.environmentId === environmentId && p.id === member.id)
+    : null;
+  if (member && !project) return null;
+  return { environmentId, label: env.entry.target.label, project: project ?? null };
+}
+
 export type AgentHomePromptUI = {
-  readonly configure: ConfigureHome | null;
+  readonly configure:
+    | ((
+        threadId: BotThread["id"],
+        change: AgentHomeConfiguration["change"],
+      ) => Promise<AgentHomeConfigured | null>)
+    | null;
+  readonly create: (name: string) => Promise<BotThread | null>;
   readonly choose: (
     title: string,
     choices: ReadonlyArray<{ readonly text: string; readonly onPress: () => void }>,
@@ -466,13 +506,15 @@ export type AgentHomePromptUI = {
 };
 
 export function promptAgentHome(
-  thread: EnvironmentThreadShell,
+  target: BotPromptTarget,
   m: M,
   baseUrl: string | null,
   ui: AgentHomePromptUI,
 ) {
+  const thread = "useExisting" in target ? null : target;
   const home = getAgentHome(thread);
-  const title = home ? m(msg("Manage Agent Home")) : m(msg("Add agent"));
+  const title = home ? m(msg("Manage Agent Home")) : m(msg("Add bot"));
+  const destination = async (name: string) => thread ?? ui.create(name);
   const copyCommand = m(msg("Copy command"));
   const directory = (done: (value: string) => void) =>
     ui.prompt(
@@ -500,7 +542,7 @@ export function promptAgentHome(
     ui.prompt(
       {
         title: name,
-        message: watch ? watchHint : hint,
+        message: watch && agentHomeMcpUrl(baseUrl) ? watchHint : hint,
         label: m(msg("MCP server URL")),
         initialValue: agentHomeMcpUrl(baseUrl) ?? "",
         placeholder: "https://…/mcp",
@@ -512,10 +554,13 @@ export function promptAgentHome(
           ui.alert(title, hint);
           return;
         }
-        if (!ui.configure) return error();
+        const configure = ui.configure;
+        if (!configure) return error();
+        const bot = await destination(name);
+        if (!bot) return ui.alert(title, m(msg("Could not create the bot chat.")));
         const message = await prepareAgentHomeSetup(
-          { threadId: thread.id, name, bindingId: existingId, url, watch },
-          ui.configure,
+          { threadId: bot.id, name, bindingId: existingId, url, watch },
+          (change) => configure(bot.id, change),
         );
         if (!message) return error();
         ui.copy(message, () =>
@@ -533,7 +578,7 @@ export function promptAgentHome(
       },
     );
   };
-  if (home) {
+  if (home && thread) {
     const pauseReason = agentHomePauseReason(agentHomeStatusSummary(thread));
     const bindingId = home.bindingId;
     if (home.chat === "mcp" && bindingId) {
@@ -541,7 +586,8 @@ export function promptAgentHome(
         ui.alert(title, m(msg("You don’t have permission to manage connections.")));
         return;
       }
-      const configure = ui.configure;
+      const apply = ui.configure;
+      const configure: ConfigureHome = (change) => apply(thread.id, change);
       const addHook = () =>
         ui.prompt(
           {
@@ -637,19 +683,19 @@ export function promptAgentHome(
     ui.choose(pauseReason ? m(pauseReason) : home.name, actions);
     return;
   }
-  ui.choose(
-    title,
-    agentHomeSetupOptions(m)
+  ui.choose(title, [
+    ...agentHomeSetupOptions(m)
       .filter((option) => !option.mcp || ui.configure !== null)
       .map((option) => ({
         text: option.name,
         onPress: () =>
-          option.id === "grok-bot"
-            ? connect(option.name, undefined, true)
-            : ui.prompt(
-                {
-                  title: option.name,
-                  message: option.mcp
+          ui.prompt(
+            {
+              title: option.name,
+              message:
+                "useExisting" in target
+                  ? m(msg`P3 will create a new chat on ${{ machine: target.label }}.`)
+                  : option.mcp
                     ? m(
                         msg(
                           "Chat directly with your bot. MCP clients with write access can reply here.",
@@ -662,53 +708,60 @@ export function promptAgentHome(
                             "Get reports from your bot in this thread. Your replies still use the same provider.",
                           ),
                         ),
-                  label: m(msg("Sidebar name")),
-                  initialValue: suggestedAgentName(option.id, thread.title),
-                  confirmText: m(msg("Next")),
+              label: m(msg("Sidebar name")),
+              initialValue: suggestedAgentName(option.id, thread?.title ?? ""),
+              confirmText: m(msg("Next")),
+            },
+            (rawName) => {
+              const name = rawName.trim() || thread?.title;
+              if (!name) return ui.alert(title, m(msg("Enter a bot name.")));
+              if (option.mcp) {
+                connect(name, undefined, option.id === "grok-bot");
+                return;
+              }
+              const bind = async (slot: string, baseDir?: string) => {
+                const bot = await destination(name);
+                if (!bot) return ui.alert(title, m(msg("Could not create the bot chat.")));
+                copy(
+                  buildAgentHomeBindCommand({
+                    chat: option.id === "local",
+                    name,
+                    slot,
+                    baseDir,
+                    threadId: bot.id,
+                    projectId: bot.projectId,
+                    instanceId: bot.providerInstanceId,
+                  }),
+                  m(
+                    msg(
+                      "Run this on the P3 host, then open Manage Agent Home for connection instructions.",
+                    ),
+                  ),
+                );
+              };
+              const slot = slugifyAgentHomeSlot(name);
+              ui.choose(name, [
+                { text: copyCommand, onPress: () => bind(slot) },
+                {
+                  text: m(msg("Advanced")),
+                  onPress: () =>
+                    ui.prompt(
+                      {
+                        title,
+                        message: m(msg("Choose a unique slot for this bot on its machine.")),
+                        label: m(msg("Host slot")),
+                        initialValue: slot,
+                        confirmText: m(msg("Next")),
+                      },
+                      (value) => directory((dir) => bind(value.trim() || slot, dir)),
+                    ),
                 },
-                (rawName) => {
-                  const name = rawName.trim() || thread.title;
-                  if (option.mcp) {
-                    connect(name);
-                    return;
-                  }
-                  const bind = (slot: string, baseDir?: string) =>
-                    copy(
-                      buildAgentHomeBindCommand({
-                        chat: option.id === "local",
-                        name,
-                        slot,
-                        baseDir,
-                        threadId: thread.id,
-                        projectId: thread.projectId,
-                        instanceId: thread.providerInstanceId,
-                      }),
-                      m(
-                        msg(
-                          "Run this on the P3 host, then open Manage Agent Home for connection instructions.",
-                        ),
-                      ),
-                    );
-                  const slot = slugifyAgentHomeSlot(name);
-                  ui.choose(name, [
-                    { text: copyCommand, onPress: () => bind(slot) },
-                    {
-                      text: m(msg("Advanced")),
-                      onPress: () =>
-                        ui.prompt(
-                          {
-                            title,
-                            message: m(msg("Choose a unique slot for this bot on its machine.")),
-                            label: m(msg("Host slot")),
-                            initialValue: slot,
-                            confirmText: m(msg("Next")),
-                          },
-                          (value) => directory((dir) => bind(value.trim() || slot, dir)),
-                        ),
-                    },
-                  ]);
-                },
-              ),
+              ]);
+            },
+          ),
       })),
-  );
+    ...("useExisting" in target
+      ? [{ text: m(msg("Use existing thread")), onPress: target.useExisting }]
+      : []),
+  ]);
 }

@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { LegendList } from "@legendapp/list/react-native";
-import { agentSettingsRows } from "@t3tools/client-runtime/state/agent-home";
+import { agentSettingsRows, newBotTarget } from "@t3tools/client-runtime/state/agent-home";
 import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { Keyboard, Platform, type TextInputInstance, View } from "react-native";
@@ -36,17 +36,14 @@ export function SettingsBotsRouteScreen() {
       : (projectGroups
           .find((g) => g.key === selectedProjectKey)
           ?.members.map((member) => member.project) ?? []);
-  const description = gt`Choose a dedicated thread for your bot’s messages and reports.`;
+  const description = gt`Connect a bot for chat or reports.`;
   const input = useRef<TextInputInstance>(null);
   useThreadSearch(adding ? selectedTargets.map((e) => e.environmentId) : [], query ?? "", {
     titlesOnly: true,
   });
-  const rows = agentSettingsRows(
-    threads,
-    { environments, selectedIds, projects, members },
-    query,
-    m,
-  );
+  const scope = { environments, selectedIds, projects, members };
+  const target = newBotTarget(scope);
+  const rows = agentSettingsRows(threads, scope, query, m);
   return (
     <SettingsScreen
       title={gt`Bots`}
@@ -90,20 +87,21 @@ export function SettingsBotsRouteScreen() {
             </View>
           ) : (
             <NavigationRow
-              title={gt`Add agent`}
+              title={gt`Add bot`}
               subtitle={description}
               className="mb-4 rounded-2xl"
-              onPress={() => setQuery("")}
-              disabled={!selectedTargets.length}
+              onPress={() =>
+                target &&
+                openAgentHomeCommandPrompt({ ...target, useExisting: () => setQuery("") }, m)
+              }
+              disabled={!target}
             />
           )
         }
         ListEmptyComponent={
           adding ? (
             <AppText className="p-5 text-center text-sm text-foreground-muted">
-              {query
-                ? gt`No matching threads`
-                : gt`Start a thread first, then come back to connect your bot.`}
+              {gt`No matching threads`}
             </AppText>
           ) : null
         }
