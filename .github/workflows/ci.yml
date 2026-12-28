@@ -16,8 +16,8 @@ concurrency:
 
 jobs:
   # Skips jobs a pull request cannot affect: a web change does not run the
-  # server shards, a server change does not run the mobile tests, and the macOS
-  # lint (~6.7x a Linux minute) runs only for native mobile sources.
+  # server shards, a server change does not run the mobile tests, and native
+  # mobile lint runs only for changes that can affect it.
   # .github/scripts/ci-changes.cjs maps changed files to workspace packages and
   # their dependents. Pushes to either integration branch still run every Linux job. Detection fails
   # open: if the diff cannot be resolved, everything runs.
@@ -862,7 +862,8 @@ jobs:
     name: Mobile Native Static Analysis
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.mobile_native != 'false' }}
-    runs-on: macos-26
+    # Lint uses the Swift toolchain and JVM, without building an Xcode project.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       # The excluded paths hold no Swift or Kotlin that lint:mobile checks. Manifests and
@@ -907,6 +908,8 @@ jobs:
       # Runs in the background while Vite+ installs; the step before linting waits for it.
       - name: Start installing mobile native static analysis tools
         run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          echo "$HOMEBREW_PREFIX/bin" >> "$GITHUB_PATH"
           (
             set +e
             brew bundle install --file apps/mobile/Brewfile
@@ -930,7 +933,14 @@ jobs:
           exit "$(cat "$RUNNER_TEMP/brew-status")"
 
       - name: Lint mobile native sources
-        run: vp run lint:mobile
+        run: |
+          # The local command permits a missing SwiftLint. CI must run all three tools.
+          swift_lib="$(dirname "$(realpath "$(command -v swiftc)")")/../lib"
+          export LINUX_SOURCEKIT_LIB_PATH="$swift_lib"
+          export LD_LIBRARY_PATH="$swift_lib/swift/linux${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          test -r "$swift_lib/libsourcekitdInProc.so"
+          swiftlint version
+          vp run lint:mobile
 
   release_smoke:
     permissions:
@@ -993,7 +1003,7 @@ jobs:
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           # A job may skip only when `changes` said every gate it represents was
           # not needed. Gates are keyed by job name, except merged Build and the
-          # macOS lint.
+          # mobile lint.
           echo "$RESULTS" | jq -e '.changes.outputs as $gates
             | {build: ["build", "desktop_launch"], mobile_native_static_analysis: ["mobile_native"]} as $renamed
             | all(to_entries[];
