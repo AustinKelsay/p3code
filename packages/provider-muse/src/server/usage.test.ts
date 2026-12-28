@@ -119,6 +119,8 @@ describe("Muse history discovery", () => {
             XDG_DATA_HOME: xdg ?? "/host/data",
             MUSE_NO_AUTO_UPDATE: "1",
             MISE_OFFLINE: "1",
+            DISABLE_TELEMETRY: "1",
+            DO_NOT_TRACK: "1",
           },
           readOnly: true,
           startupTimeoutMs: 5_000,

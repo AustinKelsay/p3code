@@ -91,7 +91,10 @@ const makeEndpointRuntimeLayer = (appliedConfigs: Array<unknown>) =>
     }),
   );
 
-const makeBaseLayer = (policy?: ManagedPolicyDocument) => {
+const makeBaseLayer = (
+  policy?: ManagedPolicyDocument,
+  settings?: { requireConnectDeviceApproval?: boolean },
+) => {
   const layerConfig = ServerConfig.layerTest(process.cwd(), { prefix: "t3-cloud-link-" }).pipe(
     Layer.provide(NodeServices.layer),
   );
@@ -99,7 +102,7 @@ const makeBaseLayer = (policy?: ManagedPolicyDocument) => {
     NodeServices.layer,
     NodePlatformCrypto.layer,
     layerConfig,
-    ServerSettings.ServerSettingsService.layerTest(),
+    ServerSettings.ServerSettingsService.layerTest(settings),
     ManagedPolicy.layerTest(policy),
     SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.layer)),
     ServerEnvironment.layerIdentity.pipe(
@@ -122,6 +125,7 @@ const LINKED_SECRETS = [
 const withService = <A, E>(
   options: {
     readonly policy?: ManagedPolicyDocument;
+    readonly settings?: { requireConnectDeviceApproval?: boolean };
     /** The stored secrets before the service starts. Defaults to a linked environment. */
     readonly seed?: ReadonlyArray<readonly [name: string, value: string]>;
     readonly failWriteOf?: string;
@@ -150,7 +154,7 @@ const withService = <A, E>(
     const connectCredentialRequests: Array<
       Parameters<EnvironmentAuth.EnvironmentAuth["Service"]["issueConnectCredential"]>[0]
     > = [];
-    const layerBase = makeBaseLayer(options.policy);
+    const layerBase = makeBaseLayer(options.policy, options.settings);
     const layerRealSecrets = ServerSecretStore.layer.pipe(
       Layer.tap((context) => {
         const store = Context.get(context, ServerSecretStore.ServerSecretStore);
@@ -309,8 +313,11 @@ it.effect("keeps both settings unchanged when the relay refuses the hold change"
   ),
 );
 
-it.effect("mints a T3 Connect credential under the host's device approval setting", () =>
-  withService({}, ({ link, connectCredentialRequests, listSecretNames }) =>
+const checkDeviceApproval = (
+  settings: { requireConnectDeviceApproval?: boolean },
+  requireApproval: boolean,
+) =>
+  withService({ settings }, ({ link, connectCredentialRequests, listSecretNames }) =>
     Effect.gen(function* () {
       const before = new Set(yield* listSecretNames());
       const proof = yield* signRelayJwt({
@@ -333,14 +340,21 @@ it.effect("mints a T3 Connect credential under the host's device approval settin
       }).pipe(Effect.provide(NodePlatformCrypto.layerSignature));
       yield* link.mintCredential({ proof });
       assert.deepEqual(connectCredentialRequests, [
-        { proofKeyThumbprint: "client-jkt", requireApproval: false },
+        { proofKeyThumbprint: "client-jkt", requireApproval },
       ]);
       const markers = (yield* listSecretNames()).filter((name) => !before.has(name)).toSorted();
       assert.lengthOf(markers, 2);
       assert.match(markers[0]!, /^cloud-mint-jti-[0-9a-f]{64}$/);
       assert.match(markers[1]!, /^cloud-mint-nonce-[0-9a-f]{64}$/);
     }),
-  ),
+  );
+
+it.effect("requires device approval for T3 Connect by default", () =>
+  checkDeviceApproval({}, true),
+);
+
+it.effect("respects the host's explicit T3 Connect device approval opt-out", () =>
+  checkDeviceApproval({ requireConnectDeviceApproval: false }, false),
 );
 
 it.effect("unlinks on startup and refuses to link when the policy turns Connect off", () =>

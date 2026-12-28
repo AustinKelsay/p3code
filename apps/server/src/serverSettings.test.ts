@@ -243,7 +243,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         (settings) => settings.telemetryTier,
       );
       // No file is a first run.
-      assert.equal(yield* savedTier, "minimal");
+      assert.equal(yield* savedTier, "off");
       yield* fs.writeFileString(settingsPath, `{ "telemetryTier": "full" }`);
       assert.equal(yield* savedTier, "full");
       yield* fs.writeFileString(settingsPath, `{ "telemetryTier": "off"`);
@@ -2695,7 +2695,6 @@ it.effect("publishes edits made before the restored settings watch is registered
       const service = yield* ServerSettingsModule.ServerSettingsService;
       yield* fs.symlink(target, config.settingsPath);
       yield* service.start;
-      const changes = yield* service.subscribeChanges;
 
       yield* fs.rename(active, path.join(dotfiles, "previous"));
       yield* fs.rename(restored, active);
@@ -2707,6 +2706,9 @@ it.effect("publishes edits made before the restored settings watch is registered
       yield* TestClock.adjust("1 second");
       yield* Deferred.await(registering);
       yield* service.withSettingsSnapshot(() => Effect.void);
+      // The directory replacement can publish the old value. Subscribe for the edit
+      // after that reload drains, while registration is still held.
+      const changes = yield* service.subscribeChanges;
       yield* fs.writeFileString(target, `{ "responseStreamingMode": "paragraph" }`);
       yield* Deferred.succeed(allowRegistration, undefined).pipe(
         Effect.delay(1),
