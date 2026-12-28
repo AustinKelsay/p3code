@@ -209,7 +209,7 @@ export function buildAgentHomeDisableCommand(input: {
   return parts.join(" ");
 }
 
-export const agentHomePresets = [
+const agentHomePresets = [
   { id: "grok-bot", name: "Grok Bot", mcp: true },
   { id: "muse", name: "Muse", mcp: true },
   { id: "hermes-agent", name: "Hermes", mcp: false },
@@ -383,6 +383,7 @@ export function agentChat(thread: EnvironmentThreadShell | null | undefined, m: 
     name,
     environmentId: thread.environmentId,
     paused: pause !== null,
+    setupLabel: !pause && automaticRepliesOff(home) ? m(msg("Set up automatic replies")) : null,
     placeholder: m(msg`Message ${{ name }}`),
     status: pause ? m(pause) : automaticRepliesOff(home) ? m(msg("Automatic replies off")) : "",
     sendLabel: m(msg("Send")),

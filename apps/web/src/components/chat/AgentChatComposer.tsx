@@ -2,30 +2,44 @@ import { useAtomValue } from "@effect/atom-react";
 import { agentChat } from "@t3tools/client-runtime/state/agent-home";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { useMessages } from "gt-react";
-import { ArrowUpIcon, BotIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useMessages, useGT } from "gt-react";
+import { useEnvironmentSettings } from "~/hooks/useSettings";
+import { useHasSoftwareKeyboard, useSoftwareKeyboardOpen } from "~/hooks/useSoftwareKeyboardOpen";
+import { primaryServerKeybindingsAtom } from "~/state/server";
+import { composerSubmissionIntentForKey } from "../../composer-logic";
+import {
+  ComposerPromptEditorTiptap,
+  type ComposerPromptEditorHandle,
+} from "../ComposerPromptEditorTiptap";
+import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
+import type { ChatComposerProps } from "./ChatComposer";
+import { useRef, useState, type ReactNode } from "react";
 import { mcpAppEnvironment } from "~/state/mcpApps";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
-import {
-  ComposerSurface,
-  composerMainSurfaceClassName,
-  composerSendButtonClassName,
-} from "./ComposerSurface";
+import { ComposerSurface, composerMainSurfaceClassName } from "./ComposerSurface";
 import { openAgentHomeDialog } from "./agentHomeDialogState";
 
 export function ThreadComposerSlot({
   thread,
   children,
+  editorRef,
+  getShortcutContext,
 }: {
   thread: EnvironmentThreadShell | null;
   children: ReactNode;
+  editorRef?: React.RefObject<ComposerPromptEditorHandle | null>;
+  getShortcutContext?: ChatComposerProps["getShortcutContext"];
 }) {
   return (
     <div className="relative">
       {thread?.source.hermesHome?.chat ? (
-        <AgentChatComposer key={thread.source.hermesHome.bindingId} thread={thread} />
+        <AgentChatComposer
+          key={thread.source.hermesHome.bindingId}
+          thread={thread}
+          editorRef={editorRef}
+          getShortcutContext={getShortcutContext}
+        />
       ) : (
         children
       )}
@@ -33,68 +47,128 @@ export function ThreadComposerSlot({
   );
 }
 
-function AgentChatComposer({ thread }: { thread: EnvironmentThreadShell }) {
-  const m = useMessages();
-  const chat = agentChat(thread, m);
+function AgentChatComposer({
+  editorRef,
+  thread,
+  getShortcutContext,
+}: {
+  thread: EnvironmentThreadShell;
+  editorRef: React.RefObject<ComposerPromptEditorHandle | null> | undefined;
+  getShortcutContext: ChatComposerProps["getShortcutContext"] | undefined;
+}) {
+  const gt = useGT();
+  const chat = agentChat(thread, useMessages());
   const command = mcpAppEnvironment.sendAgentMessage;
   const allowed = useAtomValue(command.permissionAtom(thread.environmentId));
   const send = useAtomCommand(command);
+  const settings = useEnvironmentSettings(thread.environmentId);
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
+  const hasSoftwareKeyboard = useHasSoftwareKeyboard();
+  const localEditorRef = useRef<ComposerPromptEditorHandle>(null);
+  const editor = editorRef ?? localEditorRef;
   const [draft, setDraft] = useState("");
+  const [cursor, setCursor] = useState(0);
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
   const [problem, setProblem] = useState("");
   if (!chat) return null;
-  const disabled = busy || !allowed || chat.paused;
+  const disabled = !allowed || chat.paused;
   const submit = async () => {
-    if (disabled || !draft.trim()) return;
+    const text = editor.current?.readSnapshot().value ?? draft;
+    if (disabled || sending.current || !text.trim()) return;
+    sending.current = true;
     setBusy(true);
-    const result = await send(chat.request(draft, "web"));
-    if (result._tag === "Success") setDraft("");
-    setProblem(chat.feedback(result._tag === "Success" ? result.value.delivery : "failed"));
-    setBusy(false);
+    try {
+      const result = await send(chat.request(text, "web"));
+      if (result._tag === "Success") {
+        setDraft("");
+        setCursor(0);
+      }
+      setProblem(chat.feedback(result._tag === "Success" ? result.value.delivery : "failed"));
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
   };
   return (
     <ComposerSurface.Shell>
       <ComposerSurface.Host>
-        <div className={composerMainSurfaceClassName()}>
-          <textarea
-            dir="auto"
-            rows={1}
-            value={draft}
-            className="block field-sizing-content max-h-64 min-h-12 w-full resize-none bg-transparent px-4 pt-3 pb-2 text-base wrap-anywhere outline-none placeholder:text-muted-foreground sm:text-sm"
-            aria-label={chat.placeholder}
-            placeholder={chat.placeholder}
-            readOnly={disabled}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
+        <form
+          data-chat-composer-main-surface="true"
+          className={composerMainSurfaceClassName()}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submit();
+          }}
+        >
+          <ComposerSurface.Body>
+            <ComposerPromptEditorTiptap
+              draftKey={chat.bindingId}
+              editorRef={editor}
+              ariaLabel={chat.placeholder}
+              placeholder={gt`Ask anything`}
+              value={draft}
+              cursor={cursor}
+              contextRecords={new Map()}
+              skills={[]}
+              disabled={disabled || busy}
+              richTextEnabled={settings.composerRichTextEnabled}
+              onChange={(text, nextCursor) => {
+                setDraft(text);
+                setCursor(nextCursor);
+              }}
+              onPaste={() => {}}
+              onCommandKeyDown={(key, event, inList) => {
+                if (key !== "Enter" || (inList && !event.metaKey && !event.ctrlKey)) return false;
+                if (
+                  !composerSubmissionIntentForKey({
+                    event,
+                    keybindings,
+                    context: getShortcutContext?.(event.target) ?? {},
+                    isSoftwareKeyboardOpen,
+                    hasSoftwareKeyboard,
+                    isDraftThread: false,
+                    sendShortcut: settings.sendShortcut,
+                    prompt: draft,
+                  })
+                )
+                  return false;
                 void submit();
-              }
-            }}
-          />
-          <div className="flex items-center gap-2 px-2 pb-2">
+                return true;
+              }}
+            />
+          </ComposerSurface.Body>
+          <ComposerSurface.Footer>
+            <div className="min-w-0 flex-1 ps-2 text-xs text-muted-foreground" role="status">
+              {problem || (chat.paused ? chat.status : null)}
+            </div>
             <Button
+              type="button"
               variant="ghost"
               size="sm"
               onClick={() => openAgentHomeDialog(scopeThreadRef(thread.environmentId, thread.id))}
             >
-              <BotIcon />
-              <bdi className="max-w-40 truncate">{chat.name}</bdi>
+              {chat.setupLabel ?? <bdi className="max-w-40 truncate">{chat.name}</bdi>}
             </Button>
-            <div role="status" className="min-w-0 flex-1 text-xs text-muted-foreground">
-              {problem || chat.status}
+            <div className="ms-2">
+              <ComposerPrimaryActions
+                compact={false}
+                canOperateThread={!disabled}
+                pendingAction={null}
+                isRunning={false}
+                canInterrupt={false}
+                isSendBusy={busy}
+                sendDisabledReason={null}
+                isEnvironmentUnavailable={false}
+                isPreparingWorktree={false}
+                hasSendableContent={!!draft.trim()}
+                onPreviousPendingQuestion={() => {}}
+                onInterrupt={() => {}}
+              />
             </div>
-            <button
-              type="button"
-              className={composerSendButtonClassName()}
-              disabled={disabled || !draft.trim()}
-              aria-label={chat.sendLabel}
-              onClick={submit}
-            >
-              <ArrowUpIcon aria-hidden className="size-4" />
-            </button>
-          </div>
-        </div>
+          </ComposerSurface.Footer>
+        </form>
       </ComposerSurface.Host>
     </ComposerSurface.Shell>
   );

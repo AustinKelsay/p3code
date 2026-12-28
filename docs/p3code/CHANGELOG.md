@@ -9,7 +9,7 @@ For the core rule behind hard blocks vs. user warnings, see [`FENCING_PHILOSOPHY
 
 ## 2026-12-28
 
-- Direct bot chats use the standard composer styling and a bot icon. Rename an MCP bot from **Manage** or by renaming its chat. An amber dot indicates that automatic replies are off.
+- Direct bot chats use the standard message editor and send controls. Choose **Set up automatic replies** in a pending chat to finish connecting your bot. Rename an MCP bot from **Manage** or by renaming its chat. An amber dot indicates that automatic replies are off.
 
 - Added **Settings → Bots** to connect and manage [agents](./AGENT_HOME.md) on desktop, web and mobile. **Add bot** creates a dedicated chat by default. Choose **Use existing thread** to keep a conversation.
 

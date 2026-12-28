@@ -1,10 +1,19 @@
 import { useAtomValue } from "@effect/atom-react";
 import { agentChat } from "@t3tools/client-runtime/state/agent-home";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { TextInput, View } from "react-native";
-import { Button } from "../../components/ui/Button";
+import { View, Pressable } from "react-native";
+import {
+  ComposerSurface,
+  useComposerChrome,
+  useComposerTextStyle,
+} from "../../components/ComposerSurface";
+import { ComposerActionButton } from "../../components/ComposerToolbar";
+import { ComposerEditor } from "../../components/ComposerEditor";
+import { useComposerTextRole } from "../settings/appearance/useScaledTextRole";
+import { openAgentHomeCommandPrompt } from "./agentHomePrompt";
+
 import { AppText } from "../../components/ui/AppText";
 import { mcpAppEnvironment } from "../../state/mcpApps";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -18,7 +27,13 @@ export function AgentChatComposer({
   bottomInset: number;
   onHeightChange: (height: number) => void;
 }) {
-  const chat = agentChat(thread, useMessages());
+  const gt = useGT();
+  const m = useMessages();
+  const chat = agentChat(thread, m);
+  const { paddingVertical, borderRadius, controlSize } = useComposerChrome();
+  const [height, setHeight] = useState(0);
+  const body = useComposerTextRole();
+  const textStyle = useComposerTextStyle(body);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -37,30 +52,55 @@ export function AgentChatComposer({
   };
   return (
     <View
-      className="gap-2 bg-screen px-4 pt-2"
-      style={{ paddingBottom: bottomInset + 8 }}
+      className="gap-1 px-3"
+      style={{ paddingBottom: bottomInset }}
       onLayout={(event) => onHeightChange(event.nativeEvent.layout.height)}
     >
-      {problem || chat.status ? (
-        <AppText className="text-xs text-foreground-secondary">{problem || chat.status}</AppText>
+      {problem || chat.paused ? (
+        <AppText className="px-3 text-xs text-foreground-secondary">
+          {problem || chat.status}
+        </AppText>
       ) : null}
-      <View className="flex-row items-end gap-2">
-        <TextInput
-          className="min-h-[44px] android:min-h-[48px] max-h-32 flex-1 rounded-2xl bg-surface px-3 py-3 text-foreground"
-          placeholder={chat.placeholder}
-          value={text}
-          onChangeText={setText}
-          multiline
-          editable={editable}
-        />
-        <Button
-          label={chat.sendLabel}
-          tone="primary"
-          loading={busy}
-          disabled={!editable || !text.trim()}
-          onPress={() => void submit()}
-        />
-      </View>
+      {chat.setupLabel ? (
+        <Pressable
+          accessibilityRole="button"
+          className="self-start px-3 py-3"
+          onPress={() => openAgentHomeCommandPrompt(thread, m)}
+        >
+          <AppText className="text-sm text-foreground">{chat.setupLabel}</AppText>
+        </Pressable>
+      ) : null}
+      <ComposerSurface
+        animateLayout={false}
+        style={{ borderRadius, borderCurve: "circular", overflow: "hidden", paddingVertical }}
+      >
+        <View className="flex-row items-end ps-4 pe-1">
+          <View className="min-w-0 flex-1">
+            <ComposerEditor
+              value={text}
+              placeholder={gt`Ask anything`}
+              textStyle={textStyle}
+              style={{ height: Math.max(44, Math.min(height + 20, body.lineHeight * 4 + 20)) }}
+              contentInsetVertical={10}
+              onContentSizeChange={(size) => setHeight(size.height)}
+              onChangeText={setText}
+              multiline
+              editable={editable}
+              submitTitle={chat.sendLabel}
+              alternateSubmitTitle={chat.sendLabel}
+              onSubmit={() => void submit()}
+            />
+          </View>
+          <ComposerActionButton
+            size={controlSize}
+            variant="primary"
+            icon="arrow.up"
+            accessibilityLabel={chat.sendLabel}
+            disabled={!editable || !text.trim()}
+            onPress={() => void submit()}
+          />
+        </View>
+      </ComposerSurface>
     </View>
   );
 }

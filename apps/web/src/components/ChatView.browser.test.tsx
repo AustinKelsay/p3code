@@ -1955,3 +1955,57 @@ it("the Cite shortcut quotes HTML preview text when the last input in the chat w
 
   await expect.element(page.getByTestId("composer-editor")).toHaveTextContent("Revenue");
 });
+
+it("sends from the standard editor to the bot inbox without starting a coding turn", async () => {
+  const thread = {
+    ...threadWithHistory("bot-chat", 0),
+    title: "Grok Bot",
+    hermesHome: {
+      name: "Grok Bot",
+      chat: "mcp",
+      bindingId: "test-binding",
+      instanceId: ProviderInstanceId.make(CODEX_PROVIDER.instanceId),
+      deliveredAt: null,
+      watch: true,
+    },
+  } as const;
+  using _environment = installFakeEnvironment([thread], {
+    fencing: {
+      state: {
+        privateProviderInstanceIds: [],
+        cloudProviderInstanceIds: [],
+        fencedProjectIds: [],
+        fencedThreadIds: [],
+        unfencedThreadIds: [],
+      },
+      defaultPrivateProviderInstanceIds: [],
+    },
+  });
+  const sent: unknown[] = [];
+  using _send = answerRpc(WS_METHODS.agentHomeSend, (input) => {
+    sent.push(input);
+    return Effect.succeed({ delivery: "inbox" });
+  });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  await editor.click();
+  await insertText("First line");
+  await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+  await insertText("second line");
+  expect(sent).toHaveLength(0);
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .poll(() => sent)
+    .toEqual([
+      expect.objectContaining({
+        threadId: thread.id,
+        bindingId: "test-binding",
+        webhookId: null,
+        text: "First line\nsecond line",
+      }),
+    ]);
+  expect(dispatchedCommands().some((cmd) => cmd.type === "message.dispatch")).toBe(false);
+  await page.getByRole("button", { name: "Set up automatic replies" }).click();
+  await expect.element(page.getByRole("button", { name: "Copy setup message" })).toBeVisible();
+});
