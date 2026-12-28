@@ -4,6 +4,7 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { Thread } from "../types";
 import { makeThreadFixture } from "../test-fixtures";
 import {
+  buildNestedSearchItems,
   buildProjectActionItems,
   buildThreadActionItems,
   filterCommandPaletteGroups,
@@ -414,4 +415,70 @@ describe("command palette search return", () => {
     expect(state.query).toBe(">new thread");
     expect(state.views).toHaveLength(0);
   });
+});
+
+it("promotes a leading message past partial project and submenu matches but respects exact names and titles", () => {
+  const action = (value: string, title: string) => ({
+    kind: "action" as const,
+    value,
+    title,
+    icon: null,
+    searchTerms: [title],
+    run: async () => undefined,
+  });
+  const thread = (value: string, title: string, projectTitle: string) => ({
+    ...action(value, title),
+    threadSearch: { title, projectTitle, activityAt: null },
+  });
+  const mention = thread("mention", "Launch timing", "Retail");
+  const threads = [thread("context", "Fix coupon field", "Orchid"), mention];
+  const search = (query: string) =>
+    filterCommandPaletteGroups({
+      query,
+      activeGroups: [],
+      isInSubmenu: false,
+      allOptions: {
+        rootGroups: [],
+        nestedItems: buildNestedSearchItems(
+          [
+            {
+              kind: "submenu",
+              value: "action:new-thread-in",
+              title: "New thread in…",
+              icon: null,
+              addonIcon: null,
+              searchTerms: [],
+              groups: [
+                { value: "projects", label: "Projects", items: [action("create", "Orchid")] },
+              ],
+            },
+          ],
+          query,
+        ),
+      },
+      projectSearchItems: [action("project", "Orchid")],
+      threadSearchItems: threads,
+      threadMessageItems: [
+        {
+          ...mention,
+          threadContentMatch: {
+            query,
+            quality: 1,
+            source: "user",
+            snippet: "Review Orchid launch",
+          },
+        },
+      ],
+      leadingMessageValue: mention.value,
+      now: Date.UTC(2026, 11, 21),
+    }).flatMap((group) => group.items.map((row) => row.value));
+  const partial = search("Orch");
+  expect(partial[0]).toBe("mention");
+  expect(partial.toSorted()).toEqual(["context", "create", "mention", "project"]);
+  expect(search("Orchid")[0]).toBe("project");
+  threads.push(thread("direct", "Orchid", "Retail"));
+  expect(search("Orchid").filter((id) => id === "direct" || id === "mention")).toEqual([
+    "direct",
+    "mention",
+  ]);
 });
