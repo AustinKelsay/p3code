@@ -66,6 +66,7 @@ export function AgentChatComposer({
           <View layout={{ flexDirection: "row", alignItems: "flex-end", gap: 2 }}>
             <View layout={{ flex: 1, height, marginLeft: 14 }}>
               <ComposerEditor
+                layout={{ flex: 1 }}
                 placeholder={m(msg("Ask anything"))}
                 textColor={theme.foreground}
                 placeholderColor={theme.secondary}
