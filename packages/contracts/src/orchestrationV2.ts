@@ -4332,7 +4332,10 @@ const OrchestrationV2InternalCommand = Schema.Union([
     name: TrimmedNonEmptyString,
     action: Schema.Union([
       Schema.Struct({ type: Schema.Literal("bind"), watch: Schema.optional(Schema.Literal(true)) }),
-      Schema.Struct({ type: Schema.Literal("unbind") }),
+      Schema.Struct({
+        type: Schema.Literal("unbind"),
+        previousId: Schema.optional(Schema.NullOr(Schema.String)),
+      }),
       Schema.Struct({
         type: Schema.Literal("webhook"),
         webhook: Schema.NullOr(AgentHomeWebhook),

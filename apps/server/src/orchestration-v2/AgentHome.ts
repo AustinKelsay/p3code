@@ -165,7 +165,7 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
         .dispatch({
           ...target,
           commandId: CommandId.make(`home:unbind:${bindingId}`),
-          action: { type: "unbind" },
+          action: { type: "unbind", previousId: home.webhook?.id ?? null },
         })
         .pipe(Effect.mapError(failed));
     } else {

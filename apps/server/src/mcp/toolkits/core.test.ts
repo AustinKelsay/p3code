@@ -451,6 +451,21 @@ it.effect(
       const linked = yield* threads.getThreadShell(threadId);
       expect(linked?.hermesHome?.webhook).toMatchObject({ host: "api2.cursor.sh", wakeOnly: true });
       expect(JSON.stringify(linked)).not.toContain("private-test-key");
+      // Disconnect read the binding before registration committed the new webhook.
+      const staleDisconnect = yield* Effect.result(
+        threads.dispatch({
+          type: "agent.home",
+          commandId: CommandId.make(`home:unbind:${bindingId}`),
+          threadId,
+          projectId: shell.projectId,
+          bindingId,
+          instanceId: shell.providerInstanceId,
+          name: linked!.hermesHome!.name,
+          chat: "mcp",
+          action: { type: "unbind", previousId: null },
+        }),
+      );
+      expect(staleDisconnect._tag).toBe("Failure");
       yield* threads.dispatch({
         type: "thread.metadata.update",
         commandId: CommandId.make("rename-connected-bot"),

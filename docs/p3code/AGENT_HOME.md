@@ -24,7 +24,7 @@ An amber dot means automatic replies are off. If setup stalls, choose **Set up a
 
 The setup message contains a one-time code for this chat. Grok’s browser uses the code to register the routine through a password field. Keep the setup message private. The webhook key stays out of chat. When you send a message, P3 notifies the routine without sending the message text in the notification. Grok reads the inbox and replies through its signed-in MCP connection.
 
-Both Grok’s connector and its browser need to reach the same HTTPS address. P3 suggests an address when available, including an existing Tailscale HTTPS address on desktop. Use **Advanced** to change it. If setup expires or the server restarts before registration, copy a fresh message from **Manage Agent Home**. Only the newest code works.
+Both Grok’s connector and its browser need to reach the same HTTPS address. P3 suggests a relay or tunnel address first. If you see a private address, check that your bot can reach it or enter a reachable HTTPS address. Use **Advanced** if the address is hidden. If setup expires or the server restarts before registration, copy a fresh message from **Manage Agent Home**. Only the newest code works.
 
 **Remove webhook** stops automatic notifications. **Disconnect Agent Home** also disables the inbox. Delete or pause the routine in Grok when you no longer need it. For a Grok connection made before automatic setup was available, disconnect and add Grok Bot again in the same thread to keep your history.
 
@@ -46,7 +46,7 @@ Use **Manage Agent Home** to copy the message again or disconnect. Disconnecting
 
 ### Connect a local bot
 
-Choose **Hermes**, **OpenClaw**, or **Other local bot**. Run the generated command once on the P3 host. Use **Advanced** to change the mailbox slot or specify a custom P3 data directory. Open **Manage Agent Home** for the test command. Local bots can queue reports while the P3 server is offline.
+Choose **Hermes**, **OpenClaw**, or **Other local bot**. For a new Hermes or OpenClaw chat, configure its ACP provider on that machine first. If you launch the bot with a custom wrapper, choose **Use existing thread** and select a thread running that provider. Run the generated command once on the P3 host. Use **Advanced** to change the mailbox slot or specify a custom P3 data directory. Open **Manage Agent Home** for the test command. Local bots can queue reports while the P3 server is offline.
 
 **Other local bot** includes `--chat` in the command. Under **Manage Agent Home**, give the bot the **Read messages** and **Local reports** commands. Have it read new user messages with `t3 thread show "$THREAD" --json` and pipe each reply to `t3 agent post --binding "$P3_HOME_BINDING" -`. The bot decides when to check. P3 does not start the bot.
 

@@ -63,6 +63,7 @@ export async function createBotThread(input: {
   config: ServerConfig | null;
   commandId: string;
   name: string;
+  preset?: string | undefined;
   source: "web" | "mobile";
   openScratch: ReturnType<typeof createProjectEnvironmentAtoms>["openScratch"];
   launch: ReturnType<typeof createMcpAppEnvironmentAtoms>["launchBotThread"];
@@ -76,7 +77,29 @@ export async function createBotThread(input: {
     project = result.value;
   }
   if (project.environmentId !== environmentId || project.archivedAt != null) return null;
-  const modelSelection = scheduledTaskDefaultModel(config, project);
+  const preset = input.preset;
+  const providers =
+    preset === "hermes-agent" || preset === "openclaw"
+      ? config.providers.filter((provider) => {
+          if (provider.driver !== "acpRegistry") return false;
+          const settings = config.settings.providerInstances?.[provider.instanceId]?.config;
+          if (!settings || typeof settings !== "object") return false;
+          const local = "source" in settings && settings.source === "local";
+          const id = local
+            ? "commandPath" in settings && settings.commandPath
+            : "agentId" in settings && settings.agentId;
+          if (typeof id !== "string") return false;
+          const command = id
+            .split(/[\\/]/)
+            .pop()
+            ?.toLowerCase()
+            .replace(/\.(exe|cmd)$/, "");
+          return preset === "hermes-agent"
+            ? command === "hermes" || command === "hermes-agent"
+            : command === "openclaw";
+        })
+      : config.providers;
+  const modelSelection = scheduledTaskDefaultModel({ ...config, providers }, project);
   if (!modelSelection) return null;
   const result = await runAtomCommand(registry, input.launch, {
     environmentId,

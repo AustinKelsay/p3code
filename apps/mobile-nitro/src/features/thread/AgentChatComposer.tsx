@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { agentChat } from "@t3tools/client-runtime/state/agent-home";
+import { agentChat, botDraft } from "@t3tools/client-runtime/state/agent-home";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { useRef, useState } from "react";
@@ -11,6 +11,11 @@ import { Button } from "../../ui/Button.tsx";
 import { msg } from "gt-i18n";
 import { useAppearanceTypography } from "../../ui/fonts.ts";
 import { ComposerEditor, type ComposerEditorHandle } from "../../ui/ComposerEditor.tsx";
+import {
+  readComposerDraft,
+  setComposerDraftText,
+  useComposerDraftsReady,
+} from "../../state/composerDrafts.ts";
 import { preferencesAtom } from "../../state/preferences.ts";
 import { openAgentHomeCommandPrompt } from "./agentHomePrompt.ts";
 import { ComposerSurface, RoundButton, useComposerChrome } from "./Composer.tsx";
@@ -32,19 +37,22 @@ export function AgentChatComposer({
   const editor = useRef<ComposerEditorHandle | null>(null);
   const [height, setHeight] = useState(44);
   const theme = useTheme();
-  const [text, setText] = useState("");
+  const { key } = botDraft(thread);
+  const ready = useComposerDraftsReady();
+  const [text, setText] = useState(() => readComposerDraft(key).text);
 
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const command = mcpAppEnvironment.sendAgentMessage;
   const allowed = useAtomValue(command.permissionAtom(thread.environmentId));
-  if (!chat) return null;
+  if (!chat || !ready) return null;
   const editable = allowed && !busy && !chat.paused;
   const submit = async () => {
     if (!editable || !text.trim()) return;
     setBusy(true);
     const result = await runAtomCommand(appAtomRegistry, command, chat.request(text, "mobile"));
-    if (result._tag === "Success") {
+    if (result._tag === "Success" && readComposerDraft(key).text === text) {
+      setComposerDraftText(key, "");
       setText("");
       editor.current?.setDocument({ text: "", selectionStart: 0, selectionEnd: 0 }, []);
     }
@@ -83,11 +91,20 @@ export function AgentChatComposer({
                 maxInputChars={0}
                 onAttach={(handle) => {
                   editor.current = handle;
+                  const saved = readComposerDraft(key).text;
+                  setText(saved);
+                  handle.setDocument(
+                    { text: saved, selectionStart: saved.length, selectionEnd: saved.length },
+                    [],
+                  );
                   return () => {
                     editor.current = null;
                   };
                 }}
-                onChange={(state) => setText(state.text)}
+                onChange={(state) => {
+                  setText(state.text);
+                  setComposerDraftText(key, state.text);
+                }}
                 onSelectionChange={() => {}}
                 onContentSizeChange={(_, h) => setHeight(Math.min(140, Math.max(44, h + 21)))}
                 onSubmit={() => void submit()}

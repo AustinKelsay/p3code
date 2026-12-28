@@ -1472,7 +1472,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           activeWorkStartedAt={activeWorkStartedAt}
           hasSubagents={hasSubagents}
           cwd={cwd}
-          canQuoteBase={hasComposer && canOperate}
+          canQuoteBase={hasComposer && canOperate && !shell?.source.hermesHome?.chat}
           openAgents={openAgents}
           contentSidesLeft={contentSides.left}
           contentSidesRight={contentSides.right}

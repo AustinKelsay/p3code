@@ -1,7 +1,8 @@
 import * as Redacted from "effect/Redacted";
 import { msg, type M } from "gt-i18n";
-import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { isLocalLoopbackHost, isPrivateNetworkHost } from "@t3tools/shared/hostClassification";
+import { scopedThreadKey, scopeThreadRef } from "../environment/scoped.ts";
+import { ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { AgentHomeConfiguration, AgentHomeConfigured } from "@t3tools/contracts/rpc";
 import type { AgentHome } from "@t3tools/contracts/orchestrationV2";
 import type { EnvironmentPresentation } from "../connection/presentation.ts";
@@ -311,6 +312,10 @@ export function suggestedAgentName(id: string, threadTitle: string) {
   return agentHomePresets.find((preset) => preset.id === id)?.name ?? threadTitle;
 }
 
+export function privateBotAddress(address: string) {
+  return isPrivateNetworkHost(new URL(address).hostname);
+}
+
 export function agentHomeMcpUrl(base: string | null | undefined): string | null {
   if (!base) return null;
   try {
@@ -371,6 +376,14 @@ export function agentHomeReportCommand(bindingId: string, baseDir?: string): str
     ...(dir ? ["--base-dir", shellQuote(dir)] : []),
     "-",
   ].join(" ");
+}
+
+export function botDraft(thread: EnvironmentThreadShell) {
+  const ref = scopeThreadRef(
+    thread.environmentId,
+    ThreadId.make(`bot-draft:${thread.source.hermesHome?.bindingId}:${thread.id}`),
+  );
+  return { ref, key: scopedThreadKey(ref) };
 }
 
 export function agentChat(thread: EnvironmentThreadShell | null | undefined, m: M) {
@@ -495,7 +508,7 @@ export type AgentHomePromptUI = {
         change: AgentHomeConfiguration["change"],
       ) => Promise<AgentHomeConfigured | null>)
     | null;
-  readonly create: (name: string) => Promise<BotThread | null>;
+  readonly create: (name: string, preset?: string) => Promise<BotThread | null>;
   readonly choose: (
     title: string,
     choices: ReadonlyArray<{ readonly text: string; readonly onPress: () => void }>,
@@ -514,7 +527,8 @@ export function promptAgentHome(
   const thread = "useExisting" in target ? null : target;
   const home = getAgentHome(thread);
   const title = home ? m(msg("Manage Agent Home")) : m(msg("Add bot"));
-  const destination = async (name: string) => thread ?? ui.create(name);
+  const destination = async (name: string, preset?: string) =>
+    thread ?? (preset ? ui.create(name, preset) : ui.create(name));
   const copyCommand = m(msg("Copy command"));
   const directory = (done: (value: string) => void) =>
     ui.prompt(
@@ -542,7 +556,10 @@ export function promptAgentHome(
     ui.prompt(
       {
         title: name,
-        message: watch && agentHomeMcpUrl(baseUrl) ? watchHint : hint,
+        message:
+          watch && baseUrl && agentHomeMcpUrl(baseUrl) && !privateBotAddress(baseUrl)
+            ? watchHint
+            : hint,
         label: m(msg("MCP server URL")),
         initialValue: agentHomeMcpUrl(baseUrl) ?? "",
         placeholder: "https://…/mcp",
@@ -740,7 +757,7 @@ export function promptAgentHome(
                 return;
               }
               const bind = async (slot: string, baseDir?: string) => {
-                const bot = await destination(name);
+                const bot = await destination(name, option.id);
                 if (!bot) return ui.alert(title, m(msg("Could not create the bot chat.")));
                 copy(
                   buildAgentHomeBindCommand({

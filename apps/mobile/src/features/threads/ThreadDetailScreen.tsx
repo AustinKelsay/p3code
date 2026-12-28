@@ -1726,6 +1726,7 @@ function ThreadDetailBody(
   };
 
   const canCiteInThread =
+    !props.selectedThread.source.hermesHome?.chat &&
     props.composerDraftKey !== null &&
     !isProviderSubagent &&
     !composerSlotHidden &&

@@ -1,7 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
-import { agentChat } from "@t3tools/client-runtime/state/agent-home";
+import { agentChat, botDraft } from "@t3tools/client-runtime/state/agent-home";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { useGT, useMessages } from "gt-react-native";
+import {
+  getComposerDraftSnapshot,
+  setComposerDraftText,
+  useComposerDraft,
+} from "../../state/use-composer-drafts";
 import { useState } from "react";
 import { View, Pressable } from "react-native";
 import {
@@ -34,7 +39,9 @@ export function AgentChatComposer({
   const [height, setHeight] = useState(0);
   const body = useComposerTextRole();
   const textStyle = useComposerTextStyle(body);
-  const [text, setText] = useState("");
+  const { key } = botDraft(thread);
+  const { text } = useComposerDraft(key);
+  const setText = (value: string) => setComposerDraftText(key, value);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const command = mcpAppEnvironment.sendAgentMessage;
@@ -46,7 +53,7 @@ export function AgentChatComposer({
     if (!editable || !text.trim()) return;
     setBusy(true);
     const result = await send(chat.request(text, "mobile"));
-    if (result._tag === "Success") setText("");
+    if (result._tag === "Success" && getComposerDraftSnapshot(key).text === text) setText("");
     setProblem(chat.feedback(result._tag === "Success" ? result.value.delivery : "failed"));
     setBusy(false);
   };

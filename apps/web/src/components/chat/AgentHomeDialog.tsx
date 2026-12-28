@@ -11,6 +11,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   agentHomeMcpUrl,
+  privateBotAddress,
   automaticRepliesOff,
   agentWebhookChange,
   agentHomeReadCommand,
@@ -266,12 +267,12 @@ function ConnectApp({
       .httpBaseUrl;
   const [address, setAddress] = useState<string | null>(null);
   const suggested =
-    (watch ? agentHomeMcpUrl(tailnet) : null) ??
     agentHomeMcpUrl(relay) ??
     (host ? agentHomeMcpUrl("https://" + host) : null) ??
     agentHomeMcpUrl(base) ??
     agentHomeMcpUrl(tailnet) ??
     "";
+  const showAddress = !watch || !suggested || privateBotAddress(suggested);
   const url = address ?? suggested;
   const valid = agentHomeMcpUrl(url) !== null;
   const { copyToClipboard, isCopied } = useCopyToClipboard({
@@ -321,9 +322,9 @@ function ConnectApp({
   );
   return (
     <div className="space-y-3">
-      {(!watch || !suggested) && addressField}
+      {showAddress && addressField}
       <p className="text-sm text-muted-foreground">
-        {valid
+        {valid && !(watch && privateBotAddress(url))
           ? watch
             ? gt`Paste into Grok Bot within 15 minutes. Approve Supervised access and the private routine for automatic replies.`
             : gt`Paste this into your bot and approve access. Add a webhook in Manage Agent Home to notify it when you send.`
@@ -341,7 +342,7 @@ function ConnectApp({
           {isCopied ? <CheckIcon /> : <CopyIcon />}
           {isCopied ? gt`Copied` : gt`Copy setup message`}
         </Button>
-        {watch && suggested && <Disclosure label={gt`Advanced`}>{addressField}</Disclosure>}
+        {!showAddress && <Disclosure label={gt`Advanced`}>{addressField}</Disclosure>}
       </div>
     </div>
   );
@@ -391,6 +392,7 @@ export function AddBotDialog({
       project,
       name,
       commandId,
+      preset: choice?.id,
       config: registry.get(serverEnvironment.configValueAtom(environmentId)),
       source: "web",
       openScratch: projectEnvironment.openScratch,

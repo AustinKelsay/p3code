@@ -20204,7 +20204,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return yield* refuseHome("Home is not connected to MCP");
         }
         if (
-          action.type === "webhook" &&
+          (action.type === "webhook" || (action.type === "unbind" && command.chat === "mcp")) &&
           (thread.hermesHome?.webhook?.id ?? null) !== action.previousId
         )
           return yield* refuseHome("The webhook has changed");
@@ -20221,11 +20221,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         // Apply both changes in one dispatch so a refused connection never changes the thread's mode.
         const supervise = action.type === "bind" && action.watch && command.chat === "mcp";
-        if (supervise && thread.runtimeMode !== "approval-required") {
+        if (action.type === "bind" && command.chat && !thread.hermesHome) {
           const shell = yield* projectionStore
             .getThreadShell(threadId)
             .pipe(mapDispatchError(command));
           if (shell?.activeRunId) return yield* refuseHome("Wait for the active turn to finish");
+        }
+        if (supervise && thread.runtimeMode !== "approval-required") {
           yield* dispatchThreadMutation(
             {
               type: "thread.runtime-mode.set",

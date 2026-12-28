@@ -1,5 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { agentChat } from "@t3tools/client-runtime/state/agent-home";
+import {
+  readComposerDraftPrompt,
+  useComposerDraftStore,
+  useComposerThreadDraft,
+} from "../../composerDraftStore";
+import { agentChat, botDraft } from "@t3tools/client-runtime/state/agent-home";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useMessages, useGT } from "gt-react";
@@ -67,8 +72,10 @@ function AgentChatComposer({
   const hasSoftwareKeyboard = useHasSoftwareKeyboard();
   const localEditorRef = useRef<ComposerPromptEditorHandle>(null);
   const editor = editorRef ?? localEditorRef;
-  const [draft, setDraft] = useState("");
-  const [cursor, setCursor] = useState(0);
+  const { ref } = botDraft(thread);
+  const draft = useComposerThreadDraft(ref).prompt;
+  const setDraft = (text: string) => useComposerDraftStore.getState().setPrompt(ref, text);
+  const [cursor, setCursor] = useState(draft.length);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const [problem, setProblem] = useState("");
@@ -81,7 +88,7 @@ function AgentChatComposer({
     setBusy(true);
     try {
       const result = await send(chat.request(text, "web"));
-      if (result._tag === "Success") {
+      if (result._tag === "Success" && readComposerDraftPrompt(ref) === text) {
         setDraft("");
         setCursor(0);
       }

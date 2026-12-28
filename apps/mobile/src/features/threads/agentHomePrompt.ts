@@ -19,7 +19,7 @@ export function openAgentHomeCommandPrompt(thread: BotPromptTarget, m: MessageRe
     environmentSession.preparedConnectionValueAtom(thread.environmentId),
   );
   promptAgentHome(thread, m, prepared._tag === "Some" ? prepared.value.httpBaseUrl : null, {
-    create: async (name) =>
+    create: async (name, preset) =>
       "useExisting" in thread
         ? createBotThread({
             registry: appAtomRegistry,
@@ -28,6 +28,7 @@ export function openAgentHomeCommandPrompt(thread: BotPromptTarget, m: MessageRe
             config: appAtomRegistry.get(serverEnvironment.configValueAtom(thread.environmentId)),
             commandId: randomUUID(),
             name,
+            preset,
             source: "mobile",
             openScratch: projectEnvironment.openScratch,
             launch: mcpAppEnvironment.launchBotThread,
