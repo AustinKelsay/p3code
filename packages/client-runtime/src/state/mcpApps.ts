@@ -59,25 +59,20 @@ export function createMcpAppEnvironmentAtoms<R, E>(
 export async function sendBotDraft(
   registry: AtomRegistry.AtomRegistry,
   command: ReturnType<typeof createMcpAppEnvironmentAtoms>["sendAgentMessage"],
-  pending: ReturnType<typeof botDraft>["pending"],
+  deliveryAtom: ReturnType<typeof botDraft>["deliveryAtom"],
   chat: AgentChat,
   text: string,
   source: "web" | "mobile",
   onSent: () => void,
 ) {
-  if (!text.trim() || registry.get(pending)) return "";
-  // Keep the binding busy across editor unmounts until its delivery settles.
-  const release = registry.mount(pending);
-  registry.set(pending, true);
+  if (!text.trim() || registry.get(deliveryAtom) === "pending") return;
+  registry.set(deliveryAtom, "pending");
   try {
     const result = await runAtomCommand(registry, command, chat.request(text, source));
     if (result._tag === "Success") onSent();
-    return chat.feedback(result._tag === "Success" ? result.value.delivery : "failed");
+    registry.set(deliveryAtom, result._tag === "Success" ? result.value.delivery : "failed");
   } catch {
-    return chat.feedback("failed");
-  } finally {
-    registry.set(pending, false);
-    release();
+    registry.set(deliveryAtom, "failed");
   }
 }
 

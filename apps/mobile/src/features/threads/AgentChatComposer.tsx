@@ -39,11 +39,12 @@ export function AgentChatComposer({
   const [height, setHeight] = useState(0);
   const body = useComposerTextRole();
   const textStyle = useComposerTextStyle(body);
-  const { key, pending } = botDraft(thread);
+  const { key, deliveryAtom } = botDraft(thread);
   const { text } = useComposerDraft(key);
   const setText = (value: string) => setComposerDraftText(key, value);
-  const busy = useAtomValue(pending);
-  const [problem, setProblem] = useState("");
+  const delivery = useAtomValue(deliveryAtom);
+  const busy = delivery === "pending";
+  const problem = chat?.feedback(delivery);
   const command = mcpAppEnvironment.sendAgentMessage;
   const allowed = useAtomValue(command.permissionAtom(thread.environmentId));
   const registry = useContext(RegistryContext);
@@ -51,11 +52,9 @@ export function AgentChatComposer({
   const editable = allowed && !busy && !chat.paused;
   const submit = async () => {
     if (!editable) return;
-    setProblem(
-      await sendBotDraft(registry, command, pending, chat, text, "mobile", () => {
-        if (getComposerDraftSnapshot(key).text === text) setText("");
-      }),
-    );
+    await sendBotDraft(registry, command, deliveryAtom, chat, text, "mobile", () => {
+      if (getComposerDraftSnapshot(key).text === text) setText("");
+    });
   };
   return (
     <View

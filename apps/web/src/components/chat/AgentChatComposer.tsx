@@ -72,24 +72,23 @@ function AgentChatComposer({
   const hasSoftwareKeyboard = useHasSoftwareKeyboard();
   const localEditorRef = useRef<ComposerPromptEditorHandle>(null);
   const editor = editorRef ?? localEditorRef;
-  const { ref, pending } = botDraft(thread);
+  const { ref, deliveryAtom } = botDraft(thread);
   const draft = useComposerThreadDraft(ref).prompt;
   const setDraft = (text: string) => useComposerDraftStore.getState().setPrompt(ref, text);
   const [cursor, setCursor] = useState(draft.length);
-  const busy = useAtomValue(pending);
-  const [problem, setProblem] = useState("");
+  const delivery = useAtomValue(deliveryAtom);
+  const busy = delivery === "pending";
+  const problem = chat?.feedback(delivery);
   if (!chat) return null;
   const disabled = !allowed || chat.paused;
   const submit = async () => {
     const text = editor.current?.readSnapshot().value ?? draft;
     if (disabled || busy) return;
-    setProblem(
-      await sendBotDraft(registry, command, pending, chat, text, "web", () => {
-        if (readComposerDraftPrompt(ref) !== text) return;
-        setDraft("");
-        setCursor(0);
-      }),
-    );
+    await sendBotDraft(registry, command, deliveryAtom, chat, text, "web", () => {
+      if (readComposerDraftPrompt(ref) !== text) return;
+      setDraft("");
+      setCursor(0);
+    });
   };
   return (
     <ComposerSurface.Shell>

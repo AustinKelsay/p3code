@@ -36,23 +36,22 @@ export function AgentChatComposer({
   const { composerEnterBehavior } = useAtomValue(preferencesAtom);
   const [height, setHeight] = useState(44);
   const theme = useTheme();
-  const { key, pending } = botDraft(thread);
+  const { key, deliveryAtom } = botDraft(thread);
   const ready = useComposerDraftsReady();
   const [text, setText] = useState(() => readComposerDraft(key).text);
 
-  const busy = useAtomValue(pending);
-  const [problem, setProblem] = useState("");
+  const delivery = useAtomValue(deliveryAtom);
+  const busy = delivery === "pending";
+  const problem = chat?.feedback(delivery);
   const command = mcpAppEnvironment.sendAgentMessage;
   const allowed = useAtomValue(command.permissionAtom(thread.environmentId));
   if (!chat || !ready) return null;
   const editable = allowed && !busy && !chat.paused;
   const submit = async () => {
     if (!editable) return;
-    setProblem(
-      await sendBotDraft(appAtomRegistry, command, pending, chat, text, "mobile", () => {
-        if (readComposerDraft(key).text === text) setComposerDraftText(key, "");
-      }),
-    );
+    await sendBotDraft(appAtomRegistry, command, deliveryAtom, chat, text, "mobile", () => {
+      if (readComposerDraft(key).text === text) setComposerDraftText(key, "");
+    });
   };
   return (
     <View layout={outerLayout}>
@@ -94,8 +93,8 @@ export function AgentChatComposer({
                     );
                   };
                   restore();
-                  return appAtomRegistry.subscribe(pending, (sending) => {
-                    if (!sending) restore();
+                  return appAtomRegistry.subscribe(deliveryAtom, (status) => {
+                    if (status !== "pending") restore();
                   });
                 }}
                 onChange={(state) => {

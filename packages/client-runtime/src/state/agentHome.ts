@@ -390,7 +390,12 @@ export function agentHomeReportCommand(bindingId: string, baseDir?: string): str
   ].join(" ");
 }
 
-const pendingSend = Atom.family((_key: string) => Atom.make(false));
+type BotDelivery = "idle" | "pending" | "inbox" | "notified" | "unconfirmed" | "failed";
+
+// A delivery may settle while the user is reading another chat.
+const botDelivery = Atom.family((_key: string) =>
+  Atom.make<BotDelivery>("idle").pipe(Atom.keepAlive),
+);
 
 export function botDraft(thread: EnvironmentThreadShell) {
   const ref = scopeThreadRef(
@@ -398,7 +403,7 @@ export function botDraft(thread: EnvironmentThreadShell) {
     ThreadId.make(`bot-draft:${thread.source.hermesHome?.bindingId}:${thread.id}`),
   );
   const key = scopedThreadKey(ref);
-  return { ref, key, pending: pendingSend(key) };
+  return { ref, key, deliveryAtom: botDelivery(key) };
 }
 
 export function agentChat(thread: EnvironmentThreadShell | null | undefined, m: M) {
@@ -425,7 +430,7 @@ export function agentChat(thread: EnvironmentThreadShell | null | undefined, m: 
         creationSource,
       },
     }),
-    feedback: (delivery: "inbox" | "notified" | "unconfirmed" | "failed") =>
+    feedback: (delivery: BotDelivery) =>
       delivery === "failed"
         ? m(msg("Could not confirm delivery. Check the thread before retrying."))
         : delivery === "unconfirmed"
