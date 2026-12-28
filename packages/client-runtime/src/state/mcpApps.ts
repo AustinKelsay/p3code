@@ -2,6 +2,7 @@ import { CommandId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import type { AgentChat, botDraft } from "./agentHome.ts";
 import { scheduledTaskDefaultModel } from "../scheduledTaskModel.ts";
 import type { EnvironmentProject } from "./models.ts";
 import type { createProjectEnvironmentAtoms } from "./projectCommands.ts";
@@ -53,6 +54,31 @@ export function createMcpAppEnvironmentAtoms<R, E>(
       tag: WS_METHODS.mcpAppsUpdateModelContext,
     }),
   };
+}
+
+export async function sendBotDraft(
+  registry: AtomRegistry.AtomRegistry,
+  command: ReturnType<typeof createMcpAppEnvironmentAtoms>["sendAgentMessage"],
+  pending: ReturnType<typeof botDraft>["pending"],
+  chat: AgentChat,
+  text: string,
+  source: "web" | "mobile",
+  onSent: () => void,
+) {
+  if (!text.trim() || registry.get(pending)) return "";
+  // Keep the binding busy across editor unmounts until its delivery settles.
+  const release = registry.mount(pending);
+  registry.set(pending, true);
+  try {
+    const result = await runAtomCommand(registry, command, chat.request(text, source));
+    if (result._tag === "Success") onSent();
+    return chat.feedback(result._tag === "Success" ? result.value.delivery : "failed");
+  } catch {
+    return chat.feedback("failed");
+  } finally {
+    registry.set(pending, false);
+    release();
+  }
 }
 
 // Launching without an initial message creates a conversation without starting a provider run.

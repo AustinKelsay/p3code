@@ -1,3 +1,4 @@
+import * as Atom from "effect/reactivity/Atom";
 import * as Redacted from "effect/Redacted";
 import { msg, type M } from "gt-i18n";
 import { isLocalLoopbackHost, isPrivateNetworkHost } from "@t3tools/shared/hostClassification";
@@ -333,6 +334,17 @@ export function agentHomeMcpUrl(base: string | null | undefined): string | null 
   }
 }
 
+export function suggestedBotAddress(
+  relay: string | null | undefined,
+  ...routes: Array<string | null | undefined>
+) {
+  for (const candidate of [relay, ...routes]) {
+    const url = agentHomeMcpUrl(candidate);
+    if (url) return url;
+  }
+  return null;
+}
+
 export function buildAgentHomeSetupMessage(input: {
   readonly threadId: string;
   readonly bindingId: string;
@@ -378,12 +390,15 @@ export function agentHomeReportCommand(bindingId: string, baseDir?: string): str
   ].join(" ");
 }
 
+const pendingSend = Atom.family((_key: string) => Atom.make(false));
+
 export function botDraft(thread: EnvironmentThreadShell) {
   const ref = scopeThreadRef(
     thread.environmentId,
     ThreadId.make(`bot-draft:${thread.source.hermesHome?.bindingId}:${thread.id}`),
   );
-  return { ref, key: scopedThreadKey(ref) };
+  const key = scopedThreadKey(ref);
+  return { ref, key, pending: pendingSend(key) };
 }
 
 export function agentChat(thread: EnvironmentThreadShell | null | undefined, m: M) {

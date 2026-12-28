@@ -1,8 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { agentChat, botDraft } from "@t3tools/client-runtime/state/agent-home";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { sendBotDraft } from "@t3tools/client-runtime/state/mcp-apps";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Text, View } from "nitro-ui-renderer";
 import { useMessages } from "../../i18n/messages.ts";
 import { mcpAppEnvironment } from "../../state/mcpApps.ts";
@@ -10,7 +10,7 @@ import { appAtomRegistry } from "../../state/registry.ts";
 import { Button } from "../../ui/Button.tsx";
 import { msg } from "gt-i18n";
 import { useAppearanceTypography } from "../../ui/fonts.ts";
-import { ComposerEditor, type ComposerEditorHandle } from "../../ui/ComposerEditor.tsx";
+import { ComposerEditor } from "../../ui/ComposerEditor.tsx";
 import {
   readComposerDraft,
   setComposerDraftText,
@@ -34,30 +34,25 @@ export function AgentChatComposer({
   const { outerLayout, pillContainerLayout, pillRadius, usesLargeControls } =
     useComposerChrome(bottomInset);
   const { composerEnterBehavior } = useAtomValue(preferencesAtom);
-  const editor = useRef<ComposerEditorHandle | null>(null);
   const [height, setHeight] = useState(44);
   const theme = useTheme();
-  const { key } = botDraft(thread);
+  const { key, pending } = botDraft(thread);
   const ready = useComposerDraftsReady();
   const [text, setText] = useState(() => readComposerDraft(key).text);
 
-  const [busy, setBusy] = useState(false);
+  const busy = useAtomValue(pending);
   const [problem, setProblem] = useState("");
   const command = mcpAppEnvironment.sendAgentMessage;
   const allowed = useAtomValue(command.permissionAtom(thread.environmentId));
   if (!chat || !ready) return null;
   const editable = allowed && !busy && !chat.paused;
   const submit = async () => {
-    if (!editable || !text.trim()) return;
-    setBusy(true);
-    const result = await runAtomCommand(appAtomRegistry, command, chat.request(text, "mobile"));
-    if (result._tag === "Success" && readComposerDraft(key).text === text) {
-      setComposerDraftText(key, "");
-      setText("");
-      editor.current?.setDocument({ text: "", selectionStart: 0, selectionEnd: 0 }, []);
-    }
-    setProblem(chat.feedback(result._tag === "Success" ? result.value.delivery : "failed"));
-    setBusy(false);
+    if (!editable) return;
+    setProblem(
+      await sendBotDraft(appAtomRegistry, command, pending, chat, text, "mobile", () => {
+        if (readComposerDraft(key).text === text) setComposerDraftText(key, "");
+      }),
+    );
   };
   return (
     <View layout={outerLayout}>
@@ -90,16 +85,18 @@ export function AgentChatComposer({
                 textPasteThresholdBytes={0}
                 maxInputChars={0}
                 onAttach={(handle) => {
-                  editor.current = handle;
-                  const saved = readComposerDraft(key).text;
-                  setText(saved);
-                  handle.setDocument(
-                    { text: saved, selectionStart: saved.length, selectionEnd: saved.length },
-                    [],
-                  );
-                  return () => {
-                    editor.current = null;
+                  const restore = () => {
+                    const saved = readComposerDraft(key).text;
+                    setText(saved);
+                    handle.setDocument(
+                      { text: saved, selectionStart: saved.length, selectionEnd: saved.length },
+                      [],
+                    );
                   };
+                  restore();
+                  return appAtomRegistry.subscribe(pending, (sending) => {
+                    if (!sending) restore();
+                  });
                 }}
                 onChange={(state) => {
                   setText(state.text);

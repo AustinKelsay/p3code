@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { agentChat, botDraft } from "@t3tools/client-runtime/state/agent-home";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { useGT, useMessages } from "gt-react-native";
@@ -7,7 +7,7 @@ import {
   setComposerDraftText,
   useComposerDraft,
 } from "../../state/use-composer-drafts";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { View, Pressable } from "react-native";
 import {
   ComposerSurface,
@@ -21,7 +21,7 @@ import { openAgentHomeCommandPrompt } from "./agentHomePrompt";
 
 import { AppText } from "../../components/ui/AppText";
 import { mcpAppEnvironment } from "../../state/mcpApps";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { sendBotDraft } from "@t3tools/client-runtime/state/mcp-apps";
 
 export function AgentChatComposer({
   thread,
@@ -39,23 +39,23 @@ export function AgentChatComposer({
   const [height, setHeight] = useState(0);
   const body = useComposerTextRole();
   const textStyle = useComposerTextStyle(body);
-  const { key } = botDraft(thread);
+  const { key, pending } = botDraft(thread);
   const { text } = useComposerDraft(key);
   const setText = (value: string) => setComposerDraftText(key, value);
-  const [busy, setBusy] = useState(false);
+  const busy = useAtomValue(pending);
   const [problem, setProblem] = useState("");
   const command = mcpAppEnvironment.sendAgentMessage;
   const allowed = useAtomValue(command.permissionAtom(thread.environmentId));
-  const send = useAtomCommand(command);
+  const registry = useContext(RegistryContext);
   if (!chat) return null;
   const editable = allowed && !busy && !chat.paused;
   const submit = async () => {
-    if (!editable || !text.trim()) return;
-    setBusy(true);
-    const result = await send(chat.request(text, "mobile"));
-    if (result._tag === "Success" && getComposerDraftSnapshot(key).text === text) setText("");
-    setProblem(chat.feedback(result._tag === "Success" ? result.value.delivery : "failed"));
-    setBusy(false);
+    if (!editable) return;
+    setProblem(
+      await sendBotDraft(registry, command, pending, chat, text, "mobile", () => {
+        if (getComposerDraftSnapshot(key).text === text) setText("");
+      }),
+    );
   };
   return (
     <View

@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   readComposerDraftPrompt,
   useComposerDraftStore,
@@ -18,9 +18,9 @@ import {
 } from "../ComposerPromptEditorTiptap";
 import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import type { ChatComposerProps } from "./ChatComposer";
-import { useRef, useState, type ReactNode } from "react";
+import { useContext, useRef, useState, type ReactNode } from "react";
 import { mcpAppEnvironment } from "~/state/mcpApps";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { sendBotDraft } from "@t3tools/client-runtime/state/mcp-apps";
 import { Button } from "../ui/button";
 import { ComposerSurface, composerMainSurfaceClassName } from "./ComposerSurface";
 import { openAgentHomeDialog } from "./agentHomeDialogState";
@@ -65,39 +65,31 @@ function AgentChatComposer({
   const chat = agentChat(thread, useMessages());
   const command = mcpAppEnvironment.sendAgentMessage;
   const allowed = useAtomValue(command.permissionAtom(thread.environmentId));
-  const send = useAtomCommand(command);
+  const registry = useContext(RegistryContext);
   const settings = useEnvironmentSettings(thread.environmentId);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
   const hasSoftwareKeyboard = useHasSoftwareKeyboard();
   const localEditorRef = useRef<ComposerPromptEditorHandle>(null);
   const editor = editorRef ?? localEditorRef;
-  const { ref } = botDraft(thread);
+  const { ref, pending } = botDraft(thread);
   const draft = useComposerThreadDraft(ref).prompt;
   const setDraft = (text: string) => useComposerDraftStore.getState().setPrompt(ref, text);
   const [cursor, setCursor] = useState(draft.length);
-  const [busy, setBusy] = useState(false);
-  const sending = useRef(false);
+  const busy = useAtomValue(pending);
   const [problem, setProblem] = useState("");
   if (!chat) return null;
   const disabled = !allowed || chat.paused;
   const submit = async () => {
     const text = editor.current?.readSnapshot().value ?? draft;
-    if (disabled || sending.current || !text.trim()) return;
-    sending.current = true;
-    setBusy(true);
-    try {
-      const result = await send(chat.request(text, "web"));
-      if (result._tag === "Success" && readComposerDraftPrompt(ref) === text) {
+    if (disabled || busy) return;
+    setProblem(
+      await sendBotDraft(registry, command, pending, chat, text, "web", () => {
+        if (readComposerDraftPrompt(ref) !== text) return;
         setDraft("");
         setCursor(0);
-      }
-      setProblem(chat.feedback(result._tag === "Success" ? result.value.delivery : "failed"));
-    } catch {
-      setProblem(chat.feedback("failed"));
-    }
-    sending.current = false;
-    setBusy(false);
+      }),
+    );
   };
   return (
     <ComposerSurface.Shell>

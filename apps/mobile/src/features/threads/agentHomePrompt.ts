@@ -5,7 +5,12 @@ import { projectEnvironment } from "../../state/projects";
 import { serverEnvironment } from "../../state/server";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { mcpAppEnvironment } from "../../state/mcpApps";
-import { promptAgentHome, type BotPromptTarget } from "@t3tools/client-runtime/state/agent-home";
+import { relayEnvironmentDiscovery } from "../../state/relay";
+import {
+  suggestedBotAddress,
+  promptAgentHome,
+  type BotPromptTarget,
+} from "@t3tools/client-runtime/state/agent-home";
 import * as Clipboard from "expo-clipboard";
 import { msg } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -18,7 +23,14 @@ export function openAgentHomeCommandPrompt(thread: BotPromptTarget, m: MessageRe
   const prepared = appAtomRegistry.get(
     environmentSession.preparedConnectionValueAtom(thread.environmentId),
   );
-  promptAgentHome(thread, m, prepared._tag === "Some" ? prepared.value.httpBaseUrl : null, {
+  const relay = appAtomRegistry
+    .get(relayEnvironmentDiscovery.stateValueAtom)
+    .environments.get(thread.environmentId)?.environment.endpoint.httpBaseUrl;
+  const address = suggestedBotAddress(
+    relay,
+    prepared._tag === "Some" ? prepared.value.httpBaseUrl : null,
+  );
+  promptAgentHome(thread, m, address, {
     create: async (name, preset) =>
       "useExisting" in thread
         ? createBotThread({

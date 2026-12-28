@@ -5,7 +5,12 @@ import { projectEnvironment } from "../../state/projects.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { mcpAppEnvironment } from "../../state/mcpApps.ts";
-import { promptAgentHome, type BotPromptTarget } from "@t3tools/client-runtime/state/agent-home";
+import { relayEnvironmentDiscovery } from "../../state/cloud.ts";
+import {
+  suggestedBotAddress,
+  promptAgentHome,
+  type BotPromptTarget,
+} from "@t3tools/client-runtime/state/agent-home";
 import type { MessageResolver } from "../../i18n/messages.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentSession } from "../../state/server.ts";
@@ -16,7 +21,14 @@ export function openAgentHomeCommandPrompt(thread: BotPromptTarget, m: MessageRe
   const prepared = appAtomRegistry.get(
     environmentSession.preparedConnectionValueAtom(thread.environmentId),
   );
-  promptAgentHome(thread, m, prepared._tag === "Some" ? prepared.value.httpBaseUrl : null, {
+  const relay = appAtomRegistry
+    .get(relayEnvironmentDiscovery.stateValueAtom)
+    .environments.get(thread.environmentId)?.environment.endpoint.httpBaseUrl;
+  const address = suggestedBotAddress(
+    relay,
+    prepared._tag === "Some" ? prepared.value.httpBaseUrl : null,
+  );
+  promptAgentHome(thread, m, address, {
     create: async (name, preset) =>
       "useExisting" in thread
         ? createBotThread({

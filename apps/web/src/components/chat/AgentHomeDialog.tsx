@@ -11,6 +11,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   agentHomeMcpUrl,
+  suggestedBotAddress,
   privateBotAddress,
   automaticRepliesOff,
   agentWebhookChange,
@@ -267,11 +268,7 @@ function ConnectApp({
       .httpBaseUrl;
   const [address, setAddress] = useState<string | null>(null);
   const suggested =
-    agentHomeMcpUrl(relay) ??
-    (host ? agentHomeMcpUrl("https://" + host) : null) ??
-    agentHomeMcpUrl(base) ??
-    agentHomeMcpUrl(tailnet) ??
-    "";
+    suggestedBotAddress(relay, host ? "https://" + host : null, base, tailnet) ?? "";
   const showAddress = !watch || !suggested || privateBotAddress(suggested);
   const url = address ?? suggested;
   const valid = agentHomeMcpUrl(url) !== null;

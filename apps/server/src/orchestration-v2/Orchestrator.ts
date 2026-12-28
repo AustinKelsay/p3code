@@ -20225,7 +20225,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           const shell = yield* projectionStore
             .getThreadShell(threadId)
             .pipe(mapDispatchError(command));
-          if (shell?.activeRunId) return yield* refuseHome("Wait for the active turn to finish");
+          if (shell?.handoffBlocked) return yield* refuseHome("Wait for the active turn to finish");
         }
         if (supervise && thread.runtimeMode !== "approval-required") {
           yield* dispatchThreadMutation(
