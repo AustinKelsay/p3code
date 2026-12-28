@@ -425,7 +425,10 @@ it("a waiting send follows Auto balance to another machine, but not a project sw
     if (wait === "base")
       await vi.waitFor(() => expect(listRefs).toHaveBeenCalledWith(expect.anything(), other));
     await userEvent.click(page.getByRole("combobox", { name: "render" }));
-    await userEvent.click(page.getByRole("option", { name: /docs\s*On / }));
+    await page
+      .getByRole("option", { name: /docs/ })
+      .filter({ has: page.getByRole("img", { name: /^On / }) })
+      .click();
     await vi.waitFor(() => expect(store.getDraftSession(switched)?.environmentId).toBe(other));
     loaded.resolve();
     // The message was meant for the first project, so nothing may start in the picked one.
@@ -1609,6 +1612,17 @@ it("a model picked for an existing thread reaches the server before any message 
   );
 });
 
+const unfencedEnvironment = {
+  state: {
+    privateProviderInstanceIds: [],
+    cloudProviderInstanceIds: [],
+    fencedProjectIds: [],
+    fencedThreadIds: [],
+    unfencedThreadIds: [],
+  },
+  defaultPrivateProviderInstanceIds: [],
+};
+
 const CLAUDE = ProviderInstanceId.make("claudeAgent");
 const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 
@@ -1648,6 +1662,7 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
   using _environment = installFakeEnvironment([thread], {
     acceptCommands: true,
     providers: [CLAUDE_PROVIDER, CODEX_PROVIDER],
+    fencing: unfencedEnvironment,
   });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   await expect.element(page.getByText(`Answer 2 for ${thread.id}.`)).toBeVisible();
@@ -1970,16 +1985,7 @@ it("sends from the standard editor to the bot inbox without starting a coding tu
     },
   } as const;
   using _environment = installFakeEnvironment([thread], {
-    fencing: {
-      state: {
-        privateProviderInstanceIds: [],
-        cloudProviderInstanceIds: [],
-        fencedProjectIds: [],
-        fencedThreadIds: [],
-        unfencedThreadIds: [],
-      },
-      defaultPrivateProviderInstanceIds: [],
-    },
+    fencing: unfencedEnvironment,
   });
   const sent: unknown[] = [];
   using _send = answerRpc(WS_METHODS.agentHomeSend, (input) => {
