@@ -230,6 +230,8 @@ export interface CommandPaletteItem {
   readonly searchTitle?: string;
   /** The start of a string `title` that is laid out apart from the name after it. */
   readonly titlePrefix?: string;
+  /** A project option shown under a command such as "New thread in". */
+  readonly projectSuggestion?: boolean;
   readonly description?: ReactNode;
   /** Keeps project paths and thread details on their own line. */
   readonly descriptionBelow?: boolean;
@@ -608,7 +610,7 @@ function scorePaletteItem(
 /**
  * Equal match classes put commands before threads, so "new" runs "New thread".
  * Exact message phrases go after whole names and before weaker matches. The leading message match
- * joins the threads, above those matched only by project or environment name.
+ * joins the threads above context-only matches and may also precede incidental project rows.
  */
 export function filterCommandPaletteGroups(
   input: {
@@ -726,6 +728,7 @@ export function filterCommandPaletteGroups(
   const wholeNames: CommandPaletteGroup[] = [];
   const groups: CommandPaletteGroup[] = [];
   const contextOnly = new Set<string>();
+  const incidentalGroups = new Set<CommandPaletteGroup>();
   for (const { group, ranked: entries } of ranked) {
     // Secondary items stay below the rest; the sort is stable, so score order holds.
     const limit =
@@ -737,6 +740,7 @@ export function filterCommandPaletteGroups(
     // Hints are built only for the rows shown.
     const exactItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
     const items: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
+    let incidental = group.value === "projects-search" || group.value === "nested-search";
     for (const { item, match } of entries.toSorted(
       (left, right) => Number(left.item.secondary ?? false) - Number(right.item.secondary ?? false),
     )) {
@@ -747,11 +751,22 @@ export function filterCommandPaletteGroups(
       const result = matchHint ? { ...item, matchHint } : item;
       (wholeName ? exactItems : items).push(result);
       if (match.contextOnly) contextOnly.add(item.value);
+      const titlePrefixLength = item.titlePrefix?.length ?? 0;
+      incidental &&=
+        !isWholeNameMatch(match.quality) &&
+        (group.value === "projects-search" ||
+          (item.projectSuggestion === true &&
+            titlePrefixLength > 0 &&
+            match.ranges.every((range) => range.start >= titlePrefixLength)));
     }
     if (exactItems.length > 0) {
       wholeNames.push({ ...group, value: `${group.value}-exact`, items: exactItems });
     }
-    if (items.length > 0) groups.push({ ...group, items });
+    if (items.length > 0) {
+      const visibleGroup = { ...group, items };
+      groups.push(visibleGroup);
+      if (incidental) incidentalGroups.add(visibleGroup);
+    }
   }
 
   if (messageItems.length === 0) return groups;
@@ -762,20 +777,39 @@ export function filterCommandPaletteGroups(
   const unlistedMessages = messageItems.filter(
     (item) => !listed.has(item.value) && !phraseValues.has(item.value),
   );
-  const lead =
-    contextOnly.size === 0
-      ? undefined
-      : unlistedMessages.find((item) => item.value === input.leadingMessageValue);
-  const otherMessages = unlistedMessages.filter((item) => item !== lead);
+  const lead = unlistedMessages.find((item) => item.value === input.leadingMessageValue);
   const label = resolve(msg("In messages"));
+  const threadGroupIndex = groups.findIndex(
+    (group) =>
+      group.value === "threads-search" && group.items.some((item) => contextOnly.has(item.value)),
+  );
+  const threadGroup = groups[threadGroupIndex];
+  let otherMessages = unlistedMessages;
+  if (lead !== undefined) {
+    // Without a context-only thread, only pass trailing incidental projects.
+    const anchor = threadGroupIndex < 0 ? groups.length : threadGroupIndex;
+    let leadGroupIndex = anchor;
+    if (!threadGroup || contextOnly.has(threadGroup.items[0]!.value)) {
+      while (leadGroupIndex > 0 && incidentalGroups.has(groups[leadGroupIndex - 1]!)) {
+        leadGroupIndex--;
+      }
+    }
+    if (leadGroupIndex < anchor) {
+      groups.splice(leadGroupIndex, 0, { value: "threads-message-lead", label, items: [lead] });
+    } else if (threadGroup) {
+      groups[threadGroupIndex] = {
+        ...threadGroup,
+        items: insertLead(threadGroup.items, lead, (item) => contextOnly.has(item.value)),
+      };
+    }
+    if (threadGroup || leadGroupIndex < anchor) {
+      otherMessages = unlistedMessages.filter((item) => item !== lead);
+    }
+  }
   return [
     ...wholeNames,
     ...(phrases.length > 0 ? [{ value: "threads-message-phrases", label, items: phrases }] : []),
-    ...groups.map((group) =>
-      lead === undefined || group.value !== "threads-search"
-        ? group
-        : { ...group, items: insertLead(group.items, lead, (item) => contextOnly.has(item.value)) },
-    ),
+    ...groups,
     ...(otherMessages.length > 0
       ? [{ value: "threads-messages", label, items: otherMessages }]
       : []),
@@ -805,7 +839,15 @@ export function buildNestedSearchItems(
         if (topLevelNames.has(title)) return [];
         const { searchTitle: _searchTitle, ...rest } = child;
         // Only the combined title: child keywords like "theme" would list every theme.
-        return [{ ...rest, title, titlePrefix: prefix, searchTerms: [title] }];
+        return [
+          {
+            ...rest,
+            title,
+            titlePrefix: prefix,
+            projectSuggestion: group.value === "projects",
+            searchTerms: [title],
+          },
+        ];
       }),
     );
   });
