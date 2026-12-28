@@ -8,7 +8,7 @@ For the Hermes-specific plugin recipe, see [`HERMES_HOME.md`](./HERMES_HOME.md).
 
 ## Add an agent
 
-Open a dedicated thread and choose **Add agent** from its menu or the Command Palette. The sidebar name also appears above new bot replies. Use one thread per bot.
+Open **Settings → Bots → Add agent** and choose a saved thread on the machine you want the bot to connect to. You can also choose **Add agent** from a thread’s menu or the Command Palette. Return to **Settings → Bots** to manage existing connections. The sidebar name also appears above new bot replies. Use one thread per bot.
 
 ### Connect Grok Bot
 

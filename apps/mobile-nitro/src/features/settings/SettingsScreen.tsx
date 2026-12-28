@@ -1,3 +1,4 @@
+import { agentHomeSearchTerms } from "@t3tools/client-runtime/state/agent-home";
 import { useAtomValue } from "@effect/atom-react";
 import { languageSearchTerms } from "@t3tools/client-runtime/locales";
 import { msg, type Msg } from "gt-i18n";
@@ -134,6 +135,8 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
       return "providers";
     case "ServerSettings":
       return typeof detail.params.page === "string" ? detail.params.page : null;
+    case "Bots":
+      return "bots";
     case "ScheduledTasks":
     case "ScheduledTask":
       return "scheduled-tasks";
@@ -457,6 +460,14 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`models`,
           ],
           open: openPage("Providers"),
+        },
+        {
+          id: "bots",
+          icon: "bubble.left.and.bubble.right",
+          title: m(msg("Bots")),
+          disabled: noServer,
+          terms: [msg("Add agent"), msg("Manage Agent Home"), ...agentHomeSearchTerms],
+          open: openPage("Bots"),
         },
         {
           id: "threads",

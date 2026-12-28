@@ -1,0 +1,124 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { agentSettingsRows } from "@t3tools/client-runtime/state/agent-home";
+import { useGT, useMessages } from "gt-react";
+import { PlusIcon } from "lucide-react";
+import { useState } from "react";
+import { useDestinationThreadShells, useProjects } from "../../state/entities";
+import { useThreadSearch } from "../../state/queries";
+import { textDirection } from "../../textDirection";
+import { openAgentHomeDialog } from "../chat/agentHomeDialogState";
+import { Button } from "../ui/button";
+import {
+  Combobox,
+  ComboboxEmpty,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxPopup,
+  ComboboxSearchInput,
+  ComboboxTrigger,
+} from "../ui/combobox";
+import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
+import { useSettingsScope } from "./SettingsScopeContext";
+import { useSearchableSetting } from "./settingsSearch";
+
+export function BotsSettings() {
+  const gt = useGT();
+  const m = useMessages();
+  const setting = useSearchableSetting();
+  const { scope, connectedEnvironments } = useSettingsScope();
+  const projects = useProjects();
+  const threads = useDestinationThreadShells(true);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const members = scope.kind === "project" || scope.kind === "checkout" ? scope.members : null;
+  useThreadSearch(open ? connectedEnvironments.map((e) => e.environmentId) : [], query, {
+    titlesOnly: true,
+  });
+  const homes = agentSettingsRows(threads, connectedEnvironments, projects, members, null, m);
+  const rows = open
+    ? agentSettingsRows(threads, connectedEnvironments, projects, members, query, m)
+    : [];
+  const items = rows.map((row) => row.key);
+  const changeOpen = (next: boolean) => {
+    setOpen(next);
+    if (!next) setQuery("");
+  };
+  return (
+    <SettingsPageContainer>
+      <SettingsSection
+        {...setting("bots")}
+        variant={homes.length ? "grouped" : "plain"}
+        description={gt`Choose a dedicated thread for your bot’s messages and reports.`}
+        headerAction={
+          <Combobox
+            items={items}
+            filteredItems={items}
+            filter={null}
+            value={null}
+            autoHighlight
+            open={open}
+            onOpenChange={changeOpen}
+            onValueChange={(key) => {
+              const row = rows.find((item) => item.key === key);
+              if (!row) return;
+              changeOpen(false);
+              openAgentHomeDialog(scopeThreadRef(row.thread.environmentId, row.thread.id));
+            }}
+          >
+            <ComboboxTrigger
+              disabled={!connectedEnvironments.length}
+              render={<Button variant="outline" size="sm" />}
+            >
+              <PlusIcon />
+              {gt`Add agent`}
+            </ComboboxTrigger>
+            <ComboboxPopup align="end" className="w-96">
+              <ComboboxSearchInput
+                aria-label={gt`Search threads`}
+                placeholder={gt`Search threads`}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              <ComboboxEmpty>
+                {query
+                  ? gt`No matching threads`
+                  : gt`Start a thread first, then come back to connect your bot.`}
+              </ComboboxEmpty>
+              <ComboboxList scrollAreaClassName="max-h-72">
+                {rows.map((row, index) => (
+                  <ComboboxItem key={row.key} value={row.key} index={index}>
+                    <div className="min-w-0">
+                      <div className="truncate" dir={textDirection(row.title)}>
+                        {row.title}
+                      </div>
+                      <div className="truncate text-xs text-muted-foreground" dir="auto">
+                        {row.detail}
+                      </div>
+                    </div>
+                  </ComboboxItem>
+                ))}
+              </ComboboxList>
+            </ComboboxPopup>
+          </Combobox>
+        }
+      >
+        {homes.map(({ key, thread, title, detail }) => (
+          <SettingsRow
+            key={key}
+            title={title}
+            description={detail}
+            control={
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => openAgentHomeDialog(scopeThreadRef(thread.environmentId, thread.id))}
+              >
+                {gt`Manage`}
+              </Button>
+            }
+          />
+        ))}
+      </SettingsSection>
+    </SettingsPageContainer>
+  );
+}

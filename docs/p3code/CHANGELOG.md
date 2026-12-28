@@ -9,6 +9,8 @@ For the core rule behind hard blocks vs. user warnings, see [`FENCING_PHILOSOPHY
 
 ## 2026-12-28
 
+- Added **Settings → Bots** to connect and manage [agents](./AGENT_HOME.md) on desktop, web and mobile.
+
 - Grok Bot can now set up automatic [Agent Home](./AGENT_HOME.md) replies from one pasted message. A one-time form links a private routine without copying a webhook key, and the bot reads pending messages through MCP.
 
 - Added two-way [Agent Home](./AGENT_HOME.md) chat for MCP and local bots on web, desktop and mobile. A bot can read messages and reply in the same thread. An optional webhook notifies an MCP bot when you send. Existing provider-backed mailboxes keep their behavior.

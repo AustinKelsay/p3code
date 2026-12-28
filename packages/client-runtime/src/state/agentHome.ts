@@ -4,7 +4,8 @@ import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { AgentHomeConfiguration, AgentHomeConfigured } from "@t3tools/contracts/rpc";
 import type { AgentHome } from "@t3tools/contracts/orchestrationV2";
-import type { EnvironmentThreadShell } from "./shell.ts";
+import type { EnvironmentProject, EnvironmentThreadShell } from "./shell.ts";
+import { filterSearchableThreads, threadTitleMatchesQuery } from "./threadSearch.ts";
 import { hasUnseenCompletion, type ThreadUnseenCompletionInput } from "./threadStatus.ts";
 
 export type AgentHomeThreadLike = {
@@ -229,6 +230,42 @@ export const agentHomeSearchTerms = [
   "mcp",
   "bind",
 ];
+
+export function agentSettingsRows(
+  threads: readonly EnvironmentThreadShell[],
+  environments: readonly { environmentId: EnvironmentId; label: string }[],
+  projects: readonly Pick<EnvironmentProject, "environmentId" | "id" | "title">[],
+  projectScope: readonly Pick<EnvironmentProject, "environmentId" | "id">[] | null,
+  query: string | null,
+  m: M,
+) {
+  const labels = new Map(environments.map((e) => [e.environmentId, e.label]));
+  const key = (p: Pick<EnvironmentProject, "environmentId" | "id">) => `${p.environmentId}:${p.id}`;
+  const names = new Map(projects.map((p) => [key(p), p.title]));
+  const allowed = projectScope && new Set(projectScope.map(key));
+  const candidates =
+    query === null
+      ? threads.filter(isAgentHomeThread)
+      : filterSearchableThreads(threads).filter((thread) => !isAgentHomeThread(thread));
+  return candidates
+    .flatMap((thread) => {
+      const machine = labels.get(thread.environmentId);
+      const projectKey = `${thread.environmentId}:${thread.projectId}`;
+      if (!machine || (allowed && !allowed.has(projectKey))) return [];
+      const home = getAgentHome(thread);
+      const title = thread.title.trim() || m(msg("Untitled thread"));
+      const detail = [machine, names.get(projectKey), home && title].filter(Boolean).join(" · ");
+      if (query && !threadTitleMatchesQuery(`${title} ${detail}`, query)) return [];
+      return [
+        { key: `${thread.environmentId}:${thread.id}`, title: home?.name ?? title, detail, thread },
+      ];
+    })
+    .sort((a, b) =>
+      query === null
+        ? a.title.localeCompare(b.title)
+        : b.thread.updatedAt.localeCompare(a.thread.updatedAt),
+    );
+}
 
 export function agentHomeSetupOptions(resolve: M) {
   return [
