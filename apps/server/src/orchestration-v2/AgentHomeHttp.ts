@@ -26,7 +26,7 @@ h1{font-size:1.4rem}label,input,button{display:block}label{margin-top:1rem}input
 <form method="post" autocomplete="off">
 <label>Setup code<input required name="code"></label>
 <label>Webhook URL<input required name="url" type="url"></label>
-<label>Webhook key<input required name="key" type="password" autocomplete="off"></label>
+<label>Webhook key (required for Grok Bot)<input name="key" type="password" autocomplete="off"></label>
 <button>Connect routine</button></form></main></html>`;
 
 export const setupRoute = ({

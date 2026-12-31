@@ -2040,6 +2040,7 @@ export const AgentHomeConfiguration = Schema.Struct({
     }),
     Schema.Struct({
       type: Schema.Literal("webhook"),
+      previousId: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isUUID()))),
       bindingId: Schema.String.check(Schema.isUUID()),
       endpoint: Schema.NullOr(
         Schema.Struct({
@@ -2050,6 +2051,7 @@ export const AgentHomeConfiguration = Schema.Struct({
     }),
     Schema.Struct({
       type: Schema.Literal("disconnect"),
+      previousId: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isUUID()))),
       bindingId: Schema.String.check(Schema.isUUID()),
     }),
   ]),

@@ -118,12 +118,13 @@ function Disclosure({ label, children }: { label: string; children: ReactNode })
 function Webhook({
   threadRef,
   bindingId,
-  host,
+  webhook,
 }: {
   threadRef: ScopedThreadRef;
   bindingId: string;
-  host: string | undefined;
+  webhook: AgentHome["webhook"];
 }) {
+  const host = webhook?.host;
   const gt = useGT();
   const configure = useAtomCommand(mcpAppEnvironment.configureAgentHome);
   const [busy, setBusy] = useState(false);
@@ -137,8 +138,8 @@ function Webhook({
       environmentId: threadRef.environmentId,
       input: {
         threadId: threadRef.threadId,
-        change: host
-          ? { type: "webhook", bindingId, endpoint: null }
+        change: webhook
+          ? { type: "webhook", bindingId, previousId: webhook.id, endpoint: null }
           : agentWebhookChange(bindingId, String(fields.get("url")), String(fields.get("key"))),
       },
     });
@@ -910,7 +911,7 @@ function AgentHomeDialog({
                   <Webhook
                     key={home.webhook?.id ?? home.bindingId}
                     bindingId={home.bindingId}
-                    host={home.webhook?.host}
+                    webhook={home.webhook}
                     threadRef={threadRef}
                   />
                 )}
@@ -925,7 +926,11 @@ function AgentHomeDialog({
                             environmentId: threadRef.environmentId,
                             input: {
                               threadId: thread.id,
-                              change: { type: "disconnect", bindingId: home.bindingId },
+                              change: {
+                                type: "disconnect",
+                                bindingId: home.bindingId,
+                                previousId: home.webhook?.id ?? null,
+                              },
                             },
                           });
                           if (result._tag === "Success") onClose();

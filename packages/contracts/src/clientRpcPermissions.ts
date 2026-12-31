@@ -123,6 +123,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
+const approvesBot = Schema.is(
+  Schema.Struct({ change: Schema.Struct({ type: Schema.Literal("approve") }) }),
+);
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
@@ -150,7 +153,9 @@ export function clientRpcRequiredScopes(
     return [AuthAccessWriteScope, ...held];
   }
   if (method === WS_METHODS.agentHomeConfigure)
-    return [AuthAccessWriteScope, AuthOrchestrationReadScope, AuthOrchestrationOperateScope];
+    return approvesBot(input)
+      ? [AuthAccessWriteScope, AuthOrchestrationReadScope, AuthOrchestrationOperateScope]
+      : [AuthAccessWriteScope, AuthOrchestrationOperateScope];
   if (method === WS_METHODS.guestShareCreate) {
     return [AuthAccessWriteScope, AuthOrchestrationReadScope];
   }

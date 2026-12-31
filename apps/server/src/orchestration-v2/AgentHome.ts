@@ -214,6 +214,13 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
       if (change.type === "setup")
         return yield* issue(threadId, bindingId, change.routine, change.previousId);
     }
+    if (
+      (change.type === "disconnect" || change.type === "webhook") &&
+      !registration &&
+      (change.previousId !== undefined || home.routine) &&
+      (change.previousId ?? null) !== (home.webhook?.id ?? null)
+    )
+      return yield* failed();
     const target = { ...common, bindingId, name: home.name, instanceId: home.instanceId };
     if (change.type === "disconnect") {
       yield* orchestrator
@@ -244,7 +251,7 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
           const now = yield* Clock.currentTimeMillis;
           const ticket = setups.get(registration.code);
           if (
-            !key ||
+            (!key && registration.routine !== "webhook") ||
             !ticket ||
             ticket.expires <= now ||
             ticket.bindingId !== bindingId ||
@@ -325,7 +332,7 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
     )
       return yield* failed();
     const messageId = CommandId.make(`home:message:${bindingId}:${yield* random.uuidV4()}`);
-    yield* orchestrator
+    const { storedEvents } = yield* orchestrator
       .dispatch({
         type: "agent.home",
         commandId: messageId,
@@ -338,9 +345,15 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
         action: { type: "send", text, creationSource, webhookId },
       })
       .pipe(Effect.mapError(failed));
-    if (!home.webhook || (home.webhook.phase && home.webhook.phase !== "active"))
-      return { delivery: "inbox" as const };
-    const hook = home.webhook;
+    // Approval can commit while this send is waiting. Use the phase saved with the message.
+    const metadata = storedEvents.find(
+      ({ event }) => event.type === "thread.metadata-updated",
+    )?.event;
+    const hook =
+      metadata?.type === "thread.metadata-updated"
+        ? metadata.payload.hermesHome?.webhook
+        : undefined;
+    if (!hook || (hook.phase && hook.phase !== "active")) return { delivery: "inbox" as const };
     const notified = yield* notify(hook, { threadId, bindingId, messageId, text }).pipe(
       Effect.withTracerEnabled(false),
       Effect.timeout("10 seconds"),

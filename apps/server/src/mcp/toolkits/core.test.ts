@@ -262,9 +262,16 @@ it.effect(
       const inbox = yield* makeReconciler(stateDir);
       const secrets = yield* ServerSecretStore.make;
       let fencedThread = false;
+      let beforeFence: Effect.Effect<void> = Effect.void;
       const messaging = yield* makeMessaging({
-        resolveThreadFence: () =>
-          Effect.succeed({ fenced: fencedThread, reason: fencedThread ? "thread" : "open" }),
+        resolveThreadFence: () => {
+          const run = beforeFence;
+          beforeFence = Effect.void;
+          return Effect.as(run, {
+            fenced: fencedThread,
+            reason: fencedThread ? "thread" : "open",
+          } as const);
+        },
       }).pipe(Effect.provideService(ServerSecretStore.ServerSecretStore, secrets));
       const configureMcpHome = messaging.configure;
       const first = yield* bindAgentHome({
@@ -573,8 +580,14 @@ it.effect(
       expect((yield* request(probe, { action: "verify" })).ok).toBe(true);
       expect((yield* request(probe, { action: "verify" })).ok).toBe(false);
       expect((yield* threads.getThreadShell(threadId))?.hermesHome?.webhook?.phase).toBe("approve");
-      yield* configureMcpHome(approve);
-      const token = yield* ticket("message");
+      // Approval drains the first message after send has read the shell but before it commits.
+      beforeFence = configureMcpHome(approve).pipe(Effect.orDie, Effect.asVoid);
+      const count = received.length;
+      expect((yield* messaging.send({ ...ask, text: "During approval" })).delivery).toBe(
+        "notified",
+      );
+      expect(received).toHaveLength(count + 2);
+      const token = (yield* decodeNotice(received[count])).body.ticket;
       expect(JSON.stringify(received.at(-1))).not.toContain(ask.text);
       const readInbox = () => request(token, { action: "inbox" });
       fencedThread = true;
@@ -607,13 +620,28 @@ it.effect(
       if (!("setupCode" in replacement)) return yield* Effect.die("No replacement code");
       const form = new URLSearchParams(setup);
       form.set("code", Redacted.value(replacement.setupCode));
+      form.delete("key");
       expect((yield* post("setup", form.toString())).ok).toBe(true);
       const replacementTest = yield* ticket("test");
       expect((yield* request(retried, { action: "inbox" })).ok).toBe(false);
       expect(yield* configureMcpHome(approve).pipe(Effect.isSuccess)).toBe(false);
-      yield* disconnect(bot.bindingId);
+      expect(
+        yield* configureMcpHome({
+          threadId,
+          change: {
+            type: "webhook",
+            bindingId: bot.bindingId,
+            endpoint: null,
+            previousId: hook.id,
+          },
+        }).pipe(Effect.isSuccess),
+      ).toBe(false);
+      const previousId = (yield* threads.getThreadShell(threadId))!.hermesHome!.webhook!.id;
+      yield* configureMcpHome({
+        threadId,
+        change: { type: "disconnect", bindingId: bot.bindingId, previousId },
+      });
       expect((yield* request(replacementTest, { action: "verify" })).ok).toBe(false);
-      expect((yield* request(retried, { action: "inbox" })).ok).toBe(false);
       const after = yield* threads.getThreadRecords(threadId, ["runs", "messages"]);
       expect(after.runs).toHaveLength(0);
       expect(after.messages.filter((row) => row.text === reply.text)).toHaveLength(1);
