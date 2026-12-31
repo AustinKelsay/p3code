@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - feat/fenced-threads
 
 permissions:
   contents: read
@@ -15,14 +16,14 @@ concurrency:
 
 jobs:
   # Skips jobs a pull request cannot affect: a web change does not run the
-  # server shards, a server change does not run the mobile tests, and the macOS
-  # lint (~6.7x a Linux minute) runs only for native mobile sources.
+  # server shards, a server change does not run the mobile tests, and native
+  # mobile lint runs only for changes that can affect it.
   # .github/scripts/ci-changes.cjs maps changed files to workspace packages and
-  # their dependents. Pushes to main still run every Linux job. Detection fails
+  # their dependents. Pushes to either integration branch still run every Linux job. Detection fails
   # open: if the diff cannot be resolved, everything runs.
   changes:
     name: Changes
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       build: ${{ steps.detect.outputs.build }}
@@ -64,7 +65,7 @@ jobs:
       contents: read
       id-token: write
     name: Lint
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       # With a sparse checkout, actions/checkout fetches file contents in a second round
@@ -168,7 +169,7 @@ jobs:
     name: Build
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       # The desktop build and its checks read no source from the apps excluded here. Their
@@ -378,7 +379,7 @@ jobs:
     name: Test
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.test != 'false' }}
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -543,7 +544,7 @@ jobs:
     name: Test Web ${{ matrix.shard }}
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.test_web != 'false' }}
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -620,7 +621,7 @@ jobs:
     name: Test Server ${{ matrix.shard }}
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.test_server != 'false' }}
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     # Shards take 2-5 minutes. When the shared task cache throttles reads, each
     # failed fetch stalls vp for 15-90s, which pushed shards past 10 minutes.
     timeout-minutes: 20
@@ -810,7 +811,7 @@ jobs:
     name: Rust
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
       CARGO_INCREMENTAL: "0"
@@ -861,7 +862,8 @@ jobs:
     name: Mobile Native Static Analysis
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.mobile_native != 'false' }}
-    runs-on: blacksmith-6vcpu-macos-27
+    # Lint uses the Swift toolchain and JVM, without building an Xcode project.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       # The excluded paths hold no Swift or Kotlin that lint:mobile checks. Manifests and
@@ -906,6 +908,8 @@ jobs:
       # Runs in the background while Vite+ installs; the step before linting waits for it.
       - name: Start installing mobile native static analysis tools
         run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          echo "$HOMEBREW_PREFIX/bin" >> "$GITHUB_PATH"
           (
             set +e
             brew bundle install --file apps/mobile/Brewfile
@@ -929,7 +933,14 @@ jobs:
           exit "$(cat "$RUNNER_TEMP/brew-status")"
 
       - name: Lint mobile native sources
-        run: vp run lint:mobile
+        run: |
+          # The local command permits a missing SwiftLint. CI must run all three tools.
+          swift_lib="$(dirname "$(realpath "$(command -v swiftc)")")/../lib"
+          export LINUX_SOURCEKIT_LIB_PATH="$swift_lib"
+          export LD_LIBRARY_PATH="$swift_lib/swift/linux${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          test -r "$swift_lib/libsourcekitdInProc.so"
+          swiftlint version
+          vp run lint:mobile
 
   release_smoke:
     permissions:
@@ -938,7 +949,7 @@ jobs:
     name: Release Smoke
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.release_smoke != 'false' }}
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -978,7 +989,7 @@ jobs:
         mobile_native_static_analysis,
         release_smoke,
       ]
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -992,7 +1003,7 @@ jobs:
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           # A job may skip only when `changes` said every gate it represents was
           # not needed. Gates are keyed by job name, except merged Build and the
-          # macOS lint.
+          # mobile lint.
           echo "$RESULTS" | jq -e '.changes.outputs as $gates
             | {build: ["build", "desktop_launch"], mobile_native_static_analysis: ["mobile_native"]} as $renamed
             | all(to_entries[];

@@ -1,26 +1,25 @@
 import * as NodeAssert from "node:assert/strict";
-import * as NodeTest from "node:test";
 import * as NodeFS from "node:fs";
 import { checkWiring, reviewPaths, unregisteredTests } from "./check-fencing-coverage.mjs";
 
-NodeTest.test(
-  "flags policy surfaces and newly introduced outbound calls in unfamiliar folders",
-  () => {
-    const changed = [
-      "apps/server/src/mcp/new.ts",
-      "apps/web/src/assistant/clip.tsx",
-      "apps/server/src/mcp/new.test.ts",
-      "apps/server/src/format.ts",
-      "apps/web/README.md",
-    ];
-    NodeAssert.deepEqual(
-      reviewPaths(changed, [changed[1], changed[2], changed[4]]),
-      changed.slice(0, 2),
-    );
-  },
-);
+// CI collects this file with Vitest. The release preflight runs it directly with node --test.
+const { test } = import.meta.vitest ?? (await import("node:test"));
 
-NodeTest.test("detects a missing mandatory check even after a clean rebase", () => {
+test("flags policy surfaces and newly introduced outbound calls in unfamiliar folders", () => {
+  const changed = [
+    "apps/server/src/mcp/new.ts",
+    "apps/web/src/assistant/clip.tsx",
+    "apps/server/src/mcp/new.test.ts",
+    "apps/server/src/format.ts",
+    "apps/web/README.md",
+  ];
+  NodeAssert.deepEqual(
+    reviewPaths(changed, [changed[1], changed[2], changed[4]]),
+    changed.slice(0, 2),
+  );
+});
+
+test("detects a missing mandatory check even after a clean rebase", () => {
   const load = (file) => NodeFS.readFileSync(new URL("../" + file, import.meta.url), "utf8");
   NodeAssert.deepEqual(checkWiring(load), []);
   const manager = "apps/server/src/orchestration-v2/ProviderSessionManager.ts";
@@ -37,7 +36,7 @@ NodeTest.test("detects a missing mandatory check even after a clean rebase", () 
   );
 });
 
-NodeTest.test("requires new privacy suites in the release command", () => {
+test("requires new privacy suites in the release command", () => {
   const paths = [
     "apps/web/PrivacySettings.browser.test.tsx",
     "packages/shared/src/fencingPolicy.test.ts",

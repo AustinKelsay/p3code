@@ -23,6 +23,7 @@ import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   threadContextRecord,
 } from "@t3tools/shared/composerContextReferences";
+import { ensureLocalApi } from "../../localApi";
 import { toastManager } from "../ui/toast";
 
 import { act, render } from "../../../test/render";
@@ -125,6 +126,7 @@ vi.mock("../../state/threads", async () => {
     },
     environmentThreadShells: {
       threadShellAtom: () => Atom.make(null),
+      threadShellsAtom: Atom.make([]),
     },
   };
 });
@@ -490,6 +492,7 @@ describe("useQueuedRunEdit", () => {
   it("saves only the thread mentions and attachments still in the edited message", async () => {
     const { hook } = setup();
     mocks.editQueuedRun.mockResolvedValue({ _tag: "Success" });
+    using confirm = vi.spyOn(ensureLocalApi().dialogs, "confirm").mockResolvedValueOnce(true);
     const kept = threadContextRecord(THREAD_B, "Kept");
     const removed = threadContextRecord(THREAD_A, "Removed");
     const removedImageId = ChatAttachmentId.make("server-image-removed");
@@ -569,9 +572,14 @@ describe("useQueuedRunEdit", () => {
       () => {},
     );
 
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Kept"));
     expect(mocks.editQueuedRun).toHaveBeenCalledWith(
       expect.objectContaining({
         input: expect.objectContaining({
+          fencedReferenceApproval: {
+            providerInstanceId: ProviderInstanceId.make("codex"),
+            references: [THREAD_B],
+          },
           text: draft?.prompt,
           edit: expect.objectContaining({
             attachments: [keptFile],

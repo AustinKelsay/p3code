@@ -174,11 +174,7 @@ export function TextGeneratorsSettings({
               menuItems={
                 <>
                   <MenuItem onClick={() => togglePrivate(!isPrivate)}>
-                    {isPrivate ? (
-                      <T>Mark as cloud (unfenced)</T>
-                    ) : (
-                      <T>Mark as private (fenced)</T>
-                    )}
+                    {isPrivate ? <T>Mark as cloud (unfenced)</T> : <T>Mark as private (fenced)</T>}
                   </MenuItem>
                   {config.enabled ? (
                     <MenuItem onClick={() => setViewing({ id, config })}>
