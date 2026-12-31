@@ -618,12 +618,16 @@ export const sameThreadGroup = (
   b: ThreadGroup | null | undefined,
 ) => a?.id === b?.id && a?.name === b?.name && iconKey(a?.icon) === iconKey(b?.icon);
 
+export const BotRoutine = Schema.Literals(["grok", "webhook"]);
+export type BotRoutine = typeof BotRoutine.Type;
 const AgentHomeWebhook = Schema.Struct({
+  phase: Schema.optional(Schema.Literals(["checking", "approve", "active"])),
   wakeOnly: Schema.optional(Schema.Literal(true)),
   id: Schema.String.check(Schema.isUUID()),
   host: TrimmedNonEmptyString,
 });
 export const AgentHome = Schema.Struct({
+  routine: Schema.optional(BotRoutine),
   watch: Schema.optional(Schema.Literal(true)),
   webhook: Schema.optional(AgentHomeWebhook),
   chat: Schema.optional(Schema.Literals(["mcp", "local"])),
@@ -4331,7 +4335,11 @@ const OrchestrationV2InternalCommand = Schema.Union([
     instanceId: ProviderInstanceId,
     name: TrimmedNonEmptyString,
     action: Schema.Union([
-      Schema.Struct({ type: Schema.Literal("bind"), watch: Schema.optional(Schema.Literal(true)) }),
+      Schema.Struct({
+        type: Schema.Literal("bind"),
+        routine: Schema.optional(BotRoutine),
+        watch: Schema.optional(Schema.Literal(true)),
+      }),
       Schema.Struct({
         type: Schema.Literal("unbind"),
         previousId: Schema.optional(Schema.NullOr(Schema.String)),
@@ -4347,7 +4355,11 @@ const OrchestrationV2InternalCommand = Schema.Union([
         webhookId: Schema.NullOr(Schema.String),
         creationSource: Schema.Literals(["web", "mobile"]),
       }),
-      Schema.Struct({ type: Schema.Literal("deliver"), text: TrimmedNonEmptyString }),
+      Schema.Struct({
+        type: Schema.Literal("deliver"),
+        webhookId: Schema.optional(Schema.String),
+        text: TrimmedNonEmptyString,
+      }),
     ]),
   }),
   // The server issues this after checking the value against the run's declared schema.

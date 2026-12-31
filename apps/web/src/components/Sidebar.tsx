@@ -1,6 +1,7 @@
 import {
   agentHomeHasDuplicateNames,
   automaticRepliesOff,
+  botConnection,
   canShareAgentHomeThreadWithGuest,
   getAgentHome,
   isAgentHomeThread,
@@ -4728,7 +4729,12 @@ function SidebarAgentRow({
   const gt = useGT();
   const home = getAgentHome(thread)!;
   const pending = connected && automaticRepliesOff(home);
-  const statusLabel = pending ? gt`Automatic replies off` : connected ? gt`Connected` : gt`Offline`;
+  const resolveBotMessage = useMessages();
+  const statusLabel = pending
+    ? (botConnection(home, resolveBotMessage)?.status ?? gt`Automatic replies off`)
+    : connected
+      ? gt`Connected`
+      : gt`Offline`;
   const subtitle = duplicate ? label : null;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const canOperate = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);

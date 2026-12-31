@@ -696,7 +696,6 @@
   "456043a4c789ea52": "Skicka en testrapport",
   "c5edb6529137bdec": "Kör en gång på P3-värden",
   "eed397c6e1357001": "Ange en HTTPS-adress till den här datorn som din bot kan nå.",
-  "dc7def46d8d3039b": "Klistra in i Grok Bot inom 15 minuter. Godkänn övervakad åtkomst och den privata rutinen för automatiska svar.",
   "87ff9b937b0a4ba8": "URL till MCP-servern",
   "7d009fba0b1fffbd": "Kopiera konfigurationsmeddelande",
   "8884d120ed66f4da": "Klistra in detta i botten och godkänn åtkomsten. Lägg till en webhook under Hantera Agent Home för att meddela botten när du skickar.",
@@ -8103,5 +8102,16 @@
   "d2686198cd39fd5c": "Ange ett namn på boten.",
   "44d341907571bd4f": "Det gick inte att byta namn på tråden",
   "ff38d42bcd045a1b": "Det gick inte att skapa botchatten.",
-  "9609af26d1f515ca": "Anslut en bot för chatt eller rapporter."
+  "9609af26d1f515ca": "Anslut en bot för chatt eller rapporter.",
+  "cbf21a192cdf9f78": "Klistra in en gång i botens privata chatt. Godkänn chatten i P3 efter testet.",
+  "a894444ba1913ef0": "Klar för godkännande",
+  "0325345a208bc875": "Aktiv",
+  "ac96ea66e02257ee": "Testar anslutningen",
+  "3e8b20d340d517d7": ["Tillåt ", ["host"], " att läsa och svara på väntande meddelanden enbart i den här chatten?"],
+  "20cb7d5a0196f6a5": "Anslutningen kan bara läsa och svara på väntande meddelanden här.",
+  "137c4c5ba13547f1": "Väntar på att boten ska svara på testet. Inga meddelanden har delats.",
+  "2bc320020a2860cf": "Godkänn chatten",
+  "5f9afeda75ee4aa6": "Sök efter väntande meddelanden",
+  "67d92e327836ab5b": "Testa igen",
+  "9151d115f6635104": "Webhook-bot"
 }

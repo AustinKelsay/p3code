@@ -14,33 +14,33 @@ To keep an existing conversation, choose **Use existing thread** in the bot pick
 
 Rename an MCP bot in **Manage** or rename its chat. Both names update together. On desktop, double-click the bot under **Agents** to rename it.
 
-### Connect Grok Bot
+### Connect Grok Bot or a webhook bot
 
-1. Choose **Grok Bot**, enter a name and choose **Copy setup message**. This sets the thread to **Supervised**. It keeps that setting after disconnect.
-2. Paste the message into a private Grok Bot chat within 15 minutes. Approve the connection and private webhook routine if prompted. Grok can reuse an existing connection to the same P3 server.
-3. Look for **Automatic replies on.** in P3. Send your next message in P3. No “check P3” prompt is needed.
+1. Choose **Grok Bot** or **Webhook bot**, give the chat a name and choose **Copy setup message**. If P3 asks for an address, use the HTTPS address of this P3 server that your bot can reach.
+2. Paste the message once into a private bot chat within 15 minutes. Allow the bot to create a private routine if prompted. This setup needs no MCP sign-in or pairing link.
+3. After the bot answers a test, check the destination in P3 and choose **Approve this chat**. If you closed setup, go to **Settings → Bots** and open the bot marked **Ready to approve**.
 
-An amber dot means automatic replies are off. If setup stalls, choose **Set up automatic replies** in the chat or **Manage** in Settings → Bots. Copy a fresh setup message and paste it into the same Grok Bot chat.
+The bot needs a private webhook, a way to submit its key securely, and the ability to make HTTPS requests from a routine. A private P3 server must already be reachable from the bot. Choose **Other MCP bot** for a bot that only supports MCP.
 
-The setup message contains a one-time code for this chat. Grok’s browser uses the code to register the routine through a password field. Keep the setup message private. The webhook key stays out of chat. When you send a message, P3 notifies the routine without sending the message text in the notification. Grok reads the inbox and replies through its signed-in MCP connection.
+Until you approve, P3 holds your messages. A test contains no chat text. After approval, each notification lets the routine read and answer the pending messages for that delivery for up to 15 minutes. It grants no project access or chat history. P3 leaves the thread in **Supervised** mode. Older MCP permissions are separate. Revoke those in **Sharing & access** if you no longer need them.
 
-Both Grok’s connector and its browser need to reach the same HTTPS address. P3 suggests a relay or tunnel address first. If you see a private address, check that your bot can reach it or enter a reachable HTTPS address. Use **Advanced** if the address is hidden. If setup expires or the server restarts before registration, copy a fresh message from **Manage Agent Home**. Only the newest code works.
-
-**Remove webhook** stops automatic notifications. **Disconnect Agent Home** also disables the inbox. Delete or pause the routine in Grok when you no longer need it. For a Grok connection made before automatic setup was available, disconnect and add Grok Bot again in the same thread to keep your history.
+- If the code expires or P3 restarts before setup, copy a fresh message. Only the newest code works.
+- If the test stalls, check the network and routine, then choose **Retry test**. If a reply is missing, choose **Check for pending messages** to notify the bot again.
+- **Reconnect** keeps the same chat. Registering a replacement stops the old routine’s access and requires fresh approval. **Remove webhook** stops notifications. **Disconnect Agent Home** removes the binding and retains the conversation. Disable unused routines in the bot as well.
 
 ### Connect another MCP bot
 
 Choose **Muse** or **Other MCP bot**, check the HTTPS address and choose **Copy setup message**. Paste it into the bot and approve access. Some bots require you to add the MCP server in their settings first. The bot can read the thread with `t3_thread_read` and reply with `t3_agent_post`. Without a webhook or a watch, ask the bot to check the thread.
 
-### Notify the bot when you send
+### Notify an MCP bot when you send
 
-If your bot accepts incoming webhooks, ask it to create a routine that uses the same connection to reply. In [Grok Bot’s routine settings](https://docs.grok.com/grok-bot/routine-triggers), choose the webhook trigger and get the POST URL and bearer key. In P3, choose **Manage Agent Home → Add webhook**. Paste the HTTPS URL and key there. Leave the key blank only if your bot doesn’t require one. Keep both out of chat.
+If your bot accepts incoming webhooks, ask it to create a routine that uses the same connection to reply. In the bot’s routine settings, choose the webhook trigger and get the POST URL and bearer key. In P3, choose **Manage Agent Home → Add webhook**. Paste the HTTPS URL and key there. Leave the key blank only if your bot doesn’t require one. Keep both out of chat.
 
 With a manually configured webhook, each send makes one POST with the new `text`, `messageId`, `threadId` and `bindingId`. The bot should check the two destination IDs and pass the message ID as `replyTo` to `t3_agent_post` so a retry cannot duplicate a reply. The request does not include earlier messages. The bot can read them separately through MCP. A successful POST means the service accepted the notification. The reply appears when the bot posts back.
 
 If delivery is unconfirmed, your message is still in P3. Check the thread before sending again. **Remove webhook** stops notifications and clears the saved URL and key. Disconnecting also clears them. Disable any routine on the bot’s side separately.
 
-Bot chat requires an unfenced thread and a running server. You need permission to manage access and operate threads to set one up. The bot needs write access and can have other P3 permissions under the same sign-in. Any authorized MCP client with write access to this thread and the current IDs can call `t3_agent_post`. The IDs grant no access by themselves.
+MCP bot chat requires an unfenced thread and a running server. You need permission to manage access, read and operate threads to set one up. The MCP bot needs write access and can have other P3 permissions under the same sign-in. Any authorized MCP client with write access to this thread and the current IDs can call `t3_agent_post`. The IDs grant no access by themselves.
 
 Use **Manage Agent Home** to copy the message again or disconnect. Disconnecting invalidates the old ID and preserves the conversation. Revoke the app’s MCP access separately if you want to end its sign-in.
 

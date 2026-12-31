@@ -1,4 +1,5 @@
 import {
+  BotRoutine,
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -2024,10 +2025,18 @@ export const AgentHomeConfiguration = Schema.Struct({
       type: Schema.Literal("connect"),
       name: TrimmedNonEmptyString,
       watch: Schema.optional(Schema.Literal(true)),
+      routine: Schema.optional(BotRoutine),
     }),
     Schema.Struct({
       type: Schema.Literal("setup"),
       bindingId: Schema.String.check(Schema.isUUID()),
+      routine: Schema.optional(BotRoutine),
+      previousId: Schema.optional(Schema.String.check(Schema.isUUID())),
+    }),
+    Schema.Struct({
+      type: Schema.Literals(["approve", "retry"]),
+      bindingId: Schema.String.check(Schema.isUUID()),
+      webhookId: Schema.String.check(Schema.isUUID()),
     }),
     Schema.Struct({
       type: Schema.Literal("webhook"),
@@ -2062,6 +2071,7 @@ const WsAgentHomeSendRpc = Rpc.make(WS_METHODS.agentHomeSend, {
 });
 
 export const AgentHomeConfigured = Schema.Struct({
+  routine: Schema.optional(BotRoutine),
   bindingId: Schema.String,
   setupCode: Schema.optional(Schema.RedactedFromValue(TrimmedNonEmptyString)),
 });

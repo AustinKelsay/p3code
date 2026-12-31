@@ -150,7 +150,7 @@ export function clientRpcRequiredScopes(
     return [AuthAccessWriteScope, ...held];
   }
   if (method === WS_METHODS.agentHomeConfigure)
-    return [AuthAccessWriteScope, AuthOrchestrationOperateScope];
+    return [AuthAccessWriteScope, AuthOrchestrationReadScope, AuthOrchestrationOperateScope];
   if (method === WS_METHODS.guestShareCreate) {
     return [AuthAccessWriteScope, AuthOrchestrationReadScope];
   }

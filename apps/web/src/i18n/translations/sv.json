@@ -12717,7 +12717,6 @@
   "6ec1e90252895385": "Läs meddelanden",
   "1f3756c777d54ca3": "Anslut via MCP",
   "eed397c6e1357001": "Ange en HTTPS-adress till den här datorn som din bot kan nå.",
-  "dc7def46d8d3039b": "Klistra in i Grok Bot inom 15 minuter. Godkänn övervakad åtkomst och den privata rutinen för automatiska svar.",
   "87ff9b937b0a4ba8": "URL till MCP-servern",
   "7d009fba0b1fffbd": "Kopiera konfigurationsmeddelande",
   "b5d868df3a7cd716": "Fönstret uppdateras när tråden har länkats.",
@@ -13068,5 +13067,18 @@
   "e1753bddcccb8351": ["P3 skapar en ny chatt på ", ["machine"], "."],
   "d2686198cd39fd5c": "Ange ett namn på boten.",
   "ff38d42bcd045a1b": "Det gick inte att skapa botchatten.",
-  "9609af26d1f515ca": "Anslut en bot för chatt eller rapporter."
+  "9609af26d1f515ca": "Anslut en bot för chatt eller rapporter.",
+  "9151d115f6635104": "Webhook-bot",
+  "161e6289c701ee68": "Endast chatt",
+  "de055208aa2d32c5": "Begäran skickad",
+  "bb5aa6c87096f0e6": "Din bot behöver åtkomst till det här privata nätverket.",
+  "3e8b20d340d517d7": ["Tillåt ", ["host"], " att läsa och svara på väntande meddelanden enbart i den här chatten?"],
+  "20cb7d5a0196f6a5": "Anslutningen kan bara läsa och svara på väntande meddelanden här.",
+  "137c4c5ba13547f1": "Väntar på att boten ska svara på testet. Inga meddelanden har delats.",
+  "2bc320020a2860cf": "Godkänn chatten",
+  "5f9afeda75ee4aa6": "Sök efter väntande meddelanden",
+  "67d92e327836ab5b": "Testa igen",
+  "cbf21a192cdf9f78": "Klistra in en gång i botens privata chatt. Godkänn chatten i P3 efter testet.",
+  "a894444ba1913ef0": "Klar för godkännande",
+  "80eea8bf570080ab": "Granska"
 }

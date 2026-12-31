@@ -7,6 +7,10 @@ For the core rule behind hard blocks vs. user warnings, see [`FENCING_PHILOSOPHY
 
 ---
 
+## 2026-12-31
+
+- [Grok Bot and webhook bots](./AGENT_HOME.md) can now connect with a single setup message and approval in P3. P3 verifies the routine before sharing pending messages. Retry or reconnect in the same chat without granting access to projects.
+
 ## 2026-12-28
 
 - Direct bot chats use the standard message editor and send controls. Choose **Set up automatic replies** in a pending chat to finish connecting your bot. Rename an MCP bot from **Manage** or by renaming its chat. An amber dot indicates that automatic replies are off.

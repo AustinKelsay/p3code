@@ -77,6 +77,7 @@ describe("agentHome client-runtime state", () => {
     const configure = vi.fn(async () => ({
       bindingId: "binding",
       setupCode: Redacted.make("test-code"),
+      routine: "grok" as const,
     }));
     const copy = vi.fn();
     const useExisting = vi.fn();
@@ -107,9 +108,10 @@ describe("agentHome client-runtime state", () => {
       type: "connect",
       name: "Chief",
       watch: true,
+      routine: "grok",
     });
     expect(copy).toHaveBeenCalledWith(
-      expect.stringContaining('"threadId":"new-home"'),
+      expect.stringContaining("https://example.org/api/agent-home/chat"),
       expect.any(Function),
     );
   });
@@ -143,9 +145,12 @@ describe("agentHome client-runtime state", () => {
       url,
       watch: true,
       setupCode: Redacted.make("one-time-code"),
+      routine: "grok",
     });
-    expect(watch).toContain('{"threadId":"thread-one","bindingId":"home-two"}');
-    expect(watch).toContain("t3_agent_inbox");
+    expect(watch).toContain("home-two");
+    expect(watch).toContain("https://p3.example.org:8443/api/agent-home/chat");
+    expect(watch).toContain('{"action":"verify"}');
+    expect(watch).not.toMatch(/OAuth|t3_agent_inbox|thread-one/);
     expect(watch).toContain("https://p3.example.org:8443/api/agent-home/setup");
     expect(watch).toContain("replyTo");
     expect(watch).toContain("one-time-code");
@@ -159,7 +164,7 @@ describe("agentHome client-runtime state", () => {
       }),
     ).toBeNull();
     expect(watch).not.toContain("\n");
-    expect(watch).not.toMatch(/bearer|privateToken|secretFragment/i);
+    expect(watch).not.toMatch(/privateToken|secretFragment/i);
   });
 
   it("routes local reports to one binding even on a custom host directory", () => {

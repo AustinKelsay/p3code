@@ -20216,6 +20216,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             "The bot connection changed. Check the recipient and try again.",
           );
         }
+        if (
+          action.type === "deliver" &&
+          (action.webhookId === undefined
+            ? !!thread.hermesHome?.routine
+            : thread.hermesHome?.webhook?.id !== action.webhookId ||
+              thread.hermesHome.webhook.phase !== "active")
+        ) {
+          return yield* refuseHome("The bot connection changed");
+        }
         if (action.type === "deliver" && !thread.hermesHome) {
           return yield* refuseHome("Home thread is no longer bound");
         }
@@ -20243,6 +20252,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const common = { threadId, providerInstanceId: instanceId, occurredAt: now };
         const effectiveBindingId = bindingId ?? thread.hermesHome?.bindingId;
         const effectiveSlot = slot ?? thread.hermesHome?.slot;
+        const routine =
+          action.type === "bind"
+            ? action.routine
+            : (thread.hermesHome?.routine ??
+              (action.type === "webhook" && action.webhook?.phase ? ("grok" as const) : undefined));
         const webhook = action.type === "webhook" ? action.webhook : thread.hermesHome?.webhook;
         const hermesHome =
           action.type === "unbind"
@@ -20256,6 +20270,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     : (thread.hermesHome?.deliveredAt ?? null),
                 ...(effectiveBindingId !== undefined ? { bindingId: effectiveBindingId } : {}),
                 ...(effectiveSlot !== undefined ? { slot: effectiveSlot } : {}),
+                ...(routine ? { routine } : {}),
                 ...(supervise || thread.hermesHome?.watch ? { watch: true as const } : {}),
                 ...(command.chat ? { chat: command.chat } : {}),
                 ...(webhook ? { webhook } : {}),

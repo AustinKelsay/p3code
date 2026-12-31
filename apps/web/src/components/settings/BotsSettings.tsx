@@ -2,6 +2,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   agentSettingsRows,
   automaticRepliesOff,
+  botConnection,
   newBotTarget,
   type NewBotTarget,
 } from "@t3tools/client-runtime/state/agent-home";
@@ -81,7 +82,8 @@ export function BotsSettings() {
                     !connected
                       ? gt`Offline`
                       : automaticRepliesOff(thread.source.hermesHome)
-                        ? gt`Automatic replies off`
+                        ? (botConnection(thread.source.hermesHome, m)?.status ??
+                          gt`Automatic replies off`)
                         : gt`Connected`
                   }
                   className={cn(
@@ -104,7 +106,7 @@ export function BotsSettings() {
                 disabled={!ready}
                 onClick={() => openAgentHomeDialog(scopeThreadRef(thread.environmentId, thread.id))}
               >
-                {gt`Manage`}
+                {thread.source.hermesHome?.webhook?.phase === "approve" ? gt`Review` : gt`Manage`}
               </Button>
             }
           />

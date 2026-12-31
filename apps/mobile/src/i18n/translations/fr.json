@@ -696,7 +696,6 @@
   "456043a4c789ea52": "Envoyer un rapport de test",
   "c5edb6529137bdec": "Exécuter une fois sur l’hôte P3",
   "eed397c6e1357001": "Saisissez l’adresse HTTPS de cette machine accessible à votre bot.",
-  "dc7def46d8d3039b": "Collez le message dans Grok Bot dans les 15 minutes. Autorisez l’accès supervisé et la routine privée de réponse automatique.",
   "87ff9b937b0a4ba8": "URL du serveur MCP",
   "7d009fba0b1fffbd": "Copier le message de configuration",
   "8884d120ed66f4da": "Collez ceci dans votre bot et autorisez l’accès. Ajoutez un webhook dans Gérer Agent Home pour l’avertir à chaque envoi.",
@@ -8363,5 +8362,16 @@
   "d2686198cd39fd5c": "Saisissez un nom pour le bot.",
   "44d341907571bd4f": "Échec du renommage du fil",
   "ff38d42bcd045a1b": "Impossible de créer la discussion du bot.",
-  "9609af26d1f515ca": "Connectez un bot pour discuter ou recevoir des rapports."
+  "9609af26d1f515ca": "Connectez un bot pour discuter ou recevoir des rapports.",
+  "cbf21a192cdf9f78": "Collez le message une fois dans la discussion privée du bot. Après le test, approuvez cette discussion dans P3.",
+  "a894444ba1913ef0": "En attente d’approbation",
+  "0325345a208bc875": "Actif",
+  "ac96ea66e02257ee": "Test de connexion en cours",
+  "3e8b20d340d517d7": ["Autoriser ", ["host"], " à lire les messages en attente et à y répondre uniquement dans cette discussion ?"],
+  "20cb7d5a0196f6a5": "Cette connexion permet uniquement de lire les messages en attente ici et d’y répondre.",
+  "137c4c5ba13547f1": "En attente de la réponse du bot au test. Aucun message n’a été partagé.",
+  "2bc320020a2860cf": "Approuver cette discussion",
+  "5f9afeda75ee4aa6": "Rechercher les messages en attente",
+  "67d92e327836ab5b": "Relancer le test",
+  "9151d115f6635104": "Bot webhook"
 }

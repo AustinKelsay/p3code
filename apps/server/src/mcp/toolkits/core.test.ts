@@ -2,6 +2,8 @@ import { expect, it } from "@effect/vitest";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Redacted from "effect/Redacted";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -53,6 +55,7 @@ import * as ServerConfig from "../../config.ts";
 import { CodexProviderCapabilities } from "../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
+import { setupRoute } from "../../orchestration-v2/AgentHomeHttp.ts";
 import { makeMessaging, makeReconciler } from "../../orchestration-v2/AgentHome.ts";
 import {
   bindAgentHome,
@@ -218,8 +221,15 @@ const layerCoreSupport = (options: CoreSupportOptions = {}) => {
   );
 };
 
+const decodeNotice = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    body: Schema.Struct({ event: Schema.Literals(["message", "test"]), ticket: Schema.String }),
+  }),
+);
 const decodeInbox = Schema.decodeUnknownEffect(
-  Schema.Struct({ messages: Schema.Array(Schema.Struct({ id: Schema.String })) }),
+  Schema.Struct({
+    messages: Schema.Array(Schema.Struct({ id: Schema.String, text: Schema.String })),
+  }),
 );
 const layerThreadServer = (options: CoreSupportOptions = {}) =>
   McpHttpServer.layerThreadToolkit.pipe(
@@ -373,14 +383,17 @@ it.effect(
       });
       const received: unknown[] = [];
       yield* HttpRouter.serve(
-        HttpRouter.add(
-          "POST",
-          "/hook",
-          Effect.gen(function* () {
-            const request = yield* HttpServerRequest.HttpServerRequest;
-            received.push({ key: request.headers.authorization, body: yield* request.json });
-            return HttpServerResponse.empty({ status: received.length === 1 ? 204 : 503 });
-          }),
+        Layer.merge(
+          setupRoute(messaging),
+          HttpRouter.add(
+            "POST",
+            "/hook",
+            Effect.gen(function* () {
+              const request = yield* HttpServerRequest.HttpServerRequest;
+              received.push({ key: request.headers.authorization, body: yield* request.json });
+              return HttpServerResponse.empty({ status: received.length === 2 ? 503 : 204 });
+            }),
+          ),
         ),
         { disableListenLog: true, disableLogger: true },
       ).pipe(Layer.build);
@@ -500,6 +513,110 @@ it.effect(
         ["user", "What next?"],
         ["user", "Try once"],
       ]);
+
+      // The simulated bot receives only a test ticket until the verified chat is approved.
+      const origin = `http://127.0.0.1:${port}`;
+      const bot = yield* configureMcpHome({
+        threadId,
+        change: { type: "connect", name: "Fixture", watch: true, routine: "webhook" },
+      });
+      if (!("setupCode" in bot)) return yield* Effect.die("No chat setup code");
+      const post = (route: string, body: string, token?: string) =>
+        HttpClient.execute(
+          HttpClientRequest.post(origin + "/api/agent-home/" + route).pipe(
+            HttpClientRequest.bodyText(
+              body,
+              token ? "application/json" : "application/x-www-form-urlencoded",
+            ),
+            HttpClientRequest.setHeader("Authorization", token ? "Bearer " + token : ""),
+          ),
+        ).pipe(
+          Effect.map((response) => ({
+            status: response.status,
+            ok: response.status === 200,
+            json: response.json,
+          })),
+        );
+      const setup = new URLSearchParams({
+        code: Redacted.value(bot.setupCode),
+        url: origin + "/hook",
+        key: "test-only",
+      }).toString();
+      const request = (token: string, body: object) => post("chat", JSON.stringify(body), token);
+      const ticket = (event: "test" | "message") =>
+        decodeNotice(received.at(-1)).pipe(
+          Effect.map(({ body }) => {
+            expect(body.event).toBe(event);
+            return body.ticket;
+          }),
+        );
+      expect((yield* post("setup", setup)).ok).toBe(true);
+      expect((yield* post("setup", setup)).ok).toBe(false);
+      const probe = yield* ticket("test");
+      const hook = (yield* threads.getThreadShell(threadId))!.hermesHome!.webhook!;
+      const approve = {
+        threadId,
+        change: { type: "approve" as const, bindingId: bot.bindingId, webhookId: hook.id },
+      };
+      expect(hook.phase).toBe("checking");
+      expect(yield* configureMcpHome(approve).pipe(Effect.isSuccess)).toBe(false);
+      const ask = {
+        ...message,
+        bindingId: bot.bindingId,
+        webhookId: hook.id,
+        text: "Pending in this chat",
+      };
+      expect((yield* messaging.send(ask)).delivery).toBe("inbox");
+      expect((yield* watch(bot.bindingId)).isError).toBe(true);
+      expect((yield* send(bot.bindingId)).isError).toBe(true);
+      expect((yield* request(probe, { action: "inbox" })).status).toBe(403);
+      expect((yield* request(probe, { action: "verify" })).ok).toBe(true);
+      expect((yield* request(probe, { action: "verify" })).ok).toBe(false);
+      expect((yield* threads.getThreadShell(threadId))?.hermesHome?.webhook?.phase).toBe("approve");
+      yield* configureMcpHome(approve);
+      const token = yield* ticket("message");
+      expect(JSON.stringify(received.at(-1))).not.toContain(ask.text);
+      const readInbox = () => request(token, { action: "inbox" });
+      fencedThread = true;
+      expect((yield* readInbox()).ok).toBe(false);
+      fencedThread = false;
+      const result = yield* readInbox();
+      const entries = yield* decodeInbox(yield* result.json);
+      expect(entries.messages.map((row) => row.text)).toEqual([ask.text]);
+      const reply = { action: "reply", replyTo: entries.messages[0]!.id, text: "Scoped reply" };
+      expect((yield* request(token, { ...reply, replyTo })).ok).toBe(false);
+      expect((yield* request(token, reply)).ok).toBe(true);
+      expect((yield* request(token, reply)).ok).toBe(false);
+      expect((yield* messaging.send({ ...ask, text: "Next" })).delivery).toBe("notified");
+      const next = yield* ticket("message");
+      expect((yield* decodeInbox(yield* (yield* readInbox()).json)).messages).toEqual([]);
+      yield* TestClock.adjust("16 minutes");
+      expect((yield* request(next, { action: "inbox" })).ok).toBe(false);
+      yield* configureMcpHome({ ...approve, change: { ...approve.change, type: "retry" } });
+      const retried = yield* ticket("message");
+      expect((yield* request(retried, { action: "inbox" })).ok).toBe(true);
+      const replacement = yield* configureMcpHome({
+        threadId,
+        change: {
+          type: "setup",
+          bindingId: bot.bindingId,
+          routine: "webhook",
+          previousId: hook.id,
+        },
+      });
+      if (!("setupCode" in replacement)) return yield* Effect.die("No replacement code");
+      const form = new URLSearchParams(setup);
+      form.set("code", Redacted.value(replacement.setupCode));
+      expect((yield* post("setup", form.toString())).ok).toBe(true);
+      const replacementTest = yield* ticket("test");
+      expect((yield* request(retried, { action: "inbox" })).ok).toBe(false);
+      expect(yield* configureMcpHome(approve).pipe(Effect.isSuccess)).toBe(false);
+      yield* disconnect(bot.bindingId);
+      expect((yield* request(replacementTest, { action: "verify" })).ok).toBe(false);
+      expect((yield* request(retried, { action: "inbox" })).ok).toBe(false);
+      const after = yield* threads.getThreadRecords(threadId, ["runs", "messages"]);
+      expect(after.runs).toHaveLength(0);
+      expect(after.messages.filter((row) => row.text === reply.text)).toHaveLength(1);
     }).pipe(
       Effect.provide(
         Layer.merge(McpHttpServer.layerThreadToolkit, McpHttpServer.layerOrchestratorToolkit).pipe(

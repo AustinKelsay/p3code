@@ -222,6 +222,7 @@ const agentDestination = Effect.fn("AgentHome.destination")(function* (input: {
   const home = target.hermesHome;
   if (
     home?.chat !== "mcp" ||
+    home.routine ||
     home.bindingId !== input.bindingId ||
     target.archivedAt ||
     home.instanceId !== target.providerInstanceId
