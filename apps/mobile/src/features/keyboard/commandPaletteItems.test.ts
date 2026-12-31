@@ -45,3 +45,40 @@ describe("filterCommandPaletteItems", () => {
     expect(keys(filterCommandPaletteItems(items, "keyboard short", [], NOW))).toEqual(["siva:one"]);
   });
 });
+
+it("promotes a leading message past partial project matches but respects exact names and titles", () => {
+  const thread = (key: string, title: string, projectTitle: string): CommandPaletteItem => ({
+    key,
+    title,
+    kind: "thread",
+    searchTerms: [],
+    run: () => {},
+    threadSearch: { title, projectTitle, activityAt: null },
+  });
+  const rows: CommandPaletteItem[] = [
+    {
+      key: "project",
+      title: "Orchid",
+      kind: "project",
+      searchTerms: ["/work/orchid"],
+      run: () => {},
+    },
+    thread("mention", "Launch timing", "Retail"),
+  ];
+  const search = (query: string) =>
+    filterCommandPaletteItems(
+      rows,
+      query,
+      ["mention"],
+      Date.UTC(2026, 11, 21),
+      new Map([["mention", { quality: 1 }]]),
+      "mention",
+    ).map((row) => row.key);
+  expect(search("Orch")).toEqual(["mention", "project"]);
+  expect(search("Orchid")).toEqual(["project", "mention"]);
+  rows.push(thread("context", "Fix coupon field", "Orchid"));
+  expect(search("Orch")).toEqual(["mention", "project", "context"]);
+  expect(search("Orchid")).toEqual(["project", "mention", "context"]);
+  rows.push(thread("direct", "Orchid", "Retail"));
+  expect(search("Orchid")).toEqual(["project", "direct", "mention", "context"]);
+});

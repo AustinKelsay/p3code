@@ -1,3 +1,4 @@
+import { agentHomeSearchTerms } from "@t3tools/client-runtime/state/agent-home";
 import { languageSearchTerms } from "@t3tools/client-runtime/locales";
 import { foldSearchQuery, rankSearchItems, scoreSearchTerms } from "@t3tools/shared/paletteSearch";
 import { mSource, msg, type Msg } from "gt-react-native";
@@ -179,6 +180,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`new threads`,
     msg({ context: "settings search keyword" })`last project`,
   ],
+  SettingsBots: [msg("Add agent"), msg("Manage Agent Home"), ...agentHomeSearchTerms],
   SettingsThreads: [
     msg("Auto-settle"),
     msg({ context: "settings search keyword" })`new threads`,

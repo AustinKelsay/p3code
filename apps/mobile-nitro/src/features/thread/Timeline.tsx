@@ -992,7 +992,7 @@ const AssistantMessage = memo(function AssistantMessage(props: {
     <View layout={props.showMeta ? ASSISTANT_OUTER_META : ASSISTANT_OUTER_COMPACT}>
       {isAgentHomeReport(message.projectedItem?.item) ? (
         <Text fontSize={12} fontWeight="medium" color={theme.muted} layout={{ marginBottom: 4 }}>
-          {m(msg("Agent report"))}
+          {message.projectedItem?.item.title ?? m(msg("Agent report"))}
         </Text>
       ) : null}
       {hasText ? (

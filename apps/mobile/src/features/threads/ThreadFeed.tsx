@@ -505,6 +505,7 @@ export interface ThreadFeedHistoryControls {
 }
 
 export interface ThreadFeedProps {
+  readonly botChat?: boolean;
   readonly childThreadInputs?: ThreadFeedDisplay["childThreadInputs"];
   readonly onOpenAgents?: (() => void) | undefined;
   /** The cached messages can be out of date while the thread checks in; they dim until it is current. */
@@ -2268,7 +2269,7 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
     >
       {isAgentHomeReport(message.projectedItem?.item) ? (
         <Text className="mb-1 font-t3-medium text-xs text-foreground-muted">
-          {m(msg("Agent report"))}
+          {message.projectedItem?.item.title ?? m(msg("Agent report"))}
         </Text>
       ) : null}
       {renderedText.trim().length > 0 ? (
@@ -5743,7 +5744,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           >
             <ThreadFeedPlaceholder
               title={gt`No conversation yet`}
-              detail={gt`Ask the agent to inspect the repo, run a command, or continue the active thread.`}
+              detail={
+                props.botChat
+                  ? gt`Send a message to start the conversation.`
+                  : gt`Ask the agent to inspect the repo, run a command, or continue the active thread.`
+              }
               topInset={topContentInset}
               bottomInset={bottomContentInset}
               horizontalPadding={horizontalPadding}

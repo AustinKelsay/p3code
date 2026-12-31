@@ -32,6 +32,8 @@ import {
   OrchestrationSearchThreadsInput,
   OrchestrationThreadSearchMatch,
 } from "@t3tools/contracts/threadSearch";
+import { OrchestratorV2 } from "../../../orchestration-v2/Orchestrator.ts";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
 import * as McpSchema from "effect/ai/McpSchema";
@@ -291,7 +293,46 @@ const SubmitOutputTool = Tool.make("t3_submit_output", {
   .annotate(Tool.Destructive, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const agentDestination = {
+  threadId: ThreadId,
+  bindingId: Schema.String.check(Schema.isUUID()),
+};
+const AgentInboxTool = Tool.make("t3_agent_inbox", {
+  ...commandTool,
+  description:
+    "Watch for unanswered user messages in a P3 Agent Home. Use the exact setup IDs. Each messages entry has a stable id. Pass it to t3_agent_post as replyTo. Reading leaves messages pending.",
+  parameters: Schema.Struct(agentDestination),
+  success: Schema.Struct({
+    messages: Schema.Array(Schema.Struct({ id: Schema.String, text: Schema.String })),
+  }),
+  dependencies: [...commandTool.dependencies, SqlClient.SqlClient],
+})
+  .annotate(Tool.Title, "Read an agent inbox")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
+
+const AgentPostTool = Tool.make("t3_agent_post", {
+  ...commandTool,
+  description:
+    "Send a text or Markdown report to a connected P3 Agent Home without starting a turn. Use only the exact threadId and bindingId from the user's setup message. Requires write access. For each inbox message, set replyTo to its id to mark it answered and prevent duplicate replies.",
+  parameters: Schema.Struct({
+    ...agentDestination,
+    replyTo: Schema.optional(TrimmedNonEmptyString),
+    text: TrimmedNonEmptyString,
+  }),
+  success: Schema.Struct({ delivered: Schema.Literal(true), messageId: Schema.String }),
+  dependencies: [...commandTool.dependencies, OrchestratorV2],
+})
+  .annotate(Tool.Title, "Post an agent report")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
+
 export const ThreadToolkit = Toolkit.make(
+  AgentInboxTool,
+  AgentPostTool,
   ScheduledTaskRunTool,
   ThreadSearchTool,
   ThreadConfigureTool,

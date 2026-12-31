@@ -174,6 +174,7 @@ import { ThreadTerminalScreen } from "../terminal/ThreadTerminalScreen.tsx";
 import { useThreadTerminalMenu } from "../terminal/useThreadTerminalMenu.ts";
 import { openAgentHomeCommandPrompt } from "./agentHomePrompt.ts";
 import { ChildThreadApprovals } from "./ChildThreadApprovals.tsx";
+import { AgentChatComposer } from "./AgentChatComposer.tsx";
 import { Composer, insertComposerCitation, useComposerQuoteLocked } from "./Composer.tsx";
 import { useThreadContentInsets, useTimelineEmbedWidth } from "./embedWidth.ts";
 import { GitOverviewScreen } from "./git/GitOverviewScreen.tsx";
@@ -884,9 +885,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       ? [
           {
             id: "thread-agent-home",
-            title: isAgentHomeThread(shell)
-              ? m(msg("Manage Agent Home"))
-              : m(msg("Set up Agent Home")),
+            title: isAgentHomeThread(shell) ? m(msg("Manage Agent Home")) : m(msg("Add agent")),
             icon: "person.2",
             onPress: () => void openAgentHomeCommandPrompt(shell, m),
           },
@@ -1473,7 +1472,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           activeWorkStartedAt={activeWorkStartedAt}
           hasSubagents={hasSubagents}
           cwd={cwd}
-          canQuoteBase={hasComposer && canOperate}
+          canQuoteBase={hasComposer && canOperate && !shell?.source.hermesHome?.chat}
           openAgents={openAgents}
           contentSidesLeft={contentSides.left}
           contentSidesRight={contentSides.right}
@@ -1544,6 +1543,12 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           >
             <ThreadHandoffCard thread={shell} />
           </View>
+        ) : shell?.source.hermesHome?.chat ? (
+          <AgentChatComposer
+            key={shell.source.hermesHome.bindingId}
+            thread={shell}
+            bottomInset={bottomInset}
+          />
         ) : (
           <Composer
             threadRef={threadRef}
@@ -2264,9 +2269,15 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       {showEmptyPlaceholder ? (
         <ThreadPlaceholder
           title={m(msg("No conversation yet"))}
-          detail={m(
-            msg("Ask the agent to inspect the repo, run a command, or continue the active thread."),
-          )}
+          detail={
+            projection.thread.hermesHome?.chat
+              ? m(msg("Send a message to start the conversation."))
+              : m(
+                  msg(
+                    "Ask the agent to inspect the repo, run a command, or continue the active thread.",
+                  ),
+                )
+          }
           left={contentSidesLeft}
           right={contentSidesRight}
         />

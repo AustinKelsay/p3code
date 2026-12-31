@@ -136,6 +136,9 @@ const PULL_REQUEST_SEARCH = tool(
   "pull-request",
 );
 
+const THREAD_READ = tool(["Read", "Reading", "Read", "a T3 thread"], "thread-read");
+const THREAD_SEND = tool(["Send", "Sending", "Sent", "to a T3 thread"], "thread-send");
+
 const T3_MCP_TOOL_DEFINITIONS = {
   link_pull_request: tool(
     ["Link", "Linking", "Linked", "a pull request"],
@@ -250,8 +253,10 @@ const T3_MCP_TOOL_DEFINITIONS = {
   create_threads: tool(["Create", "Creating", "Created", "T3 threads"], "thread-create"),
   t3_thread_start: tool(["Start", "Starting", "Started", "a T3 thread"], "thread-create"),
   t3_thread_list: tool(["List", "Listing", "Listed", "T3 threads"], "thread-list"),
-  t3_thread_read: tool(["Read", "Reading", "Read", "a T3 thread"], "thread-read"),
-  t3_thread_send: tool(["Send", "Sending", "Sent", "to a T3 thread"], "thread-send"),
+  t3_thread_read: THREAD_READ,
+  t3_thread_send: THREAD_SEND,
+  t3_agent_inbox: THREAD_READ,
+  t3_agent_post: THREAD_SEND,
   t3_thread_wait: tool(["Wait", "Waiting", "Waited", "for a T3 thread"], "thread-wait"),
   t3_workflow_stop: tool(
     ["Stop", "Stopping", "Requested a stop for", "a workflow"],

@@ -65,6 +65,7 @@ import { ProviderModelsScreen } from "./ProviderModelsScreen.tsx";
 import { ProviderScreen } from "./ProviderScreen.tsx";
 import { ProviderSessionsScreen } from "./ProviderSessionsScreen.tsx";
 import { ProvidersScreen } from "./ProvidersScreen.tsx";
+import { BotsScreen } from "./BotsScreen.tsx";
 import { ScheduledTaskBranchScreen, ScheduledTaskThreadScreen } from "./ScheduledTaskPickers.tsx";
 import { ScheduledTaskScreen, ScheduledTasksScreen } from "./ScheduledTasksScreen.tsx";
 import { HomeWidgetsScreen } from "./HomeWidgetsScreen.tsx";
@@ -387,6 +388,12 @@ export function SettingsTab() {
         name="IssueTracker"
         component={StandardIssueTrackerScreen}
         options={{ title: m(msg("Issue tracker")) }}
+      />
+      <SettingsStack.Screen
+        name="Bots"
+        component={BotsScreen}
+        getId={() => "Bots"}
+        options={{ title: m(msg("Bots")) }}
       />
       <SettingsStack.Screen
         name="ScheduledTasks"

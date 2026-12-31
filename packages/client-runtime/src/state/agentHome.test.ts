@@ -1,9 +1,16 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { latestResultCompletedAt } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as Redacted from "effect/Redacted";
 import * as DateTime from "effect/DateTime";
-import { describe, expect, it } from "vite-plus/test";
+import { mSource } from "gt-i18n";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
+  agentHomeMcpUrl,
+  promptAgentHome,
+  type AgentHomePromptUI,
+  agentHomeReportCommand,
+  buildAgentHomeSetupMessage,
   agentHomeHasDuplicateNames,
   agentHomeStatusSummary,
   buildAgentHomeBindCommand,
@@ -63,6 +70,103 @@ const makeThread = (overrides: {
   }) as const;
 
 describe("agentHome client-runtime state", () => {
+  it("waits for a valid setup address before creating and binding a named Grok chat", async () => {
+    const choose = vi.fn<AgentHomePromptUI["choose"]>();
+    const prompt = vi.fn<AgentHomePromptUI["prompt"]>();
+    const create = vi.fn(async () => makeThread({ id: "new-home" }));
+    const configure = vi.fn(async () => ({
+      bindingId: "binding",
+      setupCode: Redacted.make("test-code"),
+    }));
+    const copy = vi.fn();
+    const useExisting = vi.fn();
+    const start = () =>
+      promptAgentHome(
+        { environmentId: envA, project: null, label: "Laptop", useExisting },
+        mSource,
+        null,
+        { choose, prompt, create, configure, alert: vi.fn(), copy, rename: vi.fn() },
+      );
+    start();
+    const options = choose.mock.calls[0]![1];
+    options.find((item) => item.text === "Use existing thread")!.onPress();
+    expect(useExisting).toHaveBeenCalledOnce();
+    const enterName = () => {
+      start();
+      choose.mock.lastCall![1].find((item) => item.text === "Grok Bot")!.onPress();
+      prompt.mock.lastCall![1]("  Chief  ");
+    };
+    enterName();
+    await prompt.mock.lastCall![1]("http://localhost");
+    expect(create).not.toHaveBeenCalled();
+    enterName();
+    expect(create).not.toHaveBeenCalled();
+    await prompt.mock.lastCall![1]("https://example.org");
+    expect(create).toHaveBeenCalledExactlyOnceWith("Chief");
+    expect(configure).toHaveBeenCalledWith("new-home", {
+      type: "connect",
+      name: "Chief",
+      watch: true,
+    });
+    expect(copy).toHaveBeenCalledWith(
+      expect.stringContaining('"threadId":"new-home"'),
+      expect.any(Function),
+    );
+  });
+
+  it("limits the setup message to the server endpoint and the selected report destination", () => {
+    const url = "https://p3.example.org:8443/pair?token=privateToken#secretFragment";
+    expect(agentHomeMcpUrl(url)).toBe("https://p3.example.org:8443/mcp");
+    for (const bad of [
+      "http://p3.example.org",
+      "https://localhost",
+      "https://127.0.0.1",
+      "https://me:pw@p3.example.org",
+      "",
+    ]) {
+      expect(agentHomeMcpUrl(bad)).toBeNull();
+    }
+    const setup = buildAgentHomeSetupMessage({
+      threadId: "thread-one",
+      bindingId: "home-two",
+      url,
+    });
+    expect(setup).toContain("https://p3.example.org:8443/mcp");
+    expect(setup).toContain('t3_agent_post with {"threadId":"thread-one","bindingId":"home-two"');
+    expect(setup).not.toContain("privateToken");
+    expect(setup).toContain("t3_thread_read");
+    expect(setup).toContain("once per messageId");
+    expect(setup).not.toContain("secretFragment");
+    const watch = buildAgentHomeSetupMessage({
+      threadId: "thread-one",
+      bindingId: "home-two",
+      url,
+      watch: true,
+      setupCode: Redacted.make("one-time-code"),
+    });
+    expect(watch).toContain('{"threadId":"thread-one","bindingId":"home-two"}');
+    expect(watch).toContain("t3_agent_inbox");
+    expect(watch).toContain("https://p3.example.org:8443/api/agent-home/setup");
+    expect(watch).toContain("replyTo");
+    expect(watch).toContain("one-time-code");
+    expect(watch).toContain("secure fill");
+    expect(
+      buildAgentHomeSetupMessage({
+        url,
+        threadId: "thread-one",
+        bindingId: "home-two",
+        watch: true,
+      }),
+    ).toBeNull();
+    expect(watch).not.toContain("\n");
+    expect(watch).not.toMatch(/bearer|privateToken|secretFragment/i);
+  });
+
+  it("routes local reports to one binding even on a custom host directory", () => {
+    const command = agentHomeReportCommand("home-two", "/path with spaces");
+    expect(command).toBe("t3 agent post --binding home-two --base-dir '/path with spaces' -");
+    expect(buildAgentHomePostCommand("home-two", "/path with spaces")).toContain("| " + command);
+  });
   it("selects active Agent Homes, filters by environment/project, and sorts stably", () => {
     const activeA = makeThread({
       environmentId: envB,

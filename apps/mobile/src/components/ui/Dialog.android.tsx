@@ -166,6 +166,7 @@ export function Host() {
       inputInitialValue={
         presented.kind === "text-input" ? presented.request.initialValue : undefined
       }
+      secure={presented.kind === "text-input" && presented.request.secure === true}
       inputLabel={presented.kind === "text-input" ? presented.request.label : undefined}
       inputPlaceholder={presented.kind === "text-input" ? presented.request.placeholder : undefined}
       onCancel={handleCancel}
@@ -261,7 +262,12 @@ function DialogPresentation(props: DialogPresentationProps) {
                 value={inputState}
                 selection={inputSelection}
                 textStyle={inputTypography}
-                keyboardOptions={{ imeAction: "done" }}
+                visualTransformation={props.secure ? "password" : "none"}
+                keyboardOptions={
+                  props.secure
+                    ? { imeAction: "done", keyboardType: "password", autoCorrectEnabled: false }
+                    : { imeAction: "done" }
+                }
                 keyboardActions={{
                   onDone: confirm,
                 }}
@@ -322,6 +328,7 @@ interface DialogPresentationProps {
   >;
   readonly inputInitialValue?: string;
   readonly inputLabel?: string;
+  readonly secure?: boolean;
   readonly inputPlaceholder?: string;
   readonly onCancel: () => void;
   readonly onConfirm: (inputValue?: string) => void;

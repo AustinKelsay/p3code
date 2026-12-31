@@ -29,7 +29,7 @@ The bridge streams stdout chunks back over ACP, terminates the child process tre
 ## 2. Bind an Agent Home thread on the host
 
 1. Create a dedicated thread in P3 Code using your OpenClaw provider instance.
-2. Open the thread menu (`...`) or Command Palette and choose **Set up Agent Home...** to copy the ready-to-run host command, or run:
+2. Open the thread menu (`...`) or Command Palette and choose **Add agent → OpenClaw** to copy the ready-to-run host command, or run:
 
 ```sh
 t3 agent bind openclaw \

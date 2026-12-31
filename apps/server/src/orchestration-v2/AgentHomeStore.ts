@@ -50,6 +50,7 @@ const AgentHomeBinding = Schema.Struct({
   projectId: ProjectId,
   instanceId: ProviderInstanceId,
   name: TrimmedNonEmptyString,
+  chat: Schema.optional(Schema.Boolean),
   enabled: Schema.Boolean,
 });
 export type AgentHomeBinding = typeof AgentHomeBinding.Type;
@@ -392,6 +393,7 @@ export const bindAgentHome = Effect.fn("AgentHomeStore.bindAgentHome")(function*
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
   readonly instanceId: ProviderInstanceId;
+  readonly chat?: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -447,6 +449,7 @@ export const bindAgentHome = Effect.fn("AgentHomeStore.bindAgentHome")(function*
         threadId: input.threadId,
         projectId: input.projectId,
         instanceId: input.instanceId,
+        ...(input.chat ? { chat: true } : {}),
         enabled: true,
       };
 
@@ -619,6 +622,34 @@ export const listAgentHomes = Effect.fn("AgentHomeStore.listAgentHomes")(functio
   }
   return results;
 });
+
+export const postBoundAgentReport = Effect.fn("AgentHomeStore.postBoundAgentReport")(
+  function* (input: {
+    readonly stateDir: string;
+    readonly bindingId: string;
+    readonly text: string;
+  }) {
+    const fs = yield* FileSystem.FileSystem;
+    const { bindings } = yield* discoverBindingDirs(input.stateDir);
+    for (const entry of bindings) {
+      const decoded = yield* Effect.result(
+        fs.readFileString(entry.bindingPath).pipe(Effect.flatMap(decodeAgentHomeBinding)),
+      );
+      if (decoded._tag === "Failure") continue;
+      const binding = decoded.success;
+      if (!binding.enabled || binding.id !== input.bindingId) continue;
+      return yield* postAgentHomeReport({
+        homeDir: entry.directory,
+        bindingId: binding.id,
+        channel: binding.threadId,
+        text: input.text,
+      });
+    }
+    return yield* new AgentHomeStoreError({
+      detail: "No matching active Agent Home. Copy the current connection instructions from P3.",
+    });
+  },
+);
 
 export const postAgentHomeReport = Effect.fn("AgentHomeStore.postAgentHomeReport")(
   function* (input: {

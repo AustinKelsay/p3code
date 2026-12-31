@@ -1,4 +1,5 @@
 import {
+  agentHomeSearchTerms,
   canShareAgentHomeThreadWithGuest,
   getAgentHome,
   isAgentHomeThread,
@@ -509,8 +510,8 @@ export function CommandPalette(props: {
         actions.push({
           key: "agentHome",
           kind: "action",
-          title: home ? gt`Manage Agent Home` : gt`Set up Agent Home`,
-          searchTerms: ["agent", "home", "bot", "mailbox", "openclaw", "hermes", "bind"],
+          title: home ? gt`Manage Agent Home` : gt`Add agent`,
+          searchTerms: agentHomeSearchTerms,
           run: () => openAgentHomeCommandPrompt(activeThread, m),
         });
       }

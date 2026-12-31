@@ -1,7 +1,8 @@
 import { graphemePrefixByCodePoints } from "@t3tools/shared/graphemes";
 
 import {
-  type CommandId,
+  CommandId,
+  MessageId,
   type RuntimeRequestId,
   type RunId,
   ThreadId,
@@ -47,6 +48,8 @@ import {
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
+import { OrchestratorV2 } from "../../../orchestration-v2/Orchestrator.ts";
+import { agentReplyPrefix, readAgentInbox } from "../../../orchestration-v2/AgentHome.ts";
 import { ThreadToolkit } from "./tools.ts";
 
 function cutQueuedText(text: string, limit: number) {
@@ -195,7 +198,49 @@ const threadGroupsOn = McpInvocationContext.McpInvocationContext.pipe(
   ),
 );
 
+const agentDestination = Effect.fn("AgentHome.destination")(function* (input: {
+  readonly threadId: ThreadId;
+  readonly bindingId: string;
+}) {
+  const { scope, threads } = yield* readCaller();
+  if (!scope.client || scope.thread || scope.client.linked) {
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "Only a connected external app can access an agent inbox.",
+    });
+  }
+
+  const target = yield* threads.getThreadShell(input.threadId).pipe(Effect.mapError(unavailable));
+  const unavailableHome = () =>
+    new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message:
+        "This Agent Home is unavailable. Check the connection instructions and report permissions in P3.",
+    });
+  if (!target || target.deletedAt !== null) return yield* unavailableHome();
+  yield* assertCanAccessThreadIfConfigured(scope, target);
+  const home = target.hermesHome;
+  if (
+    home?.chat !== "mcp" ||
+    home.bindingId !== input.bindingId ||
+    target.archivedAt ||
+    home.instanceId !== target.providerInstanceId
+  )
+    return yield* unavailableHome();
+  return { target, home, threads, unavailableHome };
+});
 export const layer = McpToolAccess.toLayer(ThreadToolkit, {
+  t3_agent_inbox: McpToolAccess.reads((input) =>
+    Effect.gen(function* () {
+      const { target, home, unavailableHome } = yield* agentDestination(input);
+      if (!home.watch) return yield* unavailableHome();
+      if (home.webhook && !home.webhook.wakeOnly) return { messages: [] };
+      const messages = yield* readAgentInbox(target.id, input.bindingId).pipe(
+        Effect.mapError(unavailable),
+      );
+      return { messages };
+    }),
+  ),
   run_scheduled_task_now: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
@@ -617,6 +662,39 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         }
       }),
     ),
+  ),
+  t3_agent_post: writesThread((input) =>
+    Effect.gen(function* () {
+      const { target, home, threads, unavailableHome } = yield* agentDestination(input);
+      if (input.replyTo !== undefined) {
+        if (!input.replyTo.startsWith(`home:message:${input.bindingId}:`))
+          return yield* unavailableHome();
+        const id = MessageId.make(input.replyTo);
+        const original = yield* threads
+          .getMessagesById(target.id, [id])
+          .pipe(Effect.mapError(unavailable));
+        if (original.get(id)?.role !== "user") return yield* unavailableHome();
+      }
+      const messageId = CommandId.make(
+        input.replyTo
+          ? agentReplyPrefix(input.bindingId) + input.replyTo
+          : `home:report:${input.bindingId}:${yield* newCommandId()}`,
+      );
+      yield* (yield* OrchestratorV2)
+        .dispatch({
+          type: "agent.home",
+          commandId: messageId,
+          bindingId: input.bindingId,
+          chat: "mcp",
+          threadId: target.id,
+          projectId: target.projectId,
+          instanceId: home.instanceId,
+          name: home.name,
+          action: { type: "deliver", text: input.text },
+        })
+        .pipe(Effect.mapError(unavailableHome));
+      return { delivered: true as const, messageId };
+    }),
   ),
   t3_thread_organize: writesThread((input) =>
     Effect.gen(function* () {

@@ -618,7 +618,15 @@ export const sameThreadGroup = (
   b: ThreadGroup | null | undefined,
 ) => a?.id === b?.id && a?.name === b?.name && iconKey(a?.icon) === iconKey(b?.icon);
 
+const AgentHomeWebhook = Schema.Struct({
+  wakeOnly: Schema.optional(Schema.Literal(true)),
+  id: Schema.String.check(Schema.isUUID()),
+  host: TrimmedNonEmptyString,
+});
 export const AgentHome = Schema.Struct({
+  watch: Schema.optional(Schema.Literal(true)),
+  webhook: Schema.optional(AgentHomeWebhook),
+  chat: Schema.optional(Schema.Literals(["mcp", "local"])),
   name: TrimmedNonEmptyString,
   instanceId: ProviderInstanceId,
   deliveredAt: Schema.NullOr(Schema.String),
@@ -4311,9 +4319,10 @@ export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
 // Excluded from dispatchCommand so only the server can send these.
 const OrchestrationV2InternalCommand = Schema.Union([
-  // Only the bot host binds an Agent Home and accepts its mailbox deliveries.
+  // Only server code can bind a Home or deliver a report.
   Schema.Struct({
     type: Schema.Literal("agent.home"),
+    chat: Schema.optional(Schema.Literals(["mcp", "local"])),
     commandId: CommandId,
     bindingId: Schema.optional(Schema.String),
     slot: Schema.optional(Schema.String),
@@ -4322,7 +4331,22 @@ const OrchestrationV2InternalCommand = Schema.Union([
     instanceId: ProviderInstanceId,
     name: TrimmedNonEmptyString,
     action: Schema.Union([
-      Schema.Struct({ type: Schema.Literals(["bind", "unbind"]) }),
+      Schema.Struct({ type: Schema.Literal("bind"), watch: Schema.optional(Schema.Literal(true)) }),
+      Schema.Struct({
+        type: Schema.Literal("unbind"),
+        previousId: Schema.optional(Schema.NullOr(Schema.String)),
+      }),
+      Schema.Struct({
+        type: Schema.Literal("webhook"),
+        webhook: Schema.NullOr(AgentHomeWebhook),
+        previousId: Schema.NullOr(Schema.String),
+      }),
+      Schema.Struct({
+        type: Schema.Literal("send"),
+        text: TrimmedNonEmptyString,
+        webhookId: Schema.NullOr(Schema.String),
+        creationSource: Schema.Literals(["web", "mobile"]),
+      }),
       Schema.Struct({ type: Schema.Literal("deliver"), text: TrimmedNonEmptyString }),
     ]),
   }),

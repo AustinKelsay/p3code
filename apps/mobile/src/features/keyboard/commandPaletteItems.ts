@@ -1,5 +1,4 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { insertLead } from "@t3tools/client-runtime/state/thread-search";
 import {
   foldSearchQuery,
   isMessagePhraseMatch,
@@ -89,6 +88,7 @@ export function filterCommandPaletteItems(
   );
   const wholeNames: CommandPaletteResult[] = [];
   const ranked: CommandPaletteResult[] = [];
+  let hasWholeProjectName = false;
   for (const { group, ranked: entries } of groups) {
     const limit =
       group === "thread"
@@ -111,6 +111,7 @@ export function filterCommandPaletteItems(
         ...(match.contextOnly ? { contextOnly: true } : {}),
       };
       (wholeName ? wholeNames : ranked).push(result);
+      if (group === "project" && isWholeNameMatch(match.quality)) hasWholeProjectName = true;
       remaining -= 1;
     }
   }
@@ -129,16 +130,16 @@ export function filterCommandPaletteItems(
       (phraseKeys.has(key) ? phrases : fromMessages).push({ ...item, fromMessages: true });
     }
   }
-  const lead = ranked.some((item) => item.contextOnly)
-    ? fromMessages.find((item) => item.key === leadKey)
-    : undefined;
+  const contextIndex = ranked.findIndex((item) => item.contextOnly);
+  let leadIndex = contextIndex < 0 ? ranked.length : contextIndex;
+  while (!hasWholeProjectName && leadIndex > 0 && ranked[leadIndex - 1]?.kind === "project") {
+    leadIndex--;
+  }
+  const lead =
+    leadIndex < ranked.length ? fromMessages.find((item) => item.key === leadKey) : undefined;
   if (lead === undefined) return [...wholeNames, ...phrases, ...ranked, ...fromMessages];
-  return [
-    ...wholeNames,
-    ...phrases,
-    ...insertLead(ranked, { ...lead, leads: true }, (item) => item.contextOnly === true),
-    ...fromMessages.filter((item) => item !== lead),
-  ];
+  ranked.splice(leadIndex, 0, { ...lead, leads: true });
+  return [...wholeNames, ...phrases, ...ranked, ...fromMessages.filter((item) => item !== lead)];
 }
 
 export function nextPaletteIndex(index: number, direction: -1 | 1, count: number) {

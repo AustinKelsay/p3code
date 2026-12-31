@@ -574,6 +574,8 @@ export const WS_METHODS = {
   attachmentsCreateUploadUrl: "attachments.createUploadUrl",
   attachmentsDelete: "attachments.delete",
 
+  agentHomeConfigure: "agentHome.configure",
+  agentHomeSend: "agentHome.send",
   mcpAppsCallTool: "mcpApps.callTool",
   mcpAppsToolInfo: "mcpApps.toolInfo",
   mcpAppsReadResource: "mcpApps.readResource",
@@ -2015,6 +2017,62 @@ const WsAttachmentsDeleteRpc = Rpc.make(WS_METHODS.attachmentsDelete, {
   error: EnvironmentAuthorizationError,
 });
 
+export const AgentHomeConfiguration = Schema.Struct({
+  threadId: ThreadId,
+  change: Schema.Union([
+    Schema.Struct({
+      type: Schema.Literal("connect"),
+      name: TrimmedNonEmptyString,
+      watch: Schema.optional(Schema.Literal(true)),
+    }),
+    Schema.Struct({
+      type: Schema.Literal("setup"),
+      bindingId: Schema.String.check(Schema.isUUID()),
+    }),
+    Schema.Struct({
+      type: Schema.Literal("webhook"),
+      bindingId: Schema.String.check(Schema.isUUID()),
+      endpoint: Schema.NullOr(
+        Schema.Struct({
+          url: Schema.RedactedFromValue(TrimmedNonEmptyString),
+          key: Schema.RedactedFromValue(Schema.String),
+        }),
+      ),
+    }),
+    Schema.Struct({
+      type: Schema.Literal("disconnect"),
+      bindingId: Schema.String.check(Schema.isUUID()),
+    }),
+  ]),
+});
+export type AgentHomeConfiguration = typeof AgentHomeConfiguration.Type;
+
+export const AgentHomeSend = Schema.Struct({
+  threadId: ThreadId,
+  bindingId: Schema.String.check(Schema.isUUID()),
+  webhookId: Schema.NullOr(Schema.String),
+  text: TrimmedNonEmptyString,
+  creationSource: Schema.Literals(["web", "mobile"]),
+});
+export type AgentHomeSend = typeof AgentHomeSend.Type;
+const WsAgentHomeSendRpc = Rpc.make(WS_METHODS.agentHomeSend, {
+  payload: AgentHomeSend,
+  success: Schema.Struct({ delivery: Schema.Literals(["inbox", "notified", "unconfirmed"]) }),
+  error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
+});
+
+export const AgentHomeConfigured = Schema.Struct({
+  bindingId: Schema.String,
+  setupCode: Schema.optional(Schema.RedactedFromValue(TrimmedNonEmptyString)),
+});
+export type AgentHomeConfigured = typeof AgentHomeConfigured.Type;
+
+const WsAgentHomeConfigureRpc = Rpc.make(WS_METHODS.agentHomeConfigure, {
+  payload: AgentHomeConfiguration,
+  success: AgentHomeConfigured,
+  error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
+});
+
 const WsMcpAppsCallToolRpc = Rpc.make(WS_METHODS.mcpAppsCallTool, {
   payload: McpAppCallToolInput,
   success: McpAppCallToolResult,
@@ -3008,6 +3066,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsAssetsPersistChatAttachmentsRpc,
   WsAttachmentsCreateUploadUrlRpc,
   WsAttachmentsDeleteRpc,
+  WsAgentHomeConfigureRpc,
+  WsAgentHomeSendRpc,
   WsMcpAppsCallToolRpc,
   WsMcpAppsToolInfoRpc,
   WsMcpAppsReadResourceRpc,

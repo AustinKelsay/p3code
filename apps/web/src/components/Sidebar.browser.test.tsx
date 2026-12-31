@@ -45,7 +45,9 @@ import {
   useServerConfigEnvironmentIds,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
-import { useEnvironmentIdentities } from "../state/environments";
+import { ThreadComposerSlot } from "./chat/AgentChatComposer";
+import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
+import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -1866,4 +1868,86 @@ it("keeps Agents visible while scrolling and remembers collapsed Homes with unre
   await toggle.click();
   await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
   await expect.element(bot).toBeVisible();
+});
+
+it("renames an MCP bot from Agents without starting a provider turn", async () => {
+  using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+  const active = project("studio");
+  const thread = threadShell(active.id, 1);
+  const home = {
+    name: "Grok Bot",
+    instanceId: thread.providerInstanceId,
+    chat: "mcp" as const,
+    watch: true as const,
+    deliveredAt: null,
+    bindingId: "test-binding",
+  };
+  const bot = { ...thread, title: home.name, source: { ...thread.source, hermesHome: home } };
+  const update = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+  vi.mocked(useOrchestrationCommand).mockReturnValue(update);
+  vi.mocked(useProjects).mockReturnValue([active]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([bot]);
+  vi.mocked(useConnectedEnvironmentIds).mockReturnValue([active.environmentId]);
+  vi.mocked(readEnvironmentScope).mockReturnValue(true);
+  vi.mocked(useEnvironmentScope).mockReturnValue(true);
+  stack.defer(() => {
+    for (const fn of [
+      useProjects,
+      useQuietThreadShells,
+      useOrchestrationCommand,
+      useConnectedEnvironmentIds,
+      readEnvironmentScope,
+      useEnvironmentScope,
+    ])
+      vi.mocked(fn).mockRestore();
+  });
+  const ui = (connected: boolean) => (
+    <SidebarProvider>
+      <div className="flex h-96 w-64 flex-col">
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </div>
+      <div className="flex-1 p-4">
+        <ThreadComposerSlot
+          thread={
+            connected
+              ? {
+                  ...bot,
+                  source: {
+                    ...bot.source,
+                    hermesHome: {
+                      ...home,
+                      webhook: { id: "hook", host: "example.com", wakeOnly: true },
+                    },
+                  },
+                }
+              : bot
+          }
+        >
+          Coding composer
+        </ThreadComposerSlot>
+      </div>
+    </SidebarProvider>
+  );
+  await using screen = await render(ui(false));
+  const agents = screen.getByRole("region", { name: "Agents" });
+  await expect.element(agents.getByRole("img", { name: "Automatic replies off" })).toBeVisible();
+  await expect.element(screen.getByRole("textbox", { name: "Message Grok Bot" })).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Coding composer");
+  const button = agents.getByText("Grok Bot").element().closest("button")!;
+  button.focus();
+  await userEvent.keyboard("{F2}");
+  const title = agents.getByRole("textbox", { name: "Thread title" });
+  await expect.element(title).toHaveValue("Grok Bot");
+  await title.fill("Chief");
+  await userEvent.keyboard("{Enter}");
+  expect(update).toHaveBeenCalledWith({
+    environmentId: active.environmentId,
+    input: { threadId: thread.id, title: "Chief" },
+  });
+  await screen.rerender(ui(true));
+  expect(screen.container.textContent).not.toContain("Automatic replies off");
 });

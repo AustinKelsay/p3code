@@ -242,7 +242,7 @@ function triggerAt(
   return trigger !== null && !isInsideMarkdownCode(text, selection.end) ? trigger : null;
 }
 
-function RoundButton(props: {
+export function RoundButton(props: {
   readonly icon: string;
   readonly title: string;
   readonly onPress: () => void;
@@ -361,7 +361,10 @@ function SendButton(props: {
 }
 
 /** apps/mobile's surface: untinted glass on iOS; elevated card surface + border on Android. */
-function ComposerSurface(props: { readonly radius: number; readonly children: React.ReactNode }) {
+export function ComposerSurface(props: {
+  readonly radius: number;
+  readonly children: React.ReactNode;
+}) {
   const theme = useTheme();
   return (
     <View
@@ -599,6 +602,66 @@ export function insertComposerCitation(ref: ScopedThreadRef, citation: Assistant
   return true;
 }
 
+export function useComposerChrome(bottomInset: number) {
+  const sides = useThreadContentInsets();
+  const splitExpanded = useIsSplitExpanded();
+  const barLine = useBarLineBeside();
+  const chromePosture = useIOSChromePosture();
+  const usesLargeControls =
+    Platform.OS === "ios" && usesLargeIOSComposerControls(chromePosture, splitExpanded);
+  // apps/mobile's useComposerChrome: 9 pt around the large row, 2 pt above and below the regular one.
+  const minHeight = usesLargeControls ? 62 : 48;
+  const rowPadding = usesLargeControls ? 9 : 0;
+  const rowPaddingVertical = usesLargeControls ? 9 : 2;
+  const pillRadius = minHeight / 2;
+  // Matches apps/mobile's ComposerSurface: align large controls with iPad/Duo portrait sidebar picker.
+  const duoPortraitOffset = chromePosture === "duo-unfolded-portrait" ? -3 : 0;
+  const composerBottom =
+    Platform.OS === "ios"
+      ? Math.max(
+          0,
+          (usesLargeControls
+            ? Math.max(bottomInset, 12) + 2
+            : // apps/mobile's COMPOSER_BOTTOM_GUTTER. The folded Duo's native inset still drops the resting
+              // composer level with its rail, so there this only shows above the keyboard.
+              Math.max(bottomInset, 12) +
+              (chromePosture === "phone" || chromePosture === "duo-folded" ? 6 : 0)) +
+            duoPortraitOffset,
+        )
+      : barLine !== undefined
+        ? // Level with the tab bar at the bottom of the split's sidebar: both 48 dp tall around one center.
+          barLine + 2
+        : bottomInset + 8;
+  const outerLayout = useMemo(
+    () => ({
+      position: "absolute" as const,
+      left: sides.left + 12,
+      right: sides.right + 12,
+      bottom: composerBottom,
+      gap: 6,
+    }),
+    [sides.left, sides.right, composerBottom],
+  );
+  const pillContainerLayout = useMemo(
+    () => ({
+      minHeight,
+      paddingLeft: rowPadding,
+      paddingRight: rowPadding,
+      paddingTop: rowPaddingVertical,
+      paddingBottom: rowPaddingVertical,
+    }),
+    [minHeight, rowPadding, rowPaddingVertical],
+  );
+  return {
+    splitExpanded,
+    usesLargeControls,
+    rowPadding,
+    pillRadius,
+    outerLayout,
+    pillContainerLayout,
+  };
+}
+
 /** The thread's glass composer: a growing multi-line draft, dictation and send. */
 export const Composer = memo(function Composer(props: {
   readonly threadRef: ScopedThreadRef;
@@ -638,35 +701,14 @@ export const Composer = memo(function Composer(props: {
   const theme = useTheme();
   const { uiFonts } = useAppearanceTypography();
   const m = useMessages();
-  const sides = useThreadContentInsets();
-  const splitExpanded = useIsSplitExpanded();
-  const barLine = useBarLineBeside();
-  const chromePosture = useIOSChromePosture();
-  const usesLargeControls =
-    Platform.OS === "ios" && usesLargeIOSComposerControls(chromePosture, splitExpanded);
-  // apps/mobile's useComposerChrome: 9 pt around the large row, 2 pt above and below the regular one.
-  const minHeight = usesLargeControls ? 62 : 48;
-  const rowPadding = usesLargeControls ? 9 : 0;
-  const rowPaddingVertical = usesLargeControls ? 9 : 2;
-  const pillRadius = minHeight / 2;
-  // Matches apps/mobile's ComposerSurface: align large controls with iPad/Duo portrait sidebar picker.
-  const duoPortraitOffset = chromePosture === "duo-unfolded-portrait" ? -3 : 0;
-  const composerBottom =
-    Platform.OS === "ios"
-      ? Math.max(
-          0,
-          (usesLargeControls
-            ? Math.max(props.bottomInset, 12) + 2
-            : // apps/mobile's COMPOSER_BOTTOM_GUTTER. The folded Duo's native inset still drops the resting
-              // composer level with its rail, so there this only shows above the keyboard.
-              Math.max(props.bottomInset, 12) +
-              (chromePosture === "phone" || chromePosture === "duo-folded" ? 6 : 0)) +
-            duoPortraitOffset,
-        )
-      : barLine !== undefined
-        ? // Level with the tab bar at the bottom of the split's sidebar: both 48 dp tall around one center.
-          barLine + 2
-        : props.bottomInset + 8;
+  const {
+    splitExpanded,
+    usesLargeControls,
+    rowPadding,
+    pillRadius,
+    outerLayout,
+    pillContainerLayout,
+  } = useComposerChrome(props.bottomInset);
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const editor = useRef<ComposerEditorHandle | null>(null);
   const pillRow = useRef<ViewRef | null>(null);
@@ -1860,26 +1902,6 @@ export const Composer = memo(function Composer(props: {
         />
       )}
     </>
-  );
-  const outerLayout = useMemo(
-    () => ({
-      position: "absolute" as const,
-      left: sides.left + 12,
-      right: sides.right + 12,
-      bottom: composerBottom,
-      gap: 6,
-    }),
-    [sides.left, sides.right, composerBottom],
-  );
-  const pillContainerLayout = useMemo(
-    () => ({
-      minHeight,
-      paddingLeft: rowPadding,
-      paddingRight: rowPadding,
-      paddingTop: rowPaddingVertical,
-      paddingBottom: rowPaddingVertical,
-    }),
-    [minHeight, rowPadding, rowPaddingVertical],
   );
   const hasCompactAttachments = attachments.length > 0 || compactControl !== null;
   const textLayout = useMemo(

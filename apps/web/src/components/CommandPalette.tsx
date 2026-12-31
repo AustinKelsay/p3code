@@ -1,4 +1,5 @@
 import {
+  agentHomeSearchTerms,
   canShareAgentHomeThreadWithGuest,
   isAgentHomeThread,
 } from "@t3tools/client-runtime/state/agent-home";
@@ -1819,8 +1820,8 @@ function OpenCommandPaletteDialog(props: {
     actionItems.push({
       kind: "action",
       value: "action:agent-home",
-      searchTerms: ["agent", "home", "bot", "mailbox", "openclaw", "hermes", "bind"],
-      title: bound ? gt`Manage Agent Home` : gt`Set up Agent Home`,
+      searchTerms: agentHomeSearchTerms,
+      title: bound ? gt`Manage Agent Home` : gt`Add agent`,
       icon: <BotIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         openAgentHomeDialog(threadRef);
