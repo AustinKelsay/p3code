@@ -64,6 +64,7 @@ import {
 } from "../../orchestration-v2/AgentHomeStore.ts";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import {
+  OrchestratorV2,
   OrchestratorCommandRejectedError,
   OrchestratorDispatchError,
   OrchestratorProjectionError,
@@ -263,6 +264,7 @@ it.effect(
       const secrets = yield* ServerSecretStore.make;
       let fencedThread = false;
       let beforeFence: Effect.Effect<void> = Effect.void;
+      let afterApproval: Effect.Effect<void> = Effect.void;
       const messaging = yield* makeMessaging({
         resolveThreadFence: () => {
           const run = beforeFence;
@@ -272,7 +274,20 @@ it.effect(
             reason: fencedThread ? "thread" : "open",
           } as const);
         },
-      }).pipe(Effect.provideService(ServerSecretStore.ServerSecretStore, secrets));
+      }).pipe(
+        Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
+        Effect.updateService(OrchestratorV2, (live) => ({
+          ...live,
+          dispatch: (command) => {
+            const result = live.dispatch(command);
+            return command.type === "agent.home" &&
+              command.action.type === "webhook" &&
+              command.action.webhook?.phase === "active"
+              ? Effect.tap(result, () => afterApproval)
+              : result;
+          },
+        })),
+      );
       const configureMcpHome = messaging.configure;
       const first = yield* bindAgentHome({
         stateDir,
@@ -580,22 +595,34 @@ it.effect(
       expect((yield* request(probe, { action: "verify" })).ok).toBe(true);
       expect((yield* request(probe, { action: "verify" })).ok).toBe(false);
       expect((yield* threads.getThreadShell(threadId))?.hermesHome?.webhook?.phase).toBe("approve");
-      // Approval drains the first message after send has read the shell but before it commits.
+      // One send reads the old shell. Another commits between approval and its inbox scan.
+      afterApproval = messaging
+        .send({ ...ask, text: "After approval" })
+        .pipe(Effect.orDie, Effect.asVoid);
       beforeFence = configureMcpHome(approve).pipe(Effect.orDie, Effect.asVoid);
       const count = received.length;
       expect((yield* messaging.send({ ...ask, text: "During approval" })).delivery).toBe(
         "notified",
       );
-      expect(received).toHaveLength(count + 2);
-      const token = (yield* decodeNotice(received[count])).body.ticket;
-      expect(JSON.stringify(received.at(-1))).not.toContain(ask.text);
+      expect(received).toHaveLength(count + 3);
+      for (const [index, expected] of ["After approval", ask.text, "During approval"].entries()) {
+        const notice = received[count + index];
+        expect(notice).toEqual({
+          key: "Bearer test-only",
+          body: { event: "message", ticket: expect.any(String) },
+        });
+        const { body } = yield* decodeNotice(notice);
+        const response = yield* request(body.ticket, { action: "inbox" });
+        const batch = yield* decodeInbox(yield* response.json);
+        expect(batch.messages.map((row) => row.text)).toEqual([expected]);
+      }
+      const token = (yield* decodeNotice(received[count + 1])).body.ticket;
       const readInbox = () => request(token, { action: "inbox" });
       fencedThread = true;
       expect((yield* readInbox()).ok).toBe(false);
       fencedThread = false;
       const result = yield* readInbox();
       const entries = yield* decodeInbox(yield* result.json);
-      expect(entries.messages.map((row) => row.text)).toEqual([ask.text]);
       const reply = { action: "reply", replyTo: entries.messages[0]!.id, text: "Scoped reply" };
       expect((yield* request(token, { ...reply, replyTo })).ok).toBe(false);
       expect((yield* request(token, reply)).ok).toBe(true);

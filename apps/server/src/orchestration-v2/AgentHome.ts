@@ -41,13 +41,22 @@ export const agentReplyPrefix = (bindingId: string) => `home:report:${bindingId}
 export const readAgentInbox = Effect.fn("AgentHome.readInbox")(function* (
   threadId: ThreadId,
   bindingId: string,
+  beforeSequence?: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const cutoff =
+    beforeSequence === undefined
+      ? sql``
+      : sql`AND EXISTS (
+    SELECT 1 FROM orchestration_command_receipts sent
+    WHERE sent.command_id = m.message_id AND sent.result_sequence < ${beforeSequence}
+  )`;
   return yield* sql<{ readonly id: string; readonly text: string }>`
     SELECT m.message_id AS id, json_extract(m.payload_json, '$.text') AS text
     FROM orchestration_v2_projection_messages m
     WHERE m.thread_id = ${threadId} AND m.role = 'user'
       AND m.message_id GLOB ${`home:message:${bindingId}:*`}
+      ${cutoff}
       AND NOT EXISTS (
         SELECT 1 FROM orchestration_v2_projection_messages reply
         WHERE reply.thread_id = m.thread_id
@@ -100,8 +109,8 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
     }
   >();
   const receipts = new Map<string, Receipt>();
-  const inbox = (target: Destination) =>
-    readAgentInbox(target.threadId, target.bindingId).pipe(
+  const inbox = (target: Destination, beforeSequence?: number) =>
+    readAgentInbox(target.threadId, target.bindingId, beforeSequence).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.mapError(failed),
     );
@@ -189,8 +198,10 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
       const target = { threadId, bindingId };
       if (change.type === "approve") {
         if (hook.phase !== "approve") return yield* failed();
-        yield* advance(target, hook.id, "active");
-        yield* wake(target, { ...hook, phase: "active" });
+        // Sends committed after approval already notify the routine individually.
+        const approval = yield* advance(target, hook.id, "active");
+        if (!approval.replayed)
+          yield* wake(target, { ...hook, phase: "active" }, approval.sequence);
       } else {
         if (hook.phase === "approve" || !(yield* wake(target, hook))) return yield* failed();
       }
@@ -419,10 +430,10 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
     return response.status >= 200 && response.status < 300;
   });
   const wake = Effect.fn("AgentHome.wake")(
-    function* (target: Destination, hook: Hook) {
+    function* (target: Destination, hook: Hook, beforeSequence?: number) {
       const pending = new Set<string>();
       if (hook.phase === "active") {
-        for (const row of yield* inbox(target)) pending.add(row.id);
+        for (const row of yield* inbox(target, beforeSequence)) pending.add(row.id);
         if (pending.size === 0) return true;
       }
       const messageId = yield* random.uuidV4();
@@ -479,7 +490,7 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
   ) {
     const { hook, ...common } = yield* current(target, webhookId);
     if (hook.phase !== (phase === "approve" ? "checking" : "approve")) return yield* failed();
-    yield* orchestrator
+    return yield* orchestrator
       .dispatch({
         ...common,
         commandId: CommandId.make(`home:${phase}:${hook.id}`),
