@@ -20151,7 +20151,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return yield* refuseHome("Home thread project does not match binding");
         }
         if (action.type !== "unbind") {
-          if (thread.archivedAt) return yield* refuseHome("Home thread is archived");
+          if (thread.archivedAt && !(action.type === "webhook" && action.webhook === null))
+            return yield* refuseHome("Home thread is archived");
           if (thread.providerInstanceId !== instanceId) {
             return yield* refuseHome("Home thread provider does not match binding");
           }
@@ -20261,7 +20262,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ordinal: yield* nextTurnItemOrdinal({ thread }),
             },
           });
-          break;
+          if (!action.claimedThrough) break;
         }
         // Apply both changes in one dispatch so a refused connection never changes the thread's mode.
         const supervise = action.type === "bind" && action.watch && command.chat === "mcp";
@@ -20300,6 +20301,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const workspaceAccess = routine === "workspace" || thread.hermesHome?.workspaceAccess;
         const webhook = action.type === "webhook" ? action.webhook : thread.hermesHome?.webhook;
         const previous = thread.hermesHome?.waiting;
+        const claimedThrough =
+          action.type === "activity"
+            ? action.claimedThrough
+            : action.type === "webhook"
+              ? undefined
+              : previous?.claimedThrough;
         const answered =
           action.type === "deliver" &&
           command.commandId.startsWith(`home:report:${effectiveBindingId}:reply:`);
@@ -20328,7 +20335,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     ? DateTime.formatIso(now)
                     : (thread.hermesHome?.deliveredAt ?? null),
                 ...(webhook?.workspaceClient && count > 0
-                  ? { waiting: { since: previous?.since ?? DateTime.formatIso(now), count } }
+                  ? {
+                      waiting: {
+                        since: previous?.since ?? DateTime.formatIso(now),
+                        count,
+                        claimedThrough,
+                      },
+                    }
                   : {}),
                 ...(effectiveBindingId !== undefined ? { bindingId: effectiveBindingId } : {}),
                 ...(effectiveSlot !== undefined ? { slot: effectiveSlot } : {}),

@@ -46,6 +46,7 @@ export const readAgentInbox = Effect.fn("AgentHome.readInbox")(function* (
   threadId: ThreadId,
   bindingId: string,
   beforeSequence?: number,
+  claimedThrough?: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const cutoff =
@@ -61,12 +62,20 @@ export const readAgentInbox = Effect.fn("AgentHome.readInbox")(function* (
     WHERE m.thread_id = ${threadId} AND m.role = 'user'
       AND m.message_id GLOB ${`home:message:${bindingId}:*`}
       ${cutoff}
+      ${
+        claimedThrough
+          ? sql`AND m.rowid > (
+        SELECT rowid FROM orchestration_v2_projection_messages
+        WHERE thread_id = ${threadId} AND message_id = ${claimedThrough}
+      )`
+          : sql``
+      }
       AND NOT EXISTS (
         SELECT 1 FROM orchestration_v2_projection_messages reply
         WHERE reply.thread_id = m.thread_id
           AND reply.message_id = ${agentReplyPrefix(bindingId)} || m.message_id
       )
-    ORDER BY m.created_at, m.rowid
+    ORDER BY m.rowid
   `;
 });
 
@@ -93,7 +102,7 @@ type Activity = {
   bindingId: string;
   sessionId: string;
   conversation: string;
-  record: (name: string, id?: string) => Effect.Effect<void>;
+  record: (name: string) => Effect.Effect<void>;
 };
 export class BotPairings extends Context.Service<
   BotPairings,
@@ -250,7 +259,19 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
         )
           return { bindingId, delivery: "unconfirmed" as const };
       } else {
-        if (hook.workspaceClient) release(bindingId);
+        if (hook.workspaceClient) {
+          yield* orchestrator
+            .dispatch({
+              ...common,
+              bindingId,
+              name: home.name,
+              instanceId: home.instanceId,
+              commandId: CommandId.make(`home:retry:${yield* random.uuidV4()}`),
+              action: { type: "webhook", webhook: hook, previousId: hook.id },
+            })
+            .pipe(Effect.mapError(failed));
+          release(bindingId);
+        }
         if (hook.phase === "approve" || !(yield* wake(target, hook))) return yield* failed();
       }
       return { bindingId };

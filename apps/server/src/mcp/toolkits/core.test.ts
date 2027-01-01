@@ -59,6 +59,7 @@ import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import { setupRoute } from "../../orchestration-v2/AgentHomeHttp.ts";
 import {
+  BotPairings,
   botPairingsLayer,
   makeMessaging,
   makeReconciler,
@@ -850,6 +851,24 @@ it.effect(
         ["t3_thread_list", {}],
         ["t3_thread_list", {}],
       ]);
+      yield* messaging.send(askWorkspace);
+      const pickedUp = yield* watch(workspace.bindingId);
+      expect(pickedUp.structuredContent).toMatchObject({ messages: [{ text: askWorkspace.text }] });
+      // After restart the server has no in-memory activity, only the projected thread.
+      (yield* BotPairings).activity.clear();
+      expect((yield* watch(workspace.bindingId)).structuredContent).toEqual({ messages: [] });
+      yield* configureMcpHome({
+        threadId,
+        change: { type: "retry", bindingId: workspace.bindingId, webhookId: active.id },
+      });
+      expect((yield* watch(workspace.bindingId)).structuredContent).toEqual(
+        pickedUp.structuredContent,
+      );
+      yield* threads.dispatch({
+        type: "thread.archive",
+        threadId,
+        commandId: CommandId.make("archive-bot"),
+      });
       yield* Deferred.succeed(invalidated, undefined);
       yield* TestClock.adjust(0);
       expect((yield* threads.getThreadShell(threadId))?.hermesHome?.webhook).toBeUndefined();

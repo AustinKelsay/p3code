@@ -1141,15 +1141,22 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       const cwd = yield* fs.realPath(project.workspaceRoot).pipe(Effect.mapError(unavailable));
       const paths = yield* Path.Path;
       const target = paths.join(cwd, path);
-      const hidden = new Set<string>();
-      for (const other of all) {
-        if (other.id === project.id || !(yield* isProjectFencedIfConfigured(other.id))) continue;
-        const root = yield* fs
-          .realPath(other.workspaceRoot)
-          .pipe(Effect.orElseSucceed(() => paths.resolve(other.workspaceRoot)));
-        if (target === root || target.startsWith(root + paths.sep)) return yield* unavailable();
-        if (paths.dirname(root) === target) hidden.add(paths.basename(root));
-      }
+      const checkRoots = Effect.gen(function* () {
+        const { projects: roots } = yield* projects.snapshot.pipe(Effect.mapError(unavailable));
+        if (!roots.some((p) => p.id === project.id && p.workspaceRoot === project.workspaceRoot))
+          return yield* unavailable();
+        const hidden = new Set<string>();
+        for (const other of roots) {
+          if (other.id === project.id || !(yield* isProjectFencedIfConfigured(other.id))) continue;
+          const root = yield* fs
+            .realPath(other.workspaceRoot)
+            .pipe(Effect.orElseSucceed(() => paths.resolve(other.workspaceRoot)));
+          if (target === root || target.startsWith(root + paths.sep)) return yield* unavailable();
+          if (paths.dirname(root) === target) hidden.add(paths.basename(root));
+        }
+        return hidden;
+      });
+      yield* checkRoots;
       // Resolve against a committed Git tree. Never open a working file or dereference a symlink.
       const git = yield* GitVcsDriver.GitVcsDriver;
       const run = Effect.fn("mcp.projectFiles.git")(function* (args: string[]) {
@@ -1179,6 +1186,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       if (!entry) return yield* unavailable();
       if (entry.directory) {
         const items = yield* directory(entry.oid);
+        const hidden = yield* checkRoots;
         yield* checkAccess;
         return {
           entries: items
@@ -1187,6 +1195,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         };
       }
       const text = yield* run(["cat-file", "blob", entry.oid]);
+      yield* checkRoots;
       yield* checkAccess;
       if (text.includes("\0")) return yield* unavailable();
       return { text };

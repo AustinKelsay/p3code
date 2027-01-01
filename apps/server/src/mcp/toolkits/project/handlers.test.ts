@@ -2,7 +2,14 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, EventId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  EnvironmentId,
+  EventId,
+  ProjectId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -870,10 +877,19 @@ it.effect(
       yield* fs.makeDirectory(root);
       const threadId = ThreadId.make("thread:workspace");
       const bot = liveThreadShell(threadId);
+      const inner = ProjectId.make("inner");
+      let checks = 0;
+      const fencing = yield* FencingService.FencingService.pipe(
+        Effect.provide(FencingService.FencingService.layerTest()),
+      );
       const { projectId, call, built } = yield* clientLaunchHarness({
         runtimeModeCeiling: "full-access",
         workspaceRoot: root,
         launched: [],
+        fencing: Layer.succeed(FencingService.FencingService, {
+          ...fencing,
+          isProjectFenced: (id) => Effect.sync(() => id === inner && ++checks > 1),
+        }),
         wrapThreads: (real) => ({
           ...real,
           getThreadShell: (id) =>
@@ -896,12 +912,14 @@ it.effect(
         }),
       });
       const git = yield* GitVcsDriver.GitVcsDriver.pipe(Effect.provideContext(built));
+      yield* fs.makeDirectory(root + "/private");
+      yield* fs.writeFileString(root + "/private/hidden.txt", "hidden");
       yield* fs.writeFileString(root + "/note.txt", "committed");
       yield* fs.writeFileString(root + "/ignored.txt", "private");
       yield* Effect.promise(() => NodeFSP.symlink("ignored.txt", root + "/link"));
       for (const args of [
         ["init", "-b", "main"],
-        ["add", "nested/note.txt", "nested/link"],
+        ["add", "nested/note.txt", "nested/link", "nested/private"],
         ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "init"],
       ])
         yield* git.execute({ operation: "test.setupRepo", cwd: repo, args });
@@ -910,7 +928,7 @@ it.effect(
         call("t3_project_files", { threadId: id, projectId, ...(path ? { path } : {}) }).pipe(
           Effect.map((rows) => rows.at(-1)?.result),
         );
-      expect(yield* read()).toEqual({ entries: ["note.txt"] });
+      expect(yield* read()).toEqual({ entries: ["note.txt", "private/"] });
       expect(yield* read("note.txt")).toEqual({ text: "committed" });
       for (const path of [
         "../note.txt",
@@ -922,6 +940,16 @@ it.effect(
       ])
         expect(yield* read(path)).not.toHaveProperty("text");
       expect(yield* read("note.txt", ThreadId.make("other"))).not.toHaveProperty("text");
+      const projects = yield* Project.ProjectService.pipe(Effect.provideContext(built));
+      yield* projects.create({
+        commandId: CommandId.make("seed-private"),
+        projectId: inner,
+        title: "Private",
+        workspaceRoot: root + "/private",
+      });
+      expect(yield* read("private/hidden.txt")).not.toHaveProperty("text");
+      checks = 0;
+      expect(yield* read()).toEqual({ entries: ["note.txt"] });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

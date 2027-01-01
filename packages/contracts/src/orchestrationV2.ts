@@ -629,7 +629,13 @@ const AgentHomeWebhook = Schema.Struct({
 });
 export const AgentHome = Schema.Struct({
   workspaceAccess: Schema.optional(Schema.Literal(true)),
-  waiting: Schema.optional(Schema.Struct({ since: Schema.String, count: NonNegativeInt })),
+  waiting: Schema.optional(
+    Schema.Struct({
+      since: Schema.String,
+      count: NonNegativeInt,
+      claimedThrough: Schema.optional(Schema.String),
+    }),
+  ),
   routine: Schema.optional(BotRoutine),
   watch: Schema.optional(Schema.Literal(true)),
   webhook: Schema.optional(AgentHomeWebhook),
@@ -4360,6 +4366,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
       }),
       Schema.Struct({
         type: Schema.Literal("activity"),
+        claimedThrough: Schema.optional(Schema.String),
         webhookId: Schema.String,
         toolName: TrimmedNonEmptyString,
       }),

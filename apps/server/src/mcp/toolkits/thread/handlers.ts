@@ -273,12 +273,15 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       if (home.webhook && !home.webhook.wakeOnly) return { messages: [] };
       const { activity } = yield* BotPairings;
       const hook = home.webhook;
-      // A reply may finish between querying pending messages and handing them to the next wake.
-      const busy = new Set(activity.keys());
-      const messages = (yield* readAgentInbox(target.id, input.bindingId).pipe(
-        Effect.mapError(unavailable),
-      )).filter((row) => !busy.has(row.id) && !activity.has(row.id));
+      const messages = yield* readAgentInbox(
+        target.id,
+        input.bindingId,
+        undefined,
+        home.waiting?.claimedThrough,
+      ).pipe(Effect.mapError(unavailable));
       const latest = messages.at(-1);
+      if (latest && (yield* agentDestination(input)).home.webhook?.id !== hook?.id)
+        return yield* unavailableHome();
       if (hook?.workspaceClient && latest) {
         const orchestrator = yield* OrchestratorV2;
         const random = yield* SecureRandom.SecureRandom;
@@ -286,7 +289,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         const conversation =
           Option.getOrUndefined(client)?.requestMetadata?.["gen_ai.conversation.id"];
         const record = Effect.fn("AgentHome.record")(
-          function* (toolName: string, id?: string) {
+          function* (toolName: string, claimedThrough?: string) {
             const current = yield* orchestrator.getThreadShell(input.threadId);
             if (
               current?.hermesHome?.webhook?.id !== hook.id ||
@@ -296,20 +299,21 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               return;
             yield* orchestrator.dispatch({
               type: "agent.home",
-              commandId: CommandId.make(id ?? `home:activity:${yield* random.uuidV4()}`),
+              commandId: CommandId.make(`home:activity:${yield* random.uuidV4()}`),
               ...input,
               chat: "mcp",
               projectId: current.projectId,
               instanceId: home.instanceId,
               name: home.name,
-              action: { type: "activity", webhookId: hook.id, toolName },
+              action: { type: "activity", webhookId: hook.id, toolName, claimedThrough },
             });
           },
           (effect) => Effect.ignore(effect),
         );
-        yield* record("t3_agent_inbox", `home:read:${latest.id}`);
+        yield* record("t3_agent_inbox", latest.id);
         const check = yield* agentDestination(input);
-        if (check.home.webhook?.id !== hook.id) return yield* unavailableHome();
+        if (check.home.webhook?.id !== hook.id || check.home.waiting?.claimedThrough !== latest.id)
+          return yield* unavailableHome();
         for (const row of messages)
           activity.set(row.id, {
             bindingId: input.bindingId,
@@ -317,10 +321,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
             conversation: typeof conversation === "string" ? conversation : "",
             record,
           });
-        return { messages };
       }
-      if (messages.length && (yield* agentDestination(input)).home.webhook?.id !== hook?.id)
-        return yield* unavailableHome();
       return { messages };
     }).pipe(inboxReads.withPermits(1)),
   ),
