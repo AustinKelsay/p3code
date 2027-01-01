@@ -1,4 +1,8 @@
 {
+  "a5b1daec81246cc7": "Mit Arbeitsbereich verbinden",
+  "698837eb19b31742": "Grok kann in nicht geschützten Projekten und Threads arbeiten. Verwalte die gemeinsame Anmeldung unter „Freigabe und Zugriff“.",
+  "3adcfe0fb954ff35": "In einen privaten Grok-Chat einfügen und die P3-Anmeldung bestätigen. Alle deine Grok-Bots können den gewährten Zugriff auf nicht geschützte Inhalte nutzen.",
+  "144d82ced19dd7f6": ["Warten auf ", ["name"], " · ", ["seconds"], " s"],
   "50b334d6f70f8d11": "Originalaudio",
   "e5b62c3f63ffccc9": "Wenn das Modell Audio unterstützt, wird die Aufnahme angehängt statt transkribiert.",
   "a412efdadf33bfca": "Dieses Modell unterstützt Audio. Du kannst Originalaudio in den Spracheinstellungen aktivieren.",

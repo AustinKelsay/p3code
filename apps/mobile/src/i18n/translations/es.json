@@ -1,4 +1,8 @@
 {
+  "a5b1daec81246cc7": "Conectar al espacio de trabajo",
+  "698837eb19b31742": "Grok puede trabajar en proyectos e hilos sin protección. Gestiona el inicio de sesión compartido en Compartir y acceso.",
+  "3adcfe0fb954ff35": "Pega el mensaje en un chat privado de Grok y aprueba el inicio de sesión en P3. Todos tus bots de Grok podrán usar el acceso concedido al trabajo sin protección.",
+  "144d82ced19dd7f6": ["Esperando a ", ["name"], " · ", ["seconds"], " s"],
   "50b334d6f70f8d11": "Audio original",
   "e5b62c3f63ffccc9": "Adjunta la grabación sin transcribirla cuando el modelo admita audio.",
   "a412efdadf33bfca": "Este modelo admite audio. Puedes activar el audio original en los ajustes de voz.",

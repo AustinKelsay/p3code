@@ -7,7 +7,7 @@ import {
 import { agentChat, botDraft } from "@t3tools/client-runtime/state/agent-home";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { useMessages, useGT } from "gt-react";
+import { useMessages } from "gt-react";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { useHasSoftwareKeyboard, useSoftwareKeyboardOpen } from "~/hooks/useSoftwareKeyboardOpen";
 import { primaryServerKeybindingsAtom } from "~/state/server";
@@ -61,7 +61,6 @@ function AgentChatComposer({
   editorRef: React.RefObject<ComposerPromptEditorHandle | null> | undefined;
   getShortcutContext: ChatComposerProps["getShortcutContext"] | undefined;
 }) {
-  const gt = useGT();
   const chat = agentChat(thread, useMessages());
   const command = mcpAppEnvironment.sendAgentMessage;
   const allowed = useAtomValue(command.permissionAtom(thread.environmentId));
@@ -72,13 +71,14 @@ function AgentChatComposer({
   const hasSoftwareKeyboard = useHasSoftwareKeyboard();
   const localEditorRef = useRef<ComposerPromptEditorHandle>(null);
   const editor = editorRef ?? localEditorRef;
-  const { ref, deliveryAtom } = botDraft(thread);
+  const { ref, deliveryAtom, elapsedAtom } = botDraft(thread);
   const draft = useComposerThreadDraft(ref).prompt;
   const setDraft = (text: string) => useComposerDraftStore.getState().setPrompt(ref, text);
   const [cursor, setCursor] = useState(draft.length);
   const delivery = useAtomValue(deliveryAtom);
   const busy = delivery === "pending";
-  const problem = chat?.feedback(delivery);
+  const seconds = useAtomValue(elapsedAtom);
+  const problem = chat?.feedback(delivery, seconds);
   if (!chat) return null;
   const disabled = !allowed || chat.paused;
   const submit = async () => {
@@ -106,7 +106,7 @@ function AgentChatComposer({
               draftKey={chat.bindingId}
               editorRef={editor}
               ariaLabel={chat.placeholder}
-              placeholder={gt`Ask anything`}
+              placeholder={chat.placeholder}
               value={draft}
               cursor={cursor}
               contextRecords={new Map()}

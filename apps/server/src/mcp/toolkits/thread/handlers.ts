@@ -15,6 +15,8 @@ import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { ProviderUserInputAnswers } from "@t3tools/contracts/providerPolicy";
 import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
@@ -49,7 +51,12 @@ import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
 import { OrchestratorV2 } from "../../../orchestration-v2/Orchestrator.ts";
-import { agentReplyPrefix, readAgentInbox } from "../../../orchestration-v2/AgentHome.ts";
+import {
+  BotPairings,
+  agentReplyPrefix,
+  readAgentInbox,
+  withInboxLock,
+} from "../../../orchestration-v2/AgentHome.ts";
 import { ThreadToolkit } from "./tools.ts";
 
 function cutQueuedText(text: string, limit: number) {
@@ -222,7 +229,8 @@ const agentDestination = Effect.fn("AgentHome.destination")(function* (input: {
   const home = target.hermesHome;
   if (
     home?.chat !== "mcp" ||
-    home.routine ||
+    (home.routine &&
+      (!home.workspaceAccess || home.webhook?.workspaceClient !== scope.client.sessionId)) ||
     home.bindingId !== input.bindingId ||
     target.archivedAt ||
     home.instanceId !== target.providerInstanceId
@@ -231,16 +239,89 @@ const agentDestination = Effect.fn("AgentHome.destination")(function* (input: {
   return { target, home, threads, unavailableHome };
 });
 export const layer = McpToolAccess.toLayer(ThreadToolkit, {
+  t3_agent_connect: writesThread((input) =>
+    Effect.gen(function* () {
+      const { scope, threads } = yield* readCaller();
+      const { pending: pairings } = yield* BotPairings;
+      const pair = pairings.get(input.challenge);
+      if (
+        !pair ||
+        pair.threadId !== input.threadId ||
+        pair.bindingId !== input.bindingId ||
+        !scope.client ||
+        scope.thread ||
+        scope.client.linked
+      )
+        return yield* unavailable();
+      const target = yield* threads
+        .getThreadShell(input.threadId)
+        .pipe(Effect.mapError(unavailable));
+      if (!target || target.deletedAt || target.archivedAt) return yield* unavailable();
+      yield* assertCanAccessThreadIfConfigured(scope, target);
+      if (pairings.get(input.challenge) !== pair) return yield* unavailable();
+      pairings.delete(input.challenge);
+      yield* pair.finish(scope.client.sessionId).pipe(Effect.mapError(unavailable));
+      return { connected: true as const };
+    }),
+  ),
   t3_agent_inbox: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
       const { target, home, unavailableHome } = yield* agentDestination(input);
       if (!home.watch) return yield* unavailableHome();
       if (home.webhook && !home.webhook.wakeOnly) return { messages: [] };
-      const messages = yield* readAgentInbox(target.id, input.bindingId).pipe(
-        Effect.mapError(unavailable),
-      );
+      const { activity } = yield* BotPairings;
+      const hook = home.webhook;
+      const messages = yield* readAgentInbox(
+        target.id,
+        input.bindingId,
+        undefined,
+        home.waiting?.claimedThrough,
+      ).pipe(Effect.mapError(unavailable));
+      const latest = messages.at(-1);
+      if (latest && (yield* agentDestination(input)).home.webhook?.id !== hook?.id)
+        return yield* unavailableHome();
+      if (hook?.workspaceClient && latest) {
+        const orchestrator = yield* OrchestratorV2;
+        const random = yield* SecureRandom.SecureRandom;
+        const client = yield* Effect.serviceOption(McpSchema.McpServerClient);
+        const conversation =
+          Option.getOrUndefined(client)?.requestMetadata?.["gen_ai.conversation.id"];
+        const record = Effect.fn("AgentHome.record")(
+          function* (toolName: string, claimedThrough?: string) {
+            const current = yield* orchestrator.getThreadShell(input.threadId);
+            if (
+              current?.hermesHome?.webhook?.id !== hook.id ||
+              !current.hermesHome.waiting ||
+              (yield* resolveThreadFenceIfConfigured(current)).fenced
+            )
+              return;
+            yield* orchestrator.dispatch({
+              type: "agent.home",
+              commandId: CommandId.make(`home:activity:${yield* random.uuidV4()}`),
+              ...input,
+              chat: "mcp",
+              projectId: current.projectId,
+              instanceId: home.instanceId,
+              name: home.name,
+              action: { type: "activity", webhookId: hook.id, toolName, claimedThrough },
+            });
+          },
+          (effect) => Effect.ignore(effect),
+        );
+        yield* record("t3_agent_inbox", latest.id);
+        const check = yield* agentDestination(input);
+        if (check.home.webhook?.id !== hook.id || check.home.waiting?.claimedThrough !== latest.id)
+          return yield* unavailableHome();
+        for (const row of messages)
+          activity.set(row.id, {
+            bindingId: input.bindingId,
+            sessionId: hook.workspaceClient,
+            conversation: typeof conversation === "string" ? conversation : "",
+            record,
+          });
+      }
       return { messages };
-    }),
+    }).pipe(withInboxLock),
   ),
   run_scheduled_task_now: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
@@ -691,9 +772,15 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           projectId: target.projectId,
           instanceId: home.instanceId,
           name: home.name,
-          action: { type: "deliver", text: input.text },
+          action: {
+            type: "deliver",
+            text: input.text,
+            ...(home.webhook?.workspaceClient ? { webhookId: home.webhook.id } : {}),
+          },
         })
         .pipe(Effect.mapError(unavailableHome));
+      if (home.webhook?.workspaceClient && input.replyTo)
+        (yield* BotPairings).activity.delete(input.replyTo);
       return { delivered: true as const, messageId };
     }),
   ),

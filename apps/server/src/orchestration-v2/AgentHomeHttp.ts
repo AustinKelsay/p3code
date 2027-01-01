@@ -86,11 +86,15 @@ export const setupRoute = ({
         ).pipe(Effect.option);
         return result._tag === "Some"
           ? HttpServerResponse.text(
-              result.value.routine
+              result.value.routine === "workspace"
                 ? result.value.sent
-                  ? "Test sent. Approve the chat in P3 once your bot answers."
-                  : "Routine saved. Check its settings and retry the test in P3."
-                : "Automatic replies enabled.",
+                  ? "Test sent. Check the connection in P3."
+                  : "Test delivery unconfirmed. Check P3 before retrying."
+                : result.value.routine
+                  ? result.value.sent
+                    ? "Test sent. Approve the chat in P3 once your bot answers."
+                    : "Routine saved. Check its settings and retry the test in P3."
+                  : "Automatic replies enabled.",
               { headers },
             )
           : reject;

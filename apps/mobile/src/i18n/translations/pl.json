@@ -1,4 +1,8 @@
 {
+  "a5b1daec81246cc7": "Połącz z przestrzenią roboczą",
+  "698837eb19b31742": "Grok może pracować w niechronionych projektach i wątkach. Wspólnym logowaniem zarządzasz w sekcji Udostępnianie i dostęp.",
+  "3adcfe0fb954ff35": "Wklej w prywatnym czacie Groka i zatwierdź logowanie do P3. Wszystkie Twoje boty Groka mogą korzystać z przyznanego dostępu do niechronionych treści.",
+  "144d82ced19dd7f6": ["Oczekiwanie na ", ["name"], " · ", ["seconds"], " s"],
   "50b334d6f70f8d11": "Oryginalne audio",
   "e5b62c3f63ffccc9": "Jeśli model obsługuje dźwięk, załącz nagranie zamiast je transkrybować.",
   "a412efdadf33bfca": "Ten model obsługuje dźwięk. W ustawieniach głosu możesz włączyć oryginalne audio.",

@@ -14,23 +14,22 @@ To keep an existing conversation, choose **Use existing thread** in the bot pick
 
 Rename an MCP bot in **Manage** or rename its chat. Both names update together. On desktop, double-click the bot under **Agents** to rename it.
 
-### Connect Grok Bot or a webhook bot
+### Connect Grok Bot to your workspace
 
-Use **Settings → Bots** to chat with Grok inside P3. This connection lets Grok reply to your messages in one unfenced chat. For unsolicited reports, use an MCP or local bot. To ask Grok to run coding agents from the Grok app, use **Use T3 Code in another app (MCP)** in the command palette. That separate sign-in covers the environment.
+1. In **Settings → Bots**, choose **Add bot → Grok Bot**. To upgrade an existing Grok chat, choose **Manage → Connect to workspace**. The existing routine keeps working until the new one connects.
+2. Enter a name and, if asked, an HTTPS address the bot can reach. Choose **Copy setup message** and paste it in a private Grok chat. The setup code expires after 15 minutes or a server restart. Copy a new message if needed.
+3. Use your existing P3 MCP sign-in or approve one with write access. [Grok shares connected apps across your bots](https://docs.grok.com/grok-bot/computer-and-apps). The sign-in covers unfenced work on this server. Choose the level you want all those bots to have. **Full access** also lets a paired bot browse committed files in unfenced Git projects. Ask it to start a coding thread to inspect working changes or edit files.
+4. Allow the new private routine to send a test back through the sign-in. Once P3 shows **Active**, the bot can read pending messages, reply and post reports. Disable any superseded routine in Grok.
 
-1. Choose **Grok Bot** or **Webhook bot**, give the chat a name and choose **Copy setup message**. If P3 asks for an address, use the HTTPS address of this P3 server that your bot can reach.
-2. Paste the message once into a private bot chat within 15 minutes. Allow the bot to create a private routine if prompted. This setup needs no MCP sign-in or pairing link.
-3. After the bot answers a test, check the destination in P3 and choose **Approve this chat**. If you closed setup, go to **Settings → Bots** and open the bot marked **Ready to approve**.
+The webhook wakes the bot without sending message text or an access ticket. Replies can take longer than 15 minutes. P3 shows elapsed time while you wait, records inbox reads, and shows successful P3 project, thread and worktree calls when Grok identifies the conversation. Private reasoning and work inside Grok stay in Grok.
 
-The bot needs a private webhook and the ability to make HTTPS requests from a routine. Grok Bot must submit its key securely. Other webhook bots can leave the key blank if the private URL itself grants access. A private P3 server must already be reachable from the bot. Choose **Other MCP bot** for a bot that only supports MCP.
+Each wake picks up new work. If a routine stops before answering, use **Check for pending messages** to retry. Wait for the previous attempt to stop first, since a retry can repeat unfinished work. **Disconnect Agent Home** stops this chat and preserves its history. To end workspace access for all bots using the sign-in, revoke it in **Sharing & access**. Disconnecting the chat alone leaves the shared sign-in available.
 
-The test contains no chat text. **Approving shares unanswered messages already waiting in this bot chat**, including when you reconnect. Each notification lets the routine read and answer the pending messages for that delivery for up to 15 minutes. It grants no project access or chat history. P3 leaves the thread in **Supervised** mode.
+### Keep replies limited to one chat
 
-Existing MCP connections keep their permissions. Switching to chat only does not revoke those sign-ins. Revoke any you no longer need in **Sharing & access**.
+Existing chat-only Grok routines keep their original permissions until you upgrade. For a new chat-only connection, choose **Webhook bot** and paste the setup message in your bot's private chat. After the test comes back, choose **Approve this chat**. This shares unanswered messages already waiting here. Each notification grants up to 15 minutes to read and answer the pending messages for that delivery. Separate MCP sign-ins retain their existing access.
 
-- If the code expires or P3 restarts before setup, copy a fresh message. Only the newest code works.
-- If the test stalls, check the network and routine, then choose **Retry test**. If a reply is missing, choose **Check for pending messages** to notify the bot again.
-- **Reconnect** keeps the same chat. Registering a replacement stops the old routine’s access and requires fresh approval. **Remove webhook** stops notifications. **Disconnect Agent Home** removes the binding and retains the conversation. Disable unused routines in the bot as well.
+If setup stalls, check the server address and routine, then choose **Retry test** or copy a fresh setup message. **Reconnect** keeps your conversation. **Remove webhook** stops notifications. Disable unused routines in your bot as well.
 
 ### Connect another MCP bot
 

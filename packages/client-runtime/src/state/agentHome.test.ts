@@ -77,7 +77,7 @@ describe("agentHome client-runtime state", () => {
     const configure = vi.fn(async () => ({
       bindingId: "binding",
       setupCode: Redacted.make("test-code"),
-      routine: "grok" as const,
+      routine: "workspace" as const,
     }));
     const copy = vi.fn();
     const useExisting = vi.fn();
@@ -108,10 +108,10 @@ describe("agentHome client-runtime state", () => {
       type: "connect",
       name: "Chief",
       watch: true,
-      routine: "grok",
+      routine: "workspace",
     });
     expect(copy).toHaveBeenCalledWith(
-      expect.stringContaining("https://example.org/api/agent-home/chat"),
+      expect.stringContaining("t3_agent_connect"),
       expect.any(Function),
     );
   });

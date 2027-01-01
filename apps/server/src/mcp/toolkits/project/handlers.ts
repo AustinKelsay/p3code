@@ -20,6 +20,7 @@ import type { TaskFolderError } from "@t3tools/contracts/workspaceFolders";
 import type * as Tool from "effect/ai/Tool";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -71,6 +72,7 @@ import {
 import { ThreadToolkit } from "../thread/tools.ts";
 import {
   assertCanAccessProjectIfConfigured,
+  assertCanAccessThreadIfConfigured,
   FencingService,
   assertCanCrossToCloudFromFencedIfConfigured,
   isCallerPrivateIfConfigured,
@@ -1095,6 +1097,109 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               })),
             },
       ),
+  ),
+  t3_project_files: McpToolAccess.reads((input) =>
+    Effect.gen(function* () {
+      const { scope, limits, threads } = yield* readCaller();
+      if (
+        !scope.client ||
+        scope.client.linked ||
+        scope.thread ||
+        limits.runtimeMode !== "full-access"
+      )
+        return yield* unavailable();
+      const sessionId = scope.client.sessionId;
+      const checkAccess = Effect.gen(function* () {
+        const bot = yield* threads
+          .getThreadShell(input.threadId)
+          .pipe(Effect.mapError(unavailable));
+        if (
+          !bot ||
+          bot.archivedAt ||
+          bot.deletedAt ||
+          bot.hermesHome?.webhook?.workspaceClient !== sessionId ||
+          bot.hermesHome.instanceId !== bot.providerInstanceId
+        )
+          return yield* unavailable();
+        yield* assertCanAccessThreadIfConfigured(scope, bot);
+        yield* assertCanAccessProjectIfConfigured(scope, input.projectId);
+      });
+      yield* checkAccess;
+      const projects = yield* Project.ProjectService;
+      const { projects: all } = yield* projects.snapshot.pipe(Effect.mapError(unavailable));
+      const project = all.find((p) => p.id === input.projectId);
+      if (!project) return yield* unavailable();
+      const path = input.path?.replace(/\/$/, "") ?? "";
+      if (
+        path &&
+        path
+          .split("/")
+          .some((part) => !part || part === "." || part === ".." || /[\\:\x00]/.test(part))
+      )
+        return yield* unavailable();
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* fs.realPath(project.workspaceRoot).pipe(Effect.mapError(unavailable));
+      const paths = yield* Path.Path;
+      const target = paths.join(cwd, path);
+      const checkRoots = Effect.gen(function* () {
+        const { projects: roots } = yield* projects.snapshot.pipe(Effect.mapError(unavailable));
+        if (!roots.some((p) => p.id === project.id && p.workspaceRoot === project.workspaceRoot))
+          return yield* unavailable();
+        const hidden = new Set<string>();
+        for (const other of roots) {
+          if (other.id === project.id || !(yield* isProjectFencedIfConfigured(other.id))) continue;
+          const root = yield* fs
+            .realPath(other.workspaceRoot)
+            .pipe(Effect.orElseSucceed(() => paths.resolve(other.workspaceRoot)));
+          if (target === root || target.startsWith(root + paths.sep)) return yield* unavailable();
+          if (paths.dirname(root) === target) hidden.add(paths.basename(root));
+        }
+        return hidden;
+      });
+      yield* checkRoots;
+      // Resolve against a committed Git tree. Never open a working file or dereference a symlink.
+      const git = yield* GitVcsDriver.GitVcsDriver;
+      const run = Effect.fn("mcp.projectFiles.git")(function* (args: string[]) {
+        const result = yield* git
+          .execute({ operation: "mcp.projectFiles", cwd, args })
+          .pipe(Effect.mapError(unavailable));
+        return result.stdout;
+      });
+      const prefix = (yield* run(["rev-parse", "--show-prefix"])).replace(/\n$/, "");
+      const directory = Effect.fn("mcp.projectFiles.directory")(function* (tree: string) {
+        const listing = yield* run(["ls-tree", "--full-tree", "-z", tree]);
+        return listing.split("\0").flatMap((row) => {
+          const tab = row.indexOf("\t");
+          const [mode, , oid] = row.slice(0, tab).split(" ");
+          if (tab < 0 || !oid || (mode !== "040000" && mode !== "100644" && mode !== "100755"))
+            return [];
+          return [{ name: row.slice(tab + 1), directory: mode === "040000", oid }];
+        });
+      });
+      const root = `HEAD:${prefix}`;
+      const slash = path.lastIndexOf("/");
+      const entry = path
+        ? (yield* directory(root + path.slice(0, slash + 1))).find(
+            (item) => item.name === path.slice(slash + 1),
+          )
+        : { directory: true, oid: root };
+      if (!entry) return yield* unavailable();
+      if (entry.directory) {
+        const items = yield* directory(entry.oid);
+        const hidden = yield* checkRoots;
+        yield* checkAccess;
+        return {
+          entries: items
+            .filter((item) => !hidden.has(item.name))
+            .map((item) => (item.directory ? item.name + "/" : item.name)),
+        };
+      }
+      const text = yield* run(["cat-file", "blob", entry.oid]);
+      yield* checkRoots;
+      yield* checkAccess;
+      if (text.includes("\0")) return yield* unavailable();
+      return { text };
+    }),
   ),
   t3_project_read: McpToolAccess.reads((input) =>
     Effect.gen(function* () {

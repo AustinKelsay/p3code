@@ -32,6 +32,7 @@ import {
   OrchestrationSearchThreadsInput,
   OrchestrationThreadSearchMatch,
 } from "@t3tools/contracts/threadSearch";
+import { BotPairings } from "../../../orchestration-v2/AgentHome.ts";
 import { OrchestratorV2 } from "../../../orchestration-v2/Orchestrator.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -297,20 +298,34 @@ const agentDestination = {
   threadId: ThreadId,
   bindingId: Schema.String.check(Schema.isUUID()),
 };
+const AgentConnectTool = Tool.make("t3_agent_connect", {
+  ...commandTool,
+  description:
+    "Finish pairing an Agent Home from its test webhook. Pass the challenge and exact setup IDs once. Then read the inbox with t3_agent_inbox.",
+  parameters: Schema.Struct({
+    ...agentDestination,
+    challenge: Schema.String.check(Schema.isUUID()),
+  }),
+  success: Schema.Struct({ connected: Schema.Literal(true) }),
+  dependencies: [...commandTool.dependencies, BotPairings],
+})
+  .annotate(Tool.Title, "Connect an agent")
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
+
 const AgentInboxTool = Tool.make("t3_agent_inbox", {
   ...commandTool,
   description:
-    "Watch for unanswered user messages in a P3 Agent Home. Use the exact setup IDs. Each messages entry has a stable id. Pass it to t3_agent_post as replyTo. Reading leaves messages pending.",
+    "Watch for unanswered user messages in a P3 Agent Home. Use the exact setup IDs. Each messages entry has a stable id. Pass it to t3_agent_post as replyTo. In a workspace chat each read claims new work until you reply. Only the user can retry interrupted work.",
   parameters: Schema.Struct(agentDestination),
   success: Schema.Struct({
     messages: Schema.Array(Schema.Struct({ id: Schema.String, text: Schema.String })),
   }),
-  dependencies: [...commandTool.dependencies, SqlClient.SqlClient],
+  dependencies: [...commandTool.dependencies, SqlClient.SqlClient, OrchestratorV2, BotPairings],
 })
   .annotate(Tool.Title, "Read an agent inbox")
-  .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.Idempotent, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
 
 const AgentPostTool = Tool.make("t3_agent_post", {
@@ -323,7 +338,7 @@ const AgentPostTool = Tool.make("t3_agent_post", {
     text: TrimmedNonEmptyString,
   }),
   success: Schema.Struct({ delivered: Schema.Literal(true), messageId: Schema.String }),
-  dependencies: [...commandTool.dependencies, OrchestratorV2],
+  dependencies: [...commandTool.dependencies, OrchestratorV2, BotPairings],
 })
   .annotate(Tool.Title, "Post an agent report")
   .annotate(Tool.Destructive, false)
@@ -331,6 +346,7 @@ const AgentPostTool = Tool.make("t3_agent_post", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
 
 export const ThreadToolkit = Toolkit.make(
+  AgentConnectTool,
   AgentInboxTool,
   AgentPostTool,
   ScheduledTaskRunTool,

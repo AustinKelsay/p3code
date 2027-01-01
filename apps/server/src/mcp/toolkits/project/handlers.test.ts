@@ -2,7 +2,14 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, EventId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  EnvironmentId,
+  EventId,
+  ProjectId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -858,6 +865,92 @@ it.effect("a launch binds only an existing checkout that is one of the project's
       code: "invalid_request",
     });
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "a paired workspace bot browses committed files without reading local edits or following links",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const repo = yield* fs.makeTempDirectoryScoped({ prefix: "bot-project-" });
+      const root = repo + "/nested";
+      yield* fs.makeDirectory(root);
+      const threadId = ThreadId.make("thread:workspace");
+      const bot = liveThreadShell(threadId);
+      const inner = ProjectId.make("inner");
+      let checks = 0;
+      const fencing = yield* FencingService.FencingService.pipe(
+        Effect.provide(FencingService.FencingService.layerTest()),
+      );
+      const { projectId, call, built } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        workspaceRoot: root,
+        launched: [],
+        fencing: Layer.succeed(FencingService.FencingService, {
+          ...fencing,
+          isProjectFenced: (id) => Effect.sync(() => id === inner && ++checks > 1),
+        }),
+        wrapThreads: (real) => ({
+          ...real,
+          getThreadShell: (id) =>
+            id !== threadId
+              ? Effect.succeed(null)
+              : Effect.succeed({
+                  ...bot,
+                  hermesHome: {
+                    instanceId: bot.providerInstanceId,
+                    name: "Bot",
+                    deliveredAt: null,
+                    chat: "mcp" as const,
+                    webhook: {
+                      id: "a97c47fd-5545-47be-b1eb-48bf20bdd91c",
+                      host: "example.org",
+                      workspaceClient: "session-1",
+                    },
+                  },
+                }),
+        }),
+      });
+      const git = yield* GitVcsDriver.GitVcsDriver.pipe(Effect.provideContext(built));
+      yield* fs.makeDirectory(root + "/private");
+      yield* fs.writeFileString(root + "/private/hidden.txt", "hidden");
+      yield* fs.writeFileString(root + "/note.txt", "committed");
+      yield* fs.writeFileString(root + "/ignored.txt", "private");
+      yield* Effect.promise(() => NodeFSP.symlink("ignored.txt", root + "/link"));
+      for (const args of [
+        ["init", "-b", "main"],
+        ["add", "nested/note.txt", "nested/link", "nested/private"],
+        ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "init"],
+      ])
+        yield* git.execute({ operation: "test.setupRepo", cwd: repo, args });
+      yield* fs.writeFileString(root + "/note.txt", "uncommitted");
+      const read = (path?: string, id = threadId) =>
+        call("t3_project_files", { threadId: id, projectId, ...(path ? { path } : {}) }).pipe(
+          Effect.map((rows) => rows.at(-1)?.result),
+        );
+      expect(yield* read()).toEqual({ entries: ["note.txt", "private/"] });
+      expect(yield* read("note.txt")).toEqual({ text: "committed" });
+      for (const path of [
+        "../note.txt",
+        "/note.txt",
+        "ignored.txt",
+        "link",
+        "link/note.txt",
+        ".git/config",
+      ])
+        expect(yield* read(path)).not.toHaveProperty("text");
+      expect(yield* read("note.txt", ThreadId.make("other"))).not.toHaveProperty("text");
+      const projects = yield* Project.ProjectService.pipe(Effect.provideContext(built));
+      yield* projects.create({
+        commandId: CommandId.make("seed-private"),
+        projectId: inner,
+        title: "Private",
+        workspaceRoot: root + "/private",
+      });
+      expect(yield* read("private/hidden.txt")).not.toHaveProperty("text");
+      checks = 0;
+      expect(yield* read()).toEqual({ entries: ["note.txt"] });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect("a launch into a new worktree creates nothing when its base ref has no commit", () =>

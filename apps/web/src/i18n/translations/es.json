@@ -1,4 +1,9 @@
 {
+  "a5b1daec81246cc7": "Conectar al espacio de trabajo",
+  "238bf7ab52fcd13e": "Acceso al espacio de trabajo",
+  "698837eb19b31742": "Grok puede trabajar en proyectos e hilos sin protección. Gestiona el inicio de sesión compartido en Compartir y acceso.",
+  "3adcfe0fb954ff35": "Pega el mensaje en un chat privado de Grok y aprueba el inicio de sesión en P3. Todos tus bots de Grok podrán usar el acceso concedido al trabajo sin protección.",
+  "144d82ced19dd7f6": ["Esperando a ", ["name"], " · ", ["seconds"], " s"],
   "aba00bc39c08e837": ["Ya añadido en ", ["environments"]],
   "6b938dd7b55e7e27": ["No disponible en ", ["environments"]],
   "a412efdadf33bfca": "Este modelo admite audio. Puedes activar el audio original en los ajustes de voz.",
@@ -4397,7 +4402,6 @@
   "08570ee0982df89d": "Emparejando...",
   "3bbae7c96b6cbfc3": "Abrir app",
   "b2df1f5aabfaddb7": "Añadir al mensaje",
-  "c36c23be384f23a0": "Pregunta lo que quieras",
   "27418c5d14b935cf": "Usa letras, dígitos y guiones bajos, empezando por una letra o un guion bajo.",
   "706af922fb7e59d9": "Este mensaje ya tiene una clave con ese nombre.",
   "cabc718fa1a5c436": "Valor",

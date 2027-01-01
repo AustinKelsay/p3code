@@ -618,15 +618,24 @@ export const sameThreadGroup = (
   b: ThreadGroup | null | undefined,
 ) => a?.id === b?.id && a?.name === b?.name && iconKey(a?.icon) === iconKey(b?.icon);
 
-export const BotRoutine = Schema.Literals(["grok", "webhook"]);
+export const BotRoutine = Schema.Literals(["grok", "webhook", "workspace"]);
 export type BotRoutine = typeof BotRoutine.Type;
 const AgentHomeWebhook = Schema.Struct({
+  workspaceClient: Schema.optional(TrimmedNonEmptyString),
   phase: Schema.optional(Schema.Literals(["checking", "approve", "active"])),
   wakeOnly: Schema.optional(Schema.Literal(true)),
   id: Schema.String.check(Schema.isUUID()),
   host: TrimmedNonEmptyString,
 });
 export const AgentHome = Schema.Struct({
+  workspaceAccess: Schema.optional(Schema.Literal(true)),
+  waiting: Schema.optional(
+    Schema.Struct({
+      since: Schema.String,
+      count: NonNegativeInt,
+      claimedThrough: Schema.optional(Schema.String),
+    }),
+  ),
   routine: Schema.optional(BotRoutine),
   watch: Schema.optional(Schema.Literal(true)),
   webhook: Schema.optional(AgentHomeWebhook),
@@ -4354,6 +4363,12 @@ const OrchestrationV2InternalCommand = Schema.Union([
         text: TrimmedNonEmptyString,
         webhookId: Schema.NullOr(Schema.String),
         creationSource: Schema.Literals(["web", "mobile"]),
+      }),
+      Schema.Struct({
+        type: Schema.Literal("activity"),
+        claimedThrough: Schema.optional(Schema.String),
+        webhookId: Schema.String,
+        toolName: TrimmedNonEmptyString,
       }),
       Schema.Struct({
         type: Schema.Literal("deliver"),

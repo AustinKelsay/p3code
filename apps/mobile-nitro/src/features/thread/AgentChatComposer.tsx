@@ -8,7 +8,6 @@ import { useMessages } from "../../i18n/messages.ts";
 import { mcpAppEnvironment } from "../../state/mcpApps.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { Button } from "../../ui/Button.tsx";
-import { msg } from "gt-i18n";
 import { useAppearanceTypography } from "../../ui/fonts.ts";
 import { ComposerEditor } from "../../ui/ComposerEditor.tsx";
 import {
@@ -36,13 +35,14 @@ export function AgentChatComposer({
   const { composerEnterBehavior } = useAtomValue(preferencesAtom);
   const [height, setHeight] = useState(44);
   const theme = useTheme();
-  const { key, deliveryAtom } = botDraft(thread);
+  const { key, deliveryAtom, elapsedAtom } = botDraft(thread);
   const ready = useComposerDraftsReady();
   const [text, setText] = useState(() => readComposerDraft(key).text);
 
   const delivery = useAtomValue(deliveryAtom);
   const busy = delivery === "pending";
-  const problem = chat?.feedback(delivery);
+  const seconds = useAtomValue(elapsedAtom);
+  const problem = chat?.feedback(delivery, seconds);
   const command = mcpAppEnvironment.sendAgentMessage;
   const allowed = useAtomValue(command.permissionAtom(thread.environmentId));
   if (!chat || !ready) return null;
@@ -69,7 +69,7 @@ export function AgentChatComposer({
             <View layout={{ flex: 1, height, marginLeft: 14 }}>
               <ComposerEditor
                 layout={{ flex: 1 }}
-                placeholder={m(msg("Ask anything"))}
+                placeholder={chat.placeholder}
                 textColor={theme.foreground}
                 placeholderColor={theme.secondary}
                 fontSize={16}
