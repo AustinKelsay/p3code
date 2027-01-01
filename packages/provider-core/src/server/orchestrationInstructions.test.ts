@@ -6,6 +6,7 @@ import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
   t3AcpPromptWithInstructions,
+  t3CodeOrchestrationSections,
   t3OrchestrationPrompt,
   t3OrchestrationSystemPrompt,
 } from "./orchestrationInstructions.ts";
@@ -216,5 +217,19 @@ describe("T3 device instructions", () => {
 
     const prose = "Why does <t3_code_instructions> show up in chat?";
     assert.equal(stripT3PromptInstructions(prose), prose);
+  });
+
+  it("defers privileged commands to host-specific approval bridges before direct sudo -S and stays under 4,000 bytes per section", () => {
+    const sections = t3CodeOrchestrationSections(true, {
+      themeRouting: true,
+      widgetRouting: true,
+    });
+    for (const section of sections) {
+      assert.isBelow(Buffer.byteLength(section, "utf8"), 4_000);
+    }
+    const joined = sections.join("\n\n");
+    assert.include(joined, "host-specific approval bridge");
+    assert.include(joined, "guardian-rootjob");
+    assert.include(joined, `sudo -S -p '' <cmd> < "$file"`);
   });
 });
