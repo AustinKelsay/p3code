@@ -1,4 +1,9 @@
 {
+  "a5b1daec81246cc7": "Connect to workspace",
+  "238bf7ab52fcd13e": "Workspace access",
+  "698837eb19b31742": "Grok can work across unfenced projects and threads. Manage the shared sign-in in Sharing & access.",
+  "3adcfe0fb954ff35": "Paste in a private Grok chat and approve the P3 sign-in. All your Grok Bots can use the granted access to unfenced work.",
+  "144d82ced19dd7f6": ["Waiting for ", ["name"], " · ", ["seconds"], "s"],
   "aba00bc39c08e837": ["Already added on ", ["environments"]],
   "6b938dd7b55e7e27": ["Not available on ", ["environments"]],
   "a412efdadf33bfca": "This model accepts audio. You can turn on raw audio in Voice settings.",
@@ -3903,7 +3908,6 @@
   "08570ee0982df89d": "Pairing...",
   "3bbae7c96b6cbfc3": "Open app",
   "b2df1f5aabfaddb7": "Add to message",
-  "c36c23be384f23a0": "Ask anything",
   "27418c5d14b935cf": "Use letters, digits and underscores, starting with a letter or underscore.",
   "706af922fb7e59d9": "This message already has a key with that name.",
   "cabc718fa1a5c436": "Value",

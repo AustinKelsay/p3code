@@ -35,6 +35,7 @@ import {
   SourceControlCloneRepositoryInput,
   SourceControlCloneRepositoryResult,
 } from "@t3tools/contracts/sourceControl";
+import * as Path from "effect/Path";
 import * as FileSystem from "effect/FileSystem";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ServerConfig from "../../../config.ts";
@@ -123,6 +124,29 @@ const ProjectReadTool = Tool.make("t3_project_read", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
+const ProjectFilesTool = Tool.make("t3_project_files", {
+  ...shared,
+  description:
+    "Browse an unfenced project's last commit with a connected full-access workspace bot. Pass its Agent Home threadId and projectId. Omit path for the root or give an exact project-relative directory or UTF-8 file. Use a coding thread for working changes.",
+  parameters: Schema.Struct({
+    threadId: ThreadId,
+    projectId: ProjectId,
+    path: Schema.optional(TrimmedNonEmptyString),
+  }),
+  success: Schema.Union([
+    Schema.Struct({ entries: Schema.Array(Schema.String) }),
+    Schema.Struct({ text: Schema.String }),
+  ]),
+  dependencies: [
+    ...shared.dependencies,
+    GitVcsDriver.GitVcsDriver,
+    FileSystem.FileSystem,
+    Path.Path,
+  ],
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
 const ProjectCreateTool = Tool.make("t3_project_create", {
   ...shared,
   description:
@@ -308,6 +332,7 @@ export const ProjectToolkit = Toolkit.make(
   ThreadImportTool,
   ProjectListTool,
   ProjectReadTool,
+  ProjectFilesTool,
   ProjectCreateTool,
   ProjectUpdateTool,
   ProjectDeleteTool,

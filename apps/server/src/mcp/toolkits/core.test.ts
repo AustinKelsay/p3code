@@ -56,7 +56,11 @@ import { CodexProviderCapabilities } from "../../orchestration-v2/Adapters/Codex
 import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import { setupRoute } from "../../orchestration-v2/AgentHomeHttp.ts";
-import { makeMessaging, makeReconciler } from "../../orchestration-v2/AgentHome.ts";
+import {
+  botPairingsLayer,
+  makeMessaging,
+  makeReconciler,
+} from "../../orchestration-v2/AgentHome.ts";
 import {
   bindAgentHome,
   disableAgentHome,
@@ -77,6 +81,7 @@ import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
+import * as McpWebhookTransport from "../McpWebhookTransport.ts";
 import * as McpHttpServer from "../McpHttpServer.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "../McpToolAccess.testkit.ts";
@@ -227,6 +232,9 @@ const decodeNotice = Schema.decodeUnknownEffect(
     body: Schema.Struct({ event: Schema.Literals(["message", "test"]), ticket: Schema.String }),
   }),
 );
+const decodeChallenge = Schema.decodeUnknownEffect(
+  Schema.Struct({ body: Schema.Struct({ challenge: Schema.String }) }),
+);
 const decodeInbox = Schema.decodeUnknownEffect(
   Schema.Struct({
     messages: Schema.Array(Schema.Struct({ id: Schema.String, text: Schema.String })),
@@ -265,16 +273,37 @@ it.effect(
       let fencedThread = false;
       let beforeFence: Effect.Effect<void> = Effect.void;
       let afterApproval: Effect.Effect<void> = Effect.void;
-      const messaging = yield* makeMessaging({
-        resolveThreadFence: () => {
-          const run = beforeFence;
-          beforeFence = Effect.void;
-          return Effect.as(run, {
-            fenced: fencedThread,
-            reason: fencedThread ? "thread" : "open",
-          } as const);
+      const localClient = yield* HttpClient.HttpClient;
+      let fixtureUrl = "";
+      const messaging = yield* makeMessaging(
+        {
+          resolveThreadFence: () => {
+            const run = beforeFence;
+            beforeFence = Effect.void;
+            return Effect.as(run, {
+              fenced: fencedThread,
+              reason: fencedThread ? "thread" : "open",
+            } as const);
+          },
         },
-      }).pipe(
+        (hosts: readonly string[]) => {
+          const transport = McpWebhookTransport.make(hosts);
+          return {
+            ...transport,
+            check: (url: URL) =>
+              url.hostname === "api2.cursor.sh" ? Effect.void : transport.check(url),
+            prepare: (url: URL) =>
+              url.hostname === "api2.cursor.sh"
+                ? Effect.succeed(
+                    Layer.succeed(
+                      HttpClient.HttpClient,
+                      localClient.pipe(HttpClient.mapRequest(HttpClientRequest.setUrl(fixtureUrl))),
+                    ),
+                  )
+                : transport.prepare(url),
+          };
+        },
+      ).pipe(
         Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
         Effect.updateService(OrchestratorV2, (live) => ({
           ...live,
@@ -298,6 +327,10 @@ it.effect(
         instanceId: shell.providerInstanceId,
         name: "Ops",
       });
+      const routineClient = {
+        ...client,
+        requestMetadata: { "gen_ai.conversation.id": "routine-1" },
+      };
       const watch = (bindingId: string) =>
         server
           .callTool({ name: "t3_agent_inbox", arguments: { threadId, bindingId } })
@@ -306,7 +339,7 @@ it.effect(
               McpInvocationContext.McpInvocationContext,
               clientScope("read-only"),
             ),
-            Effect.provideService(McpSchema.McpServerClient, client),
+            Effect.provideService(McpSchema.McpServerClient, routineClient),
           );
       const send = (
         bindingId: string,
@@ -681,7 +714,105 @@ it.effect(
         change: { type: "disconnect", bindingId: bot.bindingId, previousId },
       });
       expect((yield* request(replacementTest, { action: "verify" })).ok).toBe(false);
-      const after = yield* threads.getThreadRecords(threadId, ["runs", "messages"]);
+      fixtureUrl = origin + "/hook";
+      const legacy = yield* configureMcpHome({
+        threadId,
+        change: { type: "connect", name: "Workspace", routine: "grok", watch: true },
+      });
+      if (!("setupCode" in legacy)) return yield* Effect.die("No legacy setup");
+      yield* messaging.register(
+        Redacted.value(legacy.setupCode),
+        "https://api2.cursor.sh/automations/webhook/old",
+        "test-only",
+      );
+      const oldId = (yield* threads.getThreadShell(threadId))!.hermesHome!.webhook!.id;
+      const workspace = yield* configureMcpHome({
+        threadId,
+        change: {
+          type: "setup",
+          bindingId: legacy.bindingId,
+          previousId: oldId,
+          routine: "workspace",
+        },
+      });
+      if (!("setupCode" in workspace)) return yield* Effect.die("No workspace setup");
+      const registration = yield* messaging.register(
+        Redacted.value(workspace.setupCode),
+        "https://api2.cursor.sh/automations/webhook/test",
+        "test-only",
+      );
+      expect(registration.sent).toBe(true);
+      const {
+        body: { challenge },
+      } = yield* decodeChallenge(received.at(-1));
+      const connect = (access: "read-only" | "approval-required") =>
+        server
+          .callTool({
+            name: "t3_agent_connect",
+            arguments: { threadId, bindingId: workspace.bindingId, challenge },
+          })
+          .pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope(access)),
+            Effect.provideService(McpSchema.McpServerClient, client),
+          );
+      expect((yield* connect("read-only")).isError).toBe(true);
+      expect((yield* threads.getThreadShell(threadId))?.hermesHome?.webhook?.id).toBe(oldId);
+      expect((yield* connect("approval-required")).structuredContent).toEqual({ connected: true });
+      expect((yield* connect("approval-required")).isError).toBe(true);
+      const active = (yield* threads.getThreadShell(threadId))!.hermesHome!.webhook!;
+      expect(active.phase).toBeUndefined();
+      expect(active.workspaceClient).toBe("session-1");
+      expect((yield* threads.getThreadShell(threadId))?.hermesHome).toMatchObject({
+        routine: "grok",
+        workspaceAccess: true,
+      });
+      const askWorkspace = {
+        ...ask,
+        bindingId: workspace.bindingId,
+        webhookId: active.id,
+        text: "Check the project",
+      };
+      yield* messaging.send(askWorkspace);
+      expect(received.at(-1)).toEqual({ key: "Bearer test-only", body: { event: "message" } });
+      const pendingWorkspace = yield* decodeInbox(
+        (yield* watch(workspace.bindingId)).structuredContent,
+      );
+      expect(pendingWorkspace.messages.map((m) => m.text)).toEqual([askWorkspace.text]);
+      const original = pendingWorkspace.messages[0]!.id;
+      expect((yield* threads.getThreadShell(threadId))?.hermesHome?.waiting?.count).toBe(1);
+      const list = (c: typeof client) =>
+        server
+          .callTool({ name: "t3_thread_list", arguments: { allProjects: true } })
+          .pipe(
+            Effect.provideService(
+              McpInvocationContext.McpInvocationContext,
+              clientScope("approval-required"),
+            ),
+            Effect.provideService(McpSchema.McpServerClient, c),
+          );
+      yield* list(client);
+      expect((yield* list(routineClient)).isError).not.toBe(true);
+      yield* TestClock.adjust("20 minutes");
+      expect(
+        (yield* send(workspace.bindingId, clientScope("approval-required", "other"), original))
+          .isError,
+      ).toBe(true);
+      expect(
+        (yield* send(workspace.bindingId, clientScope("approval-required"), original))
+          .structuredContent,
+      ).toMatchObject({ delivered: true });
+      expect((yield* watch(workspace.bindingId)).structuredContent).toEqual({ messages: [] });
+      expect((yield* threads.getThreadShell(threadId))?.hermesHome?.waiting).toBeUndefined();
+      yield* list(routineClient);
+      const after = yield* threads.getThreadRecords(threadId, ["runs", "messages", "turnItems"]);
+      expect(
+        after.turnItems
+          .filter((item) => item.type === "dynamic_tool")
+          .map((item) => [item.toolName, item.input]),
+      ).toEqual([
+        ["t3_agent_inbox", {}],
+        ["t3_thread_list", {}],
+      ]);
       expect(after.runs).toHaveLength(0);
       expect(after.messages.filter((row) => row.text === reply.text)).toHaveLength(1);
     }).pipe(
@@ -689,6 +820,7 @@ it.effect(
         Layer.merge(McpHttpServer.layerThreadToolkit, McpHttpServer.layerOrchestratorToolkit).pipe(
           Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
           Layer.provideMerge(layerCoreSupport({ seedThreads: [shell] })),
+          Layer.provideMerge(botPairingsLayer),
           Layer.provideMerge(NodeHttpServer.layerTest),
           Layer.provideMerge(
             ConfigProvider.layer(

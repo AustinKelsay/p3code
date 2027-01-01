@@ -98,6 +98,7 @@ import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ProjectHandlers from "./toolkits/project/handlers.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
+import { BotPairings, botPairingsLayer } from "../orchestration-v2/AgentHome.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 import { WorkflowToolkit } from "./toolkits/workflow/tools.ts";
 import * as WorkflowHandlers from "./toolkits/workflow/handlers.ts";
@@ -1510,6 +1511,7 @@ const withToolSpans = Effect.fn("McpHttpServer.withToolSpans")(function* <A, E, 
   registration: Effect.Effect<A, E, R>,
 ) {
   const server = yield* McpServer.McpServer;
+  const { activity } = yield* BotPairings;
   const tracingServer = McpServer.McpServer.of({
     ...server,
     addTool: Effect.fn("McpServer.addTool", { attributes: routineSpan })(function (options) {
@@ -1527,7 +1529,36 @@ const withToolSpans = Effect.fn("McpHttpServer.withToolSpans")(function* <A, E, 
                 "mcp.tool.name": name,
               },
             },
-            () => options.handle(payload),
+            () =>
+              options.handle(payload).pipe(
+                Effect.tap((result) => {
+                  if (
+                    !activity.size ||
+                    !/^t3_(thread|project|worktree)_/.test(name) ||
+                    !isCallToolResult(result) ||
+                    result.isError
+                  )
+                    return Effect.void;
+                  return Effect.withFiber((fiber) => {
+                    const caller = Context.getOrUndefined(
+                      fiber.context,
+                      McpInvocationContext.McpInvocationContext,
+                    )?.client;
+                    const conversation = Context.getOrUndefined(
+                      fiber.context,
+                      McpSchema.McpServerClient,
+                    )?.requestMetadata?.["gen_ai.conversation.id"];
+                    if (!caller || caller.linked || !conversation) return Effect.void;
+                    for (const entry of activity.values())
+                      if (
+                        entry.sessionId === caller.sessionId &&
+                        entry.conversation === conversation
+                      )
+                        return entry.record(name);
+                    return Effect.void;
+                  });
+                }),
+              ),
           ),
       });
     }),
@@ -1635,6 +1666,7 @@ export const toolkitRegistration = <Tools extends Record<string, Tool.Any>, EX, 
     ),
     Layer.provide(McpServer.McpServer.layer),
     Layer.provide(McpToolAccess.HandlersLayer.layer(handlers)),
+    Layer.provide(botPairingsLayer),
   );
 
 /** A served tool without work-log copy in `T3_MCP_TOOLS` fails to compile here. */
@@ -1654,6 +1686,7 @@ const imageToolRegistration = <Tools extends Record<string, Tool.Any>, A, E, R, 
 ) =>
   Layer.effectDiscard(withToolAnalytics(withToolResultCapture(withToolSpans(register)))).pipe(
     Layer.provide(McpToolAccess.HandlersLayer.layer(handlers)),
+    Layer.provide(botPairingsLayer),
   );
 
 export const layerHtmlToolkit = Layer.mergeAll(

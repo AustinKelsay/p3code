@@ -20221,12 +20221,47 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           (action.webhookId === undefined
             ? !!thread.hermesHome?.routine
             : thread.hermesHome?.webhook?.id !== action.webhookId ||
-              thread.hermesHome.webhook.phase !== "active")
+              (!thread.hermesHome.webhook.workspaceClient &&
+                thread.hermesHome.webhook.phase !== "active"))
         ) {
           return yield* refuseHome("The bot connection changed");
         }
         if (action.type === "deliver" && !thread.hermesHome) {
           return yield* refuseHome("Home thread is no longer bound");
+        }
+        if (action.type === "activity") {
+          const hook = thread.hermesHome?.webhook;
+          if (!hook?.workspaceClient || hook.id !== action.webhookId || !thread.hermesHome?.waiting)
+            return yield* refuseHome("The bot is no longer handling this message");
+          yield* emit(
+            events,
+            command,
+          )({
+            threadId,
+            providerInstanceId: instanceId,
+            occurredAt: now,
+            type: "turn-item.updated",
+            payload: {
+              type: "dynamic_tool",
+              toolName: action.toolName,
+              input: {},
+              title: null,
+              id: TurnItemId.make(command.commandId),
+              threadId,
+              runId: null,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              status: "completed",
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              ordinal: yield* nextTurnItemOrdinal({ thread }),
+            },
+          });
+          break;
         }
         // Apply both changes in one dispatch so a refused connection never changes the thread's mode.
         const supervise = action.type === "bind" && action.watch && command.chat === "mcp";
@@ -20255,9 +20290,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const routine =
           action.type === "bind"
             ? action.routine
-            : (thread.hermesHome?.routine ??
-              (action.type === "webhook" && action.webhook?.phase ? ("grok" as const) : undefined));
+            : action.type === "webhook" && action.webhook?.workspaceClient
+              ? ("workspace" as const)
+              : (thread.hermesHome?.routine ??
+                (action.type === "webhook" && action.webhook?.phase
+                  ? ("grok" as const)
+                  : undefined));
+        // Older clients decode the routine as a closed union. Keep Grok on the wire across upgrades.
+        const workspaceAccess = routine === "workspace" || thread.hermesHome?.workspaceAccess;
         const webhook = action.type === "webhook" ? action.webhook : thread.hermesHome?.webhook;
+        const previous = thread.hermesHome?.waiting;
+        const answered =
+          action.type === "deliver" &&
+          command.commandId.startsWith(`home:report:${effectiveBindingId}:reply:`);
+        const count = (previous?.count ?? 0) + (action.type === "send" ? 1 : answered ? -1 : 0);
         const hermesHome =
           action.type === "unbind"
             ? undefined
@@ -20268,9 +20314,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   action.type === "deliver"
                     ? DateTime.formatIso(now)
                     : (thread.hermesHome?.deliveredAt ?? null),
+                ...(webhook?.workspaceClient && count > 0
+                  ? { waiting: { since: previous?.since ?? DateTime.formatIso(now), count } }
+                  : {}),
                 ...(effectiveBindingId !== undefined ? { bindingId: effectiveBindingId } : {}),
                 ...(effectiveSlot !== undefined ? { slot: effectiveSlot } : {}),
-                ...(routine ? { routine } : {}),
+                ...(workspaceAccess
+                  ? { routine: "grok" as const, workspaceAccess: true as const }
+                  : routine
+                    ? { routine }
+                    : {}),
                 ...(supervise || thread.hermesHome?.watch ? { watch: true as const } : {}),
                 ...(command.chat ? { chat: command.chat } : {}),
                 ...(webhook ? { webhook } : {}),

@@ -1,3 +1,5 @@
+import * as Context from "effect/Context";
+import * as Layer from "effect/Layer";
 import * as Clock from "effect/Clock";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -79,6 +81,29 @@ const failed = () =>
 
 type Hook = NonNullable<AgentHome["webhook"]>;
 type Destination = { threadId: ThreadId; bindingId: string };
+type Pairing = Destination & {
+  expires: number;
+  finish: (sessionId: string) => Effect.Effect<void, OrchestrationDispatchCommandError>;
+};
+
+// A replacement only takes over after the new routine calls back over its own MCP sign-in.
+type Activity = {
+  sessionId: string;
+  conversation: string;
+  record: (name: string, id?: string) => Effect.Effect<void>;
+};
+export class BotPairings extends Context.Service<
+  BotPairings,
+  {
+    pending: Map<string, Pairing>;
+    activity: Map<string, Activity>;
+  }
+>()("t3/orchestration-v2/AgentHome/BotPairings") {}
+export const botPairingsLayer = Layer.sync(BotPairings, () => ({
+  pending: new Map<string, Pairing>(),
+  activity: new Map<string, Activity>(),
+}));
+
 type Receipt = Destination & {
   webhookId: string;
   expires: number;
@@ -90,16 +115,18 @@ export const BotRequest = Schema.Union([
   Schema.Struct({ action: Schema.Literal("reply"), replyTo: Schema.String, text: Schema.Trim }),
 ]);
 
-// A notification grants temporary access only to pending messages for this binding.
-// Only the authenticated P3 client can approve access, after the test comes back.
+// Chat-only hooks exchange tickets. Workspace hooks wake an already authenticated MCP client.
 export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
   fencing?: Pick<FencingService["Service"], "resolveThreadFence">,
+  makeTransport: typeof McpWebhookTransport.make = McpWebhookTransport.make,
 ) {
   const orchestrator = yield* OrchestratorV2;
   const store = yield* ServerSecretStore.ServerSecretStore;
   const random = yield* SecureRandom.SecureRandom;
 
   const sql = yield* SqlClient.SqlClient;
+  const { pending: pairings, activity } = yield* BotPairings;
+  const lifetime = yield* Effect.scope;
   const setups = new Map<
     string,
     Destination & {
@@ -115,6 +142,10 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
       Effect.mapError(failed),
     );
   const revoke = (bindingId: string, now: number) => {
+    activity.delete(bindingId);
+    for (const [challenge, pending] of pairings) {
+      if (pending.bindingId === bindingId || pending.expires <= now) pairings.delete(challenge);
+    }
     for (const [code, setup] of setups) {
       if (setup.bindingId === bindingId || setup.expires <= now) setups.delete(code);
     }
@@ -131,9 +162,7 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
     setups.set(code, { threadId, bindingId, routine, previousId, expires: now + 15 * 60_000 });
     return { bindingId, routine, setupCode: Redacted.make(code) };
   });
-  const transport = McpWebhookTransport.make(
-    yield* McpWebhookTransport.allowedHosts.pipe(Effect.orDie),
-  );
+  const transport = makeTransport(yield* McpWebhookTransport.allowedHosts.pipe(Effect.orDie));
   const isGrokWebhook = (url: URL) =>
     url.origin === "https://api2.cursor.sh" && url.pathname.startsWith("/automations/webhook/");
   const parseEndpoint = Effect.fn("AgentHome.parseEndpoint")(function* (
@@ -161,6 +190,7 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
     { threadId, change }: AgentHomeConfiguration,
     registration?: {
       code: string;
+      workspaceClient?: string;
       routine?: BotRoutine | undefined;
       previousId?: string | undefined;
     },
@@ -196,7 +226,12 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
     const bindingId = change.bindingId;
     if (change.type === "approve" || change.type === "retry") {
       const hook = home.webhook;
-      if (!hook?.phase || change.webhookId !== hook.id) return yield* failed();
+      if (
+        !hook ||
+        change.webhookId !== hook.id ||
+        (!hook.phase && !(hook.workspaceClient && change.type === "retry"))
+      )
+        return yield* failed();
       const target = { threadId, bindingId };
       if (change.type === "approve") {
         if (hook.phase !== "approve") return yield* failed();
@@ -214,11 +249,14 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
     }
     if (change.type === "setup" || registration) {
       const request = change.type === "setup" ? change : registration;
+      if (home.workspaceAccess && request?.routine !== "workspace") return yield* failed();
       if (
         request?.previousId !== home.webhook?.id ||
         (home.webhook && !request?.routine) ||
         (request?.routine === "webhook" && home.routine !== "webhook") ||
-        (home.routine && request?.routine !== home.routine)
+        (home.routine &&
+          request?.routine !== home.routine &&
+          !(home.routine === "grok" && request?.routine === "workspace"))
       )
         return yield* failed();
       if (
@@ -281,7 +319,11 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
         webhook = {
           id,
           host: url.host,
-          ...(registration?.routine ? { phase: "checking" as const } : {}),
+          ...(registration?.workspaceClient
+            ? { workspaceClient: registration.workspaceClient }
+            : registration?.routine
+              ? { phase: "checking" as const }
+              : {}),
           ...(registration ? { wakeOnly: true as const } : {}),
         };
       }
@@ -312,17 +354,68 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
   ) {
     const setup = setups.get(code);
     if (!setup || setup.expires <= (yield* Clock.currentTimeMillis)) return yield* failed();
-    const result = yield* configure(
-      {
-        threadId: setup.threadId,
-        change: {
-          type: "webhook",
-          bindingId: setup.bindingId,
-          endpoint: { url: Redacted.make(url), key: Redacted.make(key) },
+    const save = (workspaceClient?: string) =>
+      configure(
+        {
+          threadId: setup.threadId,
+          change: {
+            type: "webhook",
+            bindingId: setup.bindingId,
+            endpoint: { url: Redacted.make(url), key: Redacted.make(key) },
+          },
         },
-      },
-      { code, routine: setup.routine, previousId: setup.previousId },
-    );
+        {
+          code,
+          routine: setup.routine,
+          previousId: setup.previousId,
+          ...(workspaceClient ? { workspaceClient } : {}),
+        },
+      );
+    if (setup.routine === "workspace") {
+      key = key.trim().replace(/^(?:Authorization:\s*)?Bearer\s+/i, "");
+      if (!key || /[\r\n]/.test(key)) return yield* failed();
+      const thread = yield* orchestrator
+        .getThreadShell(setup.threadId)
+        .pipe(Effect.mapError(failed));
+      if (
+        !thread ||
+        thread.deletedAt ||
+        thread.archivedAt ||
+        thread.hermesHome?.bindingId !== setup.bindingId ||
+        (fencing && (yield* fencing.resolveThreadFence(thread)).fenced)
+      )
+        return yield* failed();
+      const destination = yield* parseEndpoint(url, true);
+      const client = yield* transport.prepare(destination).pipe(Effect.mapError(failed));
+      const challenge = yield* random.uuidV4();
+      const now = yield* Clock.currentTimeMillis;
+      if (setups.get(code) !== setup || setup.expires <= now) return yield* failed();
+      for (const pair of pairings.values())
+        if (pair.bindingId === setup.bindingId) return yield* failed();
+      pairings.set(challenge, { ...setup, finish: (id) => save(id).pipe(Effect.asVoid) });
+      yield* Effect.sleep(setup.expires - now).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            pairings.delete(challenge);
+            setups.delete(code);
+          }),
+        ),
+        Effect.forkIn(lifetime),
+      );
+      const sent = yield* HttpClient.execute(
+        HttpClientRequest.post(destination.href).pipe(
+          HttpClientRequest.bodyJsonUnsafe({ event: "test", challenge }),
+          HttpClientRequest.bearerToken(key),
+        ),
+      ).pipe(
+        Effect.provide(client),
+        Effect.timeout("10 seconds"),
+        Effect.map((response) => response.status >= 200 && response.status < 300),
+        Effect.orElseSucceed(() => false),
+      );
+      return { bindingId: setup.bindingId, routine: setup.routine, sent };
+    }
+    const result = yield* save();
     let sent = false;
     if (setup.routine) {
       const current = yield* orchestrator
@@ -440,7 +533,7 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
   const wake = Effect.fn("AgentHome.wake")(
     function* (target: Destination, hook: Hook, beforeSequence?: number) {
       const pending = new Set<string>();
-      if (hook.phase === "active") {
+      if (hook.phase === "active" || hook.workspaceClient) {
         for (const row of yield* inbox(target, beforeSequence)) pending.add(row.id);
         if (pending.size === 0) return true;
       }

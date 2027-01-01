@@ -18,6 +18,7 @@ import {
   botRoutine,
   botConnection,
   botSetupHint,
+  workspaceBotHint,
   agentWebhookChange,
   agentHomeReadCommand,
   agentHomeReportCommand,
@@ -228,11 +229,13 @@ function BotChoices({
               )
             }
             description={
-              botRoutine(option.id)
-                ? gt`Chat only`
-                : option.mcp
-                  ? gt`Connect with MCP`
-                  : gt`Run a local command`
+              botRoutine(option.id) === "workspace"
+                ? gt`Workspace access`
+                : botRoutine(option.id)
+                  ? gt`Chat only`
+                  : option.mcp
+                    ? gt`Connect with MCP`
+                    : gt`Run a local command`
             }
             action={<ChevronRightIcon aria-hidden className="size-4 text-muted-foreground" />}
             onClick={() => onSelect(option.id)}
@@ -405,7 +408,9 @@ function ConnectApp({
       <p className="text-sm text-muted-foreground">
         {valid
           ? watch
-            ? botSetupHint(m)
+            ? routine === "workspace"
+              ? workspaceBotHint(m)
+              : botSetupHint(m)
             : gt`Paste this into your bot and approve access. Add a webhook in Manage Agent Home to notify it when you send.`
           : gt`Enter this machine’s HTTPS address that your bot can reach.`}
       </p>
@@ -548,7 +553,8 @@ export function AddBotDialog({
                     role="alert"
                     className="text-sm text-muted-foreground"
                   >{gt`Use an unfenced thread for bot chat.`}</p>
-                ) : createdRef && createdHome?.webhook?.phase ? (
+                ) : createdRef &&
+                  (createdHome?.webhook?.phase || createdHome?.webhook?.workspaceClient) ? (
                   <ConnectionActions
                     showStatus
                     key={createdHome.webhook.id + createdHome.webhook.phase}
@@ -560,7 +566,7 @@ export function AddBotDialog({
                     environmentId={environmentId}
                     destination={async () => (await create())?.id ?? null}
                     name={name.trim()}
-                    bindingId={undefined}
+                    bindingId={createdHome?.bindingId}
                     routine={botRoutine(choice.id)}
                   />
                 )
@@ -820,13 +826,15 @@ function AgentHomeDialog({
                 <BotIcon aria-hidden className="size-3.5" />
               )}
               <bdi className="wrap-anywhere">
-                {connection || home?.routine || (!home && botRoutine(choice?.id))
-                  ? gt`Chat only`
-                  : home?.chat === "mcp" || (!home && choice?.mcp)
-                    ? "MCP"
-                    : home?.chat === "local" || choice?.id === "local"
-                      ? gt`Other local bot`
-                      : (provider?.displayName ?? instanceId)}
+                {home?.routine === "workspace" || (!home && botRoutine(choice?.id) === "workspace")
+                  ? gt`Workspace access`
+                  : connection || home?.routine || (!home && botRoutine(choice?.id))
+                    ? gt`Chat only`
+                    : home?.chat === "mcp" || (!home && choice?.mcp)
+                      ? "MCP"
+                      : home?.chat === "local" || choice?.id === "local"
+                        ? gt`Other local bot`
+                        : (provider?.displayName ?? instanceId)}
               </bdi>
               {machine && (
                 <>
@@ -905,6 +913,18 @@ function AgentHomeDialog({
                           threadRef={threadRef}
                           home={home}
                         />
+                      )}
+                      {home.routine === "grok" && (
+                        <Disclosure label={gt`Connect to workspace`}>
+                          <ConnectApp
+                            routine="workspace"
+                            environmentId={threadRef.environmentId}
+                            destination={async () => threadRef.threadId}
+                            bindingId={home.bindingId}
+                            previousId={home.webhook.id}
+                            name={home.name}
+                          />
+                        </Disclosure>
                       )}
                       <Disclosure key={home.webhook.id} label={gt`Reconnect`}>
                         {setup}

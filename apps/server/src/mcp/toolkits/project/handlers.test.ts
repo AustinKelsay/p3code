@@ -860,6 +860,69 @@ it.effect("a launch binds only an existing checkout that is one of the project's
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect(
+  "a paired workspace bot browses committed files without reading local edits or following links",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "bot-project-" });
+      const threadId = ThreadId.make("thread:workspace");
+      const bot = liveThreadShell(threadId);
+      const { projectId, call, built } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        workspaceRoot: root,
+        launched: [],
+        wrapThreads: (real) => ({
+          ...real,
+          getThreadShell: (id) =>
+            id !== threadId
+              ? Effect.succeed(null)
+              : Effect.succeed({
+                  ...bot,
+                  hermesHome: {
+                    instanceId: bot.providerInstanceId,
+                    name: "Bot",
+                    deliveredAt: null,
+                    chat: "mcp" as const,
+                    webhook: {
+                      id: "a97c47fd-5545-47be-b1eb-48bf20bdd91c",
+                      host: "example.org",
+                      workspaceClient: "session-1",
+                    },
+                  },
+                }),
+        }),
+      });
+      const git = yield* GitVcsDriver.GitVcsDriver.pipe(Effect.provideContext(built));
+      yield* fs.writeFileString(root + "/note.txt", "committed");
+      yield* fs.writeFileString(root + "/ignored.txt", "private");
+      yield* Effect.promise(() => NodeFSP.symlink("ignored.txt", root + "/link"));
+      for (const args of [
+        ["init", "-b", "main"],
+        ["add", "note.txt", "link"],
+        ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "init"],
+      ])
+        yield* git.execute({ operation: "test.setupRepo", cwd: root, args });
+      yield* fs.writeFileString(root + "/note.txt", "uncommitted");
+      const read = (path?: string, id = threadId) =>
+        call("t3_project_files", { threadId: id, projectId, ...(path ? { path } : {}) }).pipe(
+          Effect.map((rows) => rows.at(-1)?.result),
+        );
+      expect(yield* read()).toEqual({ entries: ["note.txt"] });
+      expect(yield* read("note.txt")).toEqual({ text: "committed" });
+      for (const path of [
+        "../note.txt",
+        "/note.txt",
+        "ignored.txt",
+        "link",
+        "link/note.txt",
+        ".git/config",
+      ])
+        expect(yield* read(path)).not.toHaveProperty("text");
+      expect(yield* read("note.txt", ThreadId.make("other"))).not.toHaveProperty("text");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.effect("a launch into a new worktree creates nothing when its base ref has no commit", () =>
   Effect.scoped(
     Effect.gen(function* () {

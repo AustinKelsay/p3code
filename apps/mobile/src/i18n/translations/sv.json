@@ -1,4 +1,8 @@
 {
+  "a5b1daec81246cc7": "Anslut till arbetsytan",
+  "698837eb19b31742": "Grok kan arbeta i oskyddade projekt och trådar. Hantera den delade inloggningen under Delning och åtkomst.",
+  "3adcfe0fb954ff35": "Klistra in i en privat Grok-chatt och godkänn inloggningen i P3. Alla dina Grok-botar kan använda åtkomsten du gett till oskyddat arbete.",
+  "144d82ced19dd7f6": ["Väntar på ", ["name"], " · ", ["seconds"], " s"],
   "50b334d6f70f8d11": "Originalljud",
   "e5b62c3f63ffccc9": "Bifoga inspelningen utan att transkribera den när modellen stöder ljud.",
   "a412efdadf33bfca": "Den här modellen stöder ljud. Du kan aktivera originalljud i röstinställningarna.",

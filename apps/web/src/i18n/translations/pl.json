@@ -1,4 +1,9 @@
 {
+  "a5b1daec81246cc7": "Połącz z przestrzenią roboczą",
+  "238bf7ab52fcd13e": "Dostęp do przestrzeni roboczej",
+  "698837eb19b31742": "Grok może pracować w niechronionych projektach i wątkach. Wspólnym logowaniem zarządzasz w sekcji Udostępnianie i dostęp.",
+  "3adcfe0fb954ff35": "Wklej w prywatnym czacie Groka i zatwierdź logowanie do P3. Wszystkie Twoje boty Groka mogą korzystać z przyznanego dostępu do niechronionych treści.",
+  "144d82ced19dd7f6": ["Oczekiwanie na ", ["name"], " · ", ["seconds"], " s"],
   "aba00bc39c08e837": ["Już dodano w: ", ["environments"]],
   "6b938dd7b55e7e27": ["Niedostępne w: ", ["environments"]],
   "a412efdadf33bfca": "Ten model obsługuje dźwięk. W ustawieniach głosu możesz włączyć oryginalne audio.",
@@ -4912,7 +4917,6 @@
   "08570ee0982df89d": "Parowanie...",
   "3bbae7c96b6cbfc3": "Otwórz aplikację",
   "b2df1f5aabfaddb7": "Dodaj do wiadomości",
-  "c36c23be384f23a0": "Zapytaj o cokolwiek",
   "27418c5d14b935cf": "Użyj liter, cyfr i podkreśleń, zaczynając od litery lub podkreślenia.",
   "706af922fb7e59d9": "Ta wiadomość ma już klucz o tej nazwie.",
   "cabc718fa1a5c436": "Wartość",

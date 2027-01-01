@@ -1973,6 +1973,59 @@ it("the Cite shortcut quotes HTML preview text when the last input in the chat w
   await expect.element(page.getByTestId("composer-editor")).toHaveTextContent("Revenue");
 });
 
+it("shows a workspace bot waiting for a reply alongside its runless tool activity", async () => {
+  const thread = threadWithHistory("workspace-bot", 1);
+  const message = thread.items[0]!;
+  const bot = {
+    ...thread,
+    runs: [],
+    hermesHome: {
+      name: "Demo",
+      chat: "mcp",
+      bindingId: "test-binding",
+      instanceId: ProviderInstanceId.make(CODEX_PROVIDER.instanceId),
+      deliveredAt: null,
+      watch: true,
+      routine: "grok",
+      workspaceAccess: true,
+      webhook: {
+        workspaceClient: "session",
+        wakeOnly: true,
+        id: "fd55a234-e16e-4b50-ad22-c1fd3e1706ea",
+        host: "example.org",
+      },
+      waiting: { count: 1, since: "2026-01-01T00:00:00.000Z" },
+    },
+    items: [
+      { ...message, runId: null },
+      {
+        id: TurnItemId.make("home:activity:test"),
+        threadId: thread.id,
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: "completed",
+        title: null,
+        startedAt: message.startedAt,
+        completedAt: message.completedAt,
+        updatedAt: message.updatedAt,
+        type: "dynamic_tool",
+        toolName: "t3_agent_inbox",
+        input: {},
+      },
+    ],
+  } as const;
+  using _environment = installFakeEnvironment([bot], { fencing: unfencedEnvironment });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(/Waiting for Demo/)).toBeVisible();
+  await page.getByRole("button", { name: /Worked for/ }).click();
+  await expect.element(page.getByText(/agent inbox|t3_agent_inbox/i).first()).toBeVisible();
+});
+
 it("sends from the standard editor to the bot inbox without starting a coding turn", async () => {
   const thread = {
     ...threadWithHistory("bot-chat", 0),

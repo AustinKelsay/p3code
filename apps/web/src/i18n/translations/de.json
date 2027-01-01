@@ -1,4 +1,9 @@
 {
+  "a5b1daec81246cc7": "Mit Arbeitsbereich verbinden",
+  "238bf7ab52fcd13e": "Arbeitsbereichszugriff",
+  "698837eb19b31742": "Grok kann in nicht geschützten Projekten und Threads arbeiten. Verwalte die gemeinsame Anmeldung unter „Freigabe und Zugriff“.",
+  "3adcfe0fb954ff35": "In einen privaten Grok-Chat einfügen und die P3-Anmeldung bestätigen. Alle deine Grok-Bots können den gewährten Zugriff auf nicht geschützte Inhalte nutzen.",
+  "144d82ced19dd7f6": ["Warten auf ", ["name"], " · ", ["seconds"], " s"],
   "aba00bc39c08e837": ["Bereits hinzugefügt auf ", ["environments"]],
   "6b938dd7b55e7e27": ["Nicht verfügbar auf ", ["environments"]],
   "a412efdadf33bfca": "Dieses Modell unterstützt Audio. Du kannst Originalaudio in den Spracheinstellungen aktivieren.",
@@ -4567,7 +4572,6 @@
   "08570ee0982df89d": "Wird gekoppelt...",
   "3bbae7c96b6cbfc3": "App öffnen",
   "b2df1f5aabfaddb7": "Zur Nachricht hinzufügen",
-  "c36c23be384f23a0": "Frag irgendwas",
   "27418c5d14b935cf": "Verwende Buchstaben, Ziffern und Unterstriche, beginnend mit einem Buchstaben oder Unterstrich.",
   "706af922fb7e59d9": "Diese Nachricht hat bereits einen Schlüssel mit diesem Namen.",
   "cabc718fa1a5c436": "Wert",

@@ -1,7 +1,7 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { agentChat, botDraft } from "@t3tools/client-runtime/state/agent-home";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { useGT, useMessages } from "gt-react-native";
+import { useMessages } from "gt-react-native";
 import {
   getComposerDraftSnapshot,
   setComposerDraftText,
@@ -32,19 +32,19 @@ export function AgentChatComposer({
   bottomInset: number;
   onHeightChange: (height: number) => void;
 }) {
-  const gt = useGT();
   const m = useMessages();
   const chat = agentChat(thread, m);
   const { paddingVertical, borderRadius, controlSize } = useComposerChrome();
   const [height, setHeight] = useState(0);
   const body = useComposerTextRole();
   const textStyle = useComposerTextStyle(body);
-  const { key, deliveryAtom } = botDraft(thread);
+  const { key, deliveryAtom, elapsedAtom } = botDraft(thread);
   const { text } = useComposerDraft(key);
   const setText = (value: string) => setComposerDraftText(key, value);
   const delivery = useAtomValue(deliveryAtom);
   const busy = delivery === "pending";
-  const problem = chat?.feedback(delivery);
+  const seconds = useAtomValue(elapsedAtom);
+  const problem = chat?.feedback(delivery, seconds);
   const command = mcpAppEnvironment.sendAgentMessage;
   const allowed = useAtomValue(command.permissionAtom(thread.environmentId));
   const registry = useContext(RegistryContext);
@@ -84,7 +84,7 @@ export function AgentChatComposer({
           <View className="min-w-0 flex-1">
             <ComposerEditor
               value={text}
-              placeholder={gt`Ask anything`}
+              placeholder={chat.placeholder}
               textStyle={textStyle}
               style={{ height: Math.max(44, Math.min(height + 20, body.lineHeight * 4 + 20)) }}
               contentInsetVertical={10}

@@ -7,6 +7,10 @@ For the core rule behind hard blocks vs. user warnings, see [`FENCING_PHILOSOPHY
 
 ---
 
+## 2027-01-01
+
+- [Grok Bot](./AGENT_HOME.md) can use a shared P3 sign-in for unfenced work and replies without a per-message deadline. Existing chat-only routines stay in place until upgraded. Bot chats show elapsed time and activity P3 can verify.
+
 ## 2026-12-31
 
 - [Grok Bot and webhook bots](./AGENT_HOME.md) can now connect with a single setup message and approval in P3. P3 verifies the routine before sharing pending messages. Retry or reconnect in the same chat without granting access to projects.

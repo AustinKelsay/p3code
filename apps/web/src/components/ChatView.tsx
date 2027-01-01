@@ -2,7 +2,7 @@ import {
   composerRequiresModifier,
   composerShortcutEmpty,
 } from "@t3tools/client-runtime/composer-shortcut-context";
-import { isAgentHomeThread } from "@t3tools/client-runtime/state/agent-home";
+import { botDraft, isAgentHomeThread } from "@t3tools/client-runtime/state/agent-home";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
@@ -914,10 +914,29 @@ export default function ChatView(props: ChatViewProps) {
   const composerFilesRef = useRef<ComposerFileAttachment[]>([]);
   const composerTerminalContextsRef = useRef<TerminalContextDraft[]>([]);
   const branchToolbarRef = useRef<BranchToolbarHandle>(null);
+  const quoteInBotChat = (citation: AssistantCitation) => {
+    const editor = agentEditorRef.current;
+    if (
+      !editor ||
+      !serverThread?.source.hermesHome?.chat ||
+      citation.threadId !== serverThread.id ||
+      citation.environmentId !== serverThread.environmentId
+    )
+      return false;
+    const current = editor.readSnapshot().value;
+    const quote = citation.text.replace(/^/gm, "> ");
+    const next =
+      [current.trimEnd(), quote, citation.comment ?? ""].filter(Boolean).join("\n\n") + "\n\n";
+    editor.requestSelectionRange(next, { start: next.length, end: next.length });
+    setComposerDraftPrompt(botDraft(serverThread).ref, next);
+    editor.focus();
+    return true;
+  };
   const citeAssistantText = (
     citation: AssistantCitation,
     sourceAnchor?: AssistantCitationSourceAnchor,
   ) => {
+    if (quoteInBotChat(citation)) return true;
     const inserted = composerRef.current?.citeAssistantText(citation, sourceAnchor) ?? false;
     if (!inserted) {
       toastManager.add({
@@ -930,6 +949,7 @@ export default function ChatView(props: ChatViewProps) {
   };
   const citeAssistantTextStable = useStableCallback(citeAssistantText);
   const replyToResponseStable = useStableCallback((response: ResponseContextRecord) => {
+    if (quoteInBotChat(response.citation)) return true;
     const accepted = composerRef.current?.replyToResponse(response) ?? false;
     if (!accepted) {
       toastManager.add({
@@ -4451,10 +4471,8 @@ export default function ChatView(props: ChatViewProps) {
                   detailLoading={threadDetailLoading}
                   citationRequest={citationRequest}
                   citationHistory={citationHistory}
-                  {...(!activeThreadShell?.source.hermesHome?.chat && {
-                    onCiteAssistantText: citeAssistantTextStable,
-                    onReplyToResponse: replyToResponseStable,
-                  })}
+                  onCiteAssistantText={citeAssistantTextStable}
+                  onReplyToResponse={replyToResponseStable}
                   getShortcutContext={getShortcutContextStable}
                   {...(sideChat.available && sideChatDisabledReason === null
                     ? { onAskAssistantTextInSideChat: askInSideChatStable }

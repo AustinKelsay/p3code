@@ -1,4 +1,8 @@
 {
+  "a5b1daec81246cc7": "Connecter à l’espace de travail",
+  "698837eb19b31742": "Grok peut travailler dans les projets et fils non protégés. Gérez la connexion partagée dans Partage et accès.",
+  "3adcfe0fb954ff35": "Collez le message dans une conversation privée Grok et approuvez la connexion à P3. Tous vos bots Grok pourront utiliser les droits accordés sur les contenus non protégés.",
+  "144d82ced19dd7f6": ["En attente de ", ["name"], " · ", ["seconds"], " s"],
   "50b334d6f70f8d11": "Audio brut",
   "e5b62c3f63ffccc9": "Joignez un enregistrement sans le transcrire si le modèle accepte les fichiers audio.",
   "a412efdadf33bfca": "Ce modèle accepte les fichiers audio. Vous pouvez activer l’audio brut dans les paramètres vocaux.",

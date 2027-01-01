@@ -1,4 +1,9 @@
 {
+  "a5b1daec81246cc7": "Connecter à l’espace de travail",
+  "238bf7ab52fcd13e": "Accès à l’espace de travail",
+  "698837eb19b31742": "Grok peut travailler dans les projets et fils non protégés. Gérez la connexion partagée dans Partage et accès.",
+  "3adcfe0fb954ff35": "Collez le message dans une conversation privée Grok et approuvez la connexion à P3. Tous vos bots Grok pourront utiliser les droits accordés sur les contenus non protégés.",
+  "144d82ced19dd7f6": ["En attente de ", ["name"], " · ", ["seconds"], " s"],
   "aba00bc39c08e837": ["Déjà ajouté sur ", ["environments"]],
   "6b938dd7b55e7e27": ["Non disponible sur ", ["environments"]],
   "a412efdadf33bfca": "Ce modèle accepte les fichiers audio. Vous pouvez activer l’audio brut dans les paramètres vocaux.",
@@ -4428,7 +4433,6 @@
   "08570ee0982df89d": "Appairage...",
   "3bbae7c96b6cbfc3": "Ouvrir l’app",
   "b2df1f5aabfaddb7": "Ajouter au message",
-  "c36c23be384f23a0": "Demandez ce que vous voulez",
   "27418c5d14b935cf": "Utilisez des lettres, des chiffres et des tirets bas, en commençant par une lettre ou un tiret bas.",
   "706af922fb7e59d9": "Ce message contient déjà une clé portant ce nom.",
   "cabc718fa1a5c436": "Valeur",
