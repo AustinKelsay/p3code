@@ -21,6 +21,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
+import * as Semaphore from "effect/Semaphore";
 import { ServerConfig } from "../config.ts";
 import {
   BINDING_FILENAME,
@@ -37,6 +38,9 @@ import { ProjectionStoreV2 } from "./ProjectionStore.ts";
 import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
 
 const MAX_REPORTS_PER_TICK = 25;
+
+// A pickup that started before Retry must not advance the cursor after the reset.
+export const withInboxLock = Semaphore.makeUnsafe(1).withPermits(1);
 
 export const agentReplyPrefix = (bindingId: string) => `home:report:${bindingId}:reply:`;
 
@@ -269,8 +273,11 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
               commandId: CommandId.make(`home:retry:${yield* random.uuidV4()}`),
               action: { type: "webhook", webhook: hook, previousId: hook.id },
             })
-            .pipe(Effect.mapError(failed));
-          release(bindingId);
+            .pipe(
+              Effect.mapError(failed),
+              Effect.map(() => release(bindingId)),
+              withInboxLock,
+            );
         }
         if (hook.phase === "approve" || !(yield* wake(target, hook))) return yield* failed();
       }

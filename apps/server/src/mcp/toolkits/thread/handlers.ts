@@ -17,7 +17,6 @@ import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Semaphore from "effect/Semaphore";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
@@ -56,6 +55,7 @@ import {
   BotPairings,
   agentReplyPrefix,
   readAgentInbox,
+  withInboxLock,
 } from "../../../orchestration-v2/AgentHome.ts";
 import { ThreadToolkit } from "./tools.ts";
 
@@ -205,8 +205,6 @@ const threadGroupsOn = McpInvocationContext.McpInvocationContext.pipe(
   ),
 );
 
-// Serialize inbox pickups so a slow read cannot reclaim work already completed by a faster wake.
-const inboxReads = Semaphore.makeUnsafe(1);
 const agentDestination = Effect.fn("AgentHome.destination")(function* (input: {
   readonly threadId: ThreadId;
   readonly bindingId: string;
@@ -323,7 +321,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           });
       }
       return { messages };
-    }).pipe(inboxReads.withPermits(1)),
+    }).pipe(withInboxLock),
   ),
   run_scheduled_task_now: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
