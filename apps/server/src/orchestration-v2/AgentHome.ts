@@ -134,21 +134,23 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
   const transport = McpWebhookTransport.make(
     yield* McpWebhookTransport.allowedHosts.pipe(Effect.orDie),
   );
-  const check = Effect.fn("AgentHome.check")(function* (url: string, routine = false) {
+  const isGrokWebhook = (url: URL) =>
+    url.origin === "https://api2.cursor.sh" && url.pathname.startsWith("/automations/webhook/");
+  const parseEndpoint = Effect.fn("AgentHome.parseEndpoint")(function* (
+    url: string,
+    routine = false,
+  ) {
     const parsed = URL.parse(url);
     if (
       !parsed ||
       parsed.username ||
       parsed.password ||
       parsed.hash ||
-      (routine &&
-        (parsed.origin !== "https://api2.cursor.sh" ||
-          !parsed.pathname.startsWith("/automations/webhook/"))) ||
+      (routine && !isGrokWebhook(parsed)) ||
       (parsed.protocol !== "https:" &&
         !(parsed.protocol === "http:" && transport.allowsPlaintext(parsed)))
     )
       return yield* failed();
-    yield* transport.check(parsed).pipe(Effect.mapError(failed));
     return parsed;
   });
   const remove = (id: string) => store.remove(secretName(id)).pipe(Effect.mapError(failed));
@@ -200,8 +202,11 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
         if (hook.phase !== "approve") return yield* failed();
         // Sends committed after approval already notify the routine individually.
         const approval = yield* advance(target, hook.id, "active");
-        if (!approval.replayed)
-          yield* wake(target, { ...hook, phase: "active" }, approval.sequence);
+        if (
+          !approval.replayed &&
+          !(yield* wake(target, { ...hook, phase: "active" }, approval.sequence))
+        )
+          return { bindingId, delivery: "unconfirmed" as const };
       } else {
         if (hook.phase === "approve" || !(yield* wake(target, hook))) return yield* failed();
       }
@@ -212,6 +217,7 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
       if (
         request?.previousId !== home.webhook?.id ||
         (home.webhook && !request?.routine) ||
+        (request?.routine === "webhook" && home.routine !== "webhook") ||
         (home.routine && request?.routine !== home.routine)
       )
         return yield* failed();
@@ -248,17 +254,16 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
         if (home.routine && !registration) return yield* failed();
         if (fencing && (yield* fencing.resolveThreadFence(thread)).fenced) return yield* failed();
         const address = Redacted.value(change.endpoint.url);
-        const url = yield* check(
+        const url = yield* parseEndpoint(
           address,
           registration !== undefined && registration.routine !== "webhook",
         );
+        yield* transport.check(url).pipe(Effect.mapError(failed));
         const key = Redacted.value(change.endpoint.key)
           .trim()
           .replace(/^(?:Authorization:\s*)?Bearer\s+/i, "");
         if (/[\r\n]/.test(key)) return yield* failed();
         if (registration) {
-          if (registration.routine === "webhook" && home.routine !== "webhook")
-            return yield* failed();
           const now = yield* Clock.currentTimeMillis;
           const ticket = setups.get(registration.code);
           if (
@@ -387,21 +392,24 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
     if (Option.isNone(raw)) return false;
     const { url, key } = yield* decodeEndpoint(new TextDecoder().decode(raw.value));
 
+    const destination = yield* parseEndpoint(url);
+    if (destination.host !== hook.host) return false;
+    const client = yield* transport.prepare(destination);
+    // Address resolution can outlast a disconnect or a change to the thread fence.
     const latest = yield* orchestrator.getThreadShell(payload.threadId);
     if (
       !latest ||
       latest.deletedAt ||
-      latest.handoffBlocked ||
+      (latest.handoff && latest.handoff.state !== "failed") ||
       latest.archivedAt ||
       latest.hermesHome?.webhook?.id !== hook.id ||
       latest.hermesHome.webhook.phase !== hook.phase ||
       latest.hermesHome.bindingId !== payload.bindingId ||
       latest.hermesHome.instanceId !== latest.providerInstanceId ||
+      (hook.wakeOnly && latest.hermesHome.routine !== "webhook" && !isGrokWebhook(destination)) ||
       (fencing && (yield* fencing.resolveThreadFence(latest)).fenced)
     )
       return false;
-    const destination = yield* check(url, hook.wakeOnly && latest.hermesHome.routine !== "webhook");
-    if (destination.host !== hook.host) return false;
     let body: unknown = hook.wakeOnly ? { event: "message" } : payload;
     if (hook.phase) {
       const now = yield* Clock.currentTimeMillis;
@@ -426,7 +434,7 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
     );
     const response = yield* HttpClient.execute(
       key ? HttpClientRequest.bearerToken(request, key) : request,
-    ).pipe(Effect.provide(transport.layerClient));
+    ).pipe(Effect.provide(client));
     return response.status >= 200 && response.status < 300;
   });
   const wake = Effect.fn("AgentHome.wake")(
@@ -462,7 +470,7 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
       !thread ||
       thread.deletedAt ||
       thread.archivedAt ||
-      thread.handoffBlocked ||
+      (thread.handoff && thread.handoff.state !== "failed") ||
       home?.chat !== "mcp" ||
       home.bindingId !== target.bindingId ||
       home.instanceId !== thread.providerInstanceId ||
@@ -512,9 +520,14 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
       return { verified: true };
     }
     if (request.action === "verify") return yield* failed();
-    const { hook, ...common } = yield* current(receipt, receipt.webhookId);
-    if (hook.phase !== "active") return yield* failed();
     const messages = (yield* inbox(receipt)).filter((row) => ids.has(row.id));
+    const { hook, ...common } = yield* current(receipt, receipt.webhookId);
+    if (
+      hook.phase !== "active" ||
+      receipts.get(ticket) !== receipt ||
+      receipt.expires <= (yield* Clock.currentTimeMillis)
+    )
+      return yield* failed();
     if (request.action === "inbox") return { messages };
     if (!request.text || !messages.some((m) => m.id === request.replyTo)) return yield* failed();
     yield* orchestrator

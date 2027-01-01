@@ -2073,6 +2073,7 @@ const WsAgentHomeSendRpc = Rpc.make(WS_METHODS.agentHomeSend, {
 });
 
 export const AgentHomeConfigured = Schema.Struct({
+  delivery: Schema.optional(Schema.Literal("unconfirmed")),
   routine: Schema.optional(BotRoutine),
   bindingId: Schema.String,
   setupCode: Schema.optional(Schema.RedactedFromValue(TrimmedNonEmptyString)),

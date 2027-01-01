@@ -74,20 +74,17 @@ const resolveAll = (host: string) =>
     );
   });
 
-/**
- * The webhook address check and the client deliveries go through. The client resolves again
- * as it connects, to the address it checks, so DNS rebinding cannot reach a private address;
- * TLS still sees the host name. Undici's dispatcher never follows redirects.
- */
 export const make = (hosts: ReadonlyArray<string>) => {
   const allowed = new Set(hosts.map((host) => host.trim().toLowerCase()));
-  const check = Effect.fn("McpWebhookTransport.check")(function* (url: URL) {
-    const host = hostOf(url);
-    if (allowed.has(host)) return;
+  const permitted = (host: string, addresses: ReadonlyArray<NodeDns.LookupAddress>) =>
+    addresses.length > 0 &&
+    (allowed.has(host) || addresses.every(({ address }) => isGloballyRoutable(address)));
+  const resolve = Effect.fn("McpWebhookTransport.resolve")(function* (host: string) {
+    const family = NodeNet.isIP(host);
     const addresses =
-      NodeNet.isIP(host) !== 0
-        ? [host]
-        : (yield* resolveAll(host).pipe(
+      family !== 0
+        ? [{ address: host, family }]
+        : yield* resolveAll(host).pipe(
             // A subscribe holds its slot while this runs, and a delivery's request timeout
             // does not cover it, so a slow resolver counts as no answer.
             Effect.timeout("5 seconds"),
@@ -95,19 +92,36 @@ export const make = (hosts: ReadonlyArray<string>) => {
               (cause) =>
                 new WebhookAddressRejected({ message: `${host} could not be resolved`, cause }),
             ),
-          )).map((resolved) => resolved.address);
-    if (addresses.length === 0 || !addresses.every(isGloballyRoutable)) {
+          );
+    if (!permitted(host, addresses)) {
       return yield* new WebhookAddressRejected({ message: `${host} is not a public address` });
     }
+    return addresses;
+  });
+  const check = Effect.fn("McpWebhookTransport.check")(function* (url: URL) {
+    const host = hostOf(url);
+    if (!allowed.has(host)) yield* resolve(host);
+  });
+  // Resolve before the caller's final permission check. Keep the URL hostname for TLS and Host.
+  const prepare = Effect.fn("McpWebhookTransport.prepare")(function* (url: URL) {
+    const host = hostOf(url);
+    const addresses = yield* resolve(host);
+    return NodeHttpClient.layerNodeHttpOptions({
+      lookup: (hostname, options, callback) => {
+        queueMicrotask(() => {
+          if (hostname.toLowerCase() !== host)
+            return callback(new Error("Unexpected webhook host"), "");
+          if (options.all) return callback(null, [...addresses]);
+          const first = addresses[0]!;
+          callback(null, first.address, first.family);
+        });
+      },
+    });
   });
   const lookup: NodeNet.LookupFunction = (hostname, lookupOptions, callback) => {
     NodeDns.lookup(hostname, { ...lookupOptions, all: true }, (error, addresses) => {
       if (error !== null) return callback(error, "");
-      if (
-        !allowed.has(hostname.toLowerCase()) &&
-        (addresses.length === 0 ||
-          addresses.some((address) => !isGloballyRoutable(address.address)))
-      ) {
+      if (!permitted(hostname.toLowerCase(), addresses)) {
         return callback(
           Object.assign(new Error(`${hostname} is not a public address`), {
             code: "ECONNREFUSED",
@@ -122,6 +136,7 @@ export const make = (hosts: ReadonlyArray<string>) => {
   };
   return {
     check,
+    prepare,
     allowsPlaintext: (url: URL) => allowed.has(hostOf(url)),
     // The Undici client statically imports undici, which a single-executable cannot load.
     layerClient: NodeHttpClient.layerNodeHttpOptions({ lookup }),

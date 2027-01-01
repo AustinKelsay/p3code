@@ -404,6 +404,7 @@ it.effect(
         messageId: expect.stringContaining(`home:report:${second.bindingId}:`),
       });
       const received: unknown[] = [];
+      let failNextNotice = false;
       yield* HttpRouter.serve(
         Layer.merge(
           setupRoute(messaging),
@@ -413,7 +414,9 @@ it.effect(
             Effect.gen(function* () {
               const request = yield* HttpServerRequest.HttpServerRequest;
               received.push({ key: request.headers.authorization, body: yield* request.json });
-              return HttpServerResponse.empty({ status: received.length === 2 ? 503 : 204 });
+              const status = failNextNotice ? 503 : 204;
+              failNextNotice = false;
+              return HttpServerResponse.empty({ status });
             }),
           ),
         ),
@@ -451,6 +454,7 @@ it.effect(
           },
         },
       ]);
+      failNextNotice = true;
       expect((yield* messaging.send({ ...message, webhookId, text: "Try once" })).delivery).toBe(
         "unconfirmed",
       );
@@ -548,9 +552,9 @@ it.effect(
           HttpClientRequest.post(origin + "/api/agent-home/" + route).pipe(
             HttpClientRequest.bodyText(
               body,
-              token ? "application/json" : "application/x-www-form-urlencoded",
+              token ? "Application/JSON ; charset=utf-8" : "application/x-www-form-urlencoded",
             ),
-            HttpClientRequest.setHeader("Authorization", token ? "Bearer " + token : ""),
+            HttpClientRequest.setHeader("Authorization", token ? "bearer " + token : ""),
           ),
         ).pipe(
           Effect.map((response) => ({
@@ -596,10 +600,18 @@ it.effect(
       expect((yield* request(probe, { action: "verify" })).ok).toBe(false);
       expect((yield* threads.getThreadShell(threadId))?.hermesHome?.webhook?.phase).toBe("approve");
       // One send reads the old shell. Another commits between approval and its inbox scan.
-      afterApproval = messaging
-        .send({ ...ask, text: "After approval" })
-        .pipe(Effect.orDie, Effect.asVoid);
-      beforeFence = configureMcpHome(approve).pipe(Effect.orDie, Effect.asVoid);
+      afterApproval = messaging.send({ ...ask, text: "After approval" }).pipe(
+        Effect.orDie,
+        Effect.map(() => {
+          failNextNotice = true;
+        }),
+      );
+      beforeFence = configureMcpHome(approve).pipe(
+        Effect.orDie,
+        Effect.map((result) => {
+          expect(result).toMatchObject({ delivery: "unconfirmed" });
+        }),
+      );
       const count = received.length;
       expect((yield* messaging.send({ ...ask, text: "During approval" })).delivery).toBe(
         "notified",

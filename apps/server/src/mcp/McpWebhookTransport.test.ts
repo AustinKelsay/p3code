@@ -57,5 +57,12 @@ it.effect("refuses private callbacks unless allowlisted, and the client never re
     expect(String((pinned.reason as { readonly cause?: unknown }).cause)).toContain(
       "localhost is not a public address",
     );
+
+    // Agent Home resolves the destination before its final permission check.
+    const url = new URL(`http://localhost:${port}/target`);
+    expect((yield* Effect.flip(guard.prepare(url)))._tag).toBe("WebhookAddressRejected");
+    const prepared = yield* McpWebhookTransport.make(["localhost"]).prepare(url);
+    const response = yield* HttpClient.post(url).pipe(Effect.provide(prepared));
+    expect(response.status).toBe(200);
   }).pipe(Effect.scoped, Effect.provide(NodeHttpServer.layerTest)),
 );

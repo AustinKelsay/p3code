@@ -733,7 +733,13 @@ export function promptAgentHome(
                     {
                       text: connection.action,
                       onPress: async () => {
-                        if (!(await configure(connection.change))) error();
+                        const result = await configure(connection.change);
+                        if (!result) error();
+                        else if (result.delivery === "unconfirmed")
+                          ui.alert(
+                            m(msg("Check for pending messages")),
+                            m(msg("Saved in this thread. The webhook did not confirm delivery.")),
+                          );
                       },
                     },
                   ]),
@@ -865,19 +871,21 @@ export function promptAgentHome(
               message:
                 "useExisting" in target
                   ? m(msg`P3 will create a new chat on ${{ machine: target.label }}.`)
-                  : option.mcp
-                    ? m(
-                        msg(
-                          "Chat directly with your bot. MCP clients with write access can reply here.",
-                        ),
-                      )
-                    : option.id === "local"
-                      ? m(msg("Your bot reads messages when it checks this thread."))
-                      : m(
+                  : botRoutine(option.id)
+                    ? m(msg("This connection can only read and answer pending messages here."))
+                    : option.mcp
+                      ? m(
                           msg(
-                            "Get reports from your bot in this thread. Your replies still use the same provider.",
+                            "Chat directly with your bot. MCP clients with write access can reply here.",
                           ),
-                        ),
+                        )
+                      : option.id === "local"
+                        ? m(msg("Your bot reads messages when it checks this thread."))
+                        : m(
+                            msg(
+                              "Get reports from your bot in this thread. Your replies still use the same provider.",
+                            ),
+                          ),
               label: m(msg("Sidebar name")),
               initialValue: suggestedAgentName(option.id, thread?.title ?? ""),
               confirmText: m(msg("Next")),

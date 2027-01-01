@@ -40,16 +40,16 @@ export const setupRoute = ({
       Effect.gen(function* () {
         const req = yield* HttpServerRequest.HttpServerRequest;
         const reject = HttpServerResponse.empty({ status: 403, headers });
-        const auth = req.headers.authorization;
+        const ticket = /^Bearer +([^ ]+)$/i.exec(req.headers.authorization ?? "")?.[1];
         if (
-          !auth?.startsWith("Bearer ") ||
-          req.headers["content-type"]?.split(";")[0] !== "application/json"
+          !ticket ||
+          req.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !== "application/json"
         )
           return reject;
         return yield* req.json.pipe(
           Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(1048576)),
           Effect.flatMap(Schema.decodeUnknownEffect(BotRequest)),
-          Effect.flatMap((body) => respond(auth.slice(7), body)),
+          Effect.flatMap((body) => respond(ticket, body)),
           Effect.map((result) => HttpServerResponse.jsonUnsafe(result, { headers })),
           Effect.orElseSucceed(() => reject),
         );
@@ -69,7 +69,10 @@ export const setupRoute = ({
           "Setup failed. Copy a fresh setup message from P3.",
           { status: 400, headers },
         );
-        if (req.headers["content-type"]?.split(";")[0] !== "application/x-www-form-urlencoded")
+        if (
+          req.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !==
+          "application/x-www-form-urlencoded"
+        )
           return reject;
         const body = yield* req.text.pipe(
           Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(16384)),
@@ -85,7 +88,7 @@ export const setupRoute = ({
           ? HttpServerResponse.text(
               result.value.routine
                 ? result.value.sent
-                  ? "Test sent. Approve the verified bot in P3."
+                  ? "Test sent. Approve the chat in P3 once your bot answers."
                   : "Routine saved. Check its settings and retry the test in P3."
                 : "Automatic replies enabled.",
               { headers },

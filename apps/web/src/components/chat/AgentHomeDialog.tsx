@@ -85,6 +85,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { toastManager } from "../ui/toast";
 import { Label } from "../ui/label";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
@@ -267,6 +268,12 @@ function ConnectionActions({
       input: { threadId: threadRef.threadId, change: connection.change },
     }).catch(() => null);
     setPending(false);
+    if (result?._tag === "Success" && result.value.delivery === "unconfirmed")
+      toastManager.add({
+        type: "warning",
+        title: gt`Check for pending messages`,
+        description: gt`Saved in this thread. The webhook did not confirm delivery.`,
+      });
     setFeedback(
       result?._tag === "Success"
         ? approve
@@ -759,7 +766,7 @@ function AgentHomeDialog({
           <DialogTitle>
             {home ? gt`Manage Agent Home` : choice?.id === "grok-bot" ? choice.name : gt`Add agent`}
           </DialogTitle>
-          {!home && choice?.id !== "grok-bot" && (
+          {!home && !botRoutine(choice?.id) && (
             <DialogDescription>
               {choice?.mcp
                 ? gt`Chat directly with your bot. MCP clients with write access can reply here.`
