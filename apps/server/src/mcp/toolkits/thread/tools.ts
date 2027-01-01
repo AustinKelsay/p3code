@@ -316,7 +316,7 @@ const AgentConnectTool = Tool.make("t3_agent_connect", {
 const AgentInboxTool = Tool.make("t3_agent_inbox", {
   ...commandTool,
   description:
-    "Watch for unanswered user messages in a P3 Agent Home. Use the exact setup IDs. Each messages entry has a stable id. Pass it to t3_agent_post as replyTo. Reading leaves messages pending.",
+    "Watch for unanswered user messages in a P3 Agent Home. Use the exact setup IDs. Each messages entry has a stable id. Pass it to t3_agent_post as replyTo. In a workspace chat each read claims new work until you reply. Only the user can retry interrupted work.",
   parameters: Schema.Struct(agentDestination),
   success: Schema.Struct({
     messages: Schema.Array(Schema.Struct({ id: Schema.String, text: Schema.String })),
@@ -324,9 +324,8 @@ const AgentInboxTool = Tool.make("t3_agent_inbox", {
   dependencies: [...commandTool.dependencies, SqlClient.SqlClient, OrchestratorV2, BotPairings],
 })
   .annotate(Tool.Title, "Read an agent inbox")
-  .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.Idempotent, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
 
 const AgentPostTool = Tool.make("t3_agent_post", {

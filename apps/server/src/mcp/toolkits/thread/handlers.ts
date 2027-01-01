@@ -17,6 +17,7 @@ import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Semaphore from "effect/Semaphore";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
@@ -204,6 +205,8 @@ const threadGroupsOn = McpInvocationContext.McpInvocationContext.pipe(
   ),
 );
 
+// Serialize inbox pickups so a slow read cannot reclaim work already completed by a faster wake.
+const inboxReads = Semaphore.makeUnsafe(1);
 const agentDestination = Effect.fn("AgentHome.destination")(function* (input: {
   readonly threadId: ThreadId;
   readonly bindingId: string;
@@ -268,13 +271,15 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       const { target, home, unavailableHome } = yield* agentDestination(input);
       if (!home.watch) return yield* unavailableHome();
       if (home.webhook && !home.webhook.wakeOnly) return { messages: [] };
-      const messages = yield* readAgentInbox(target.id, input.bindingId).pipe(
-        Effect.mapError(unavailable),
-      );
+      const { activity } = yield* BotPairings;
       const hook = home.webhook;
+      // A reply may finish between querying pending messages and handing them to the next wake.
+      const busy = new Set(activity.keys());
+      const messages = (yield* readAgentInbox(target.id, input.bindingId).pipe(
+        Effect.mapError(unavailable),
+      )).filter((row) => !busy.has(row.id) && !activity.has(row.id));
       const latest = messages.at(-1);
       if (hook?.workspaceClient && latest) {
-        const { activity } = yield* BotPairings;
         const orchestrator = yield* OrchestratorV2;
         const random = yield* SecureRandom.SecureRandom;
         const client = yield* Effect.serviceOption(McpSchema.McpServerClient);
@@ -303,15 +308,21 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           (effect) => Effect.ignore(effect),
         );
         yield* record("t3_agent_inbox", `home:read:${latest.id}`);
-        if (typeof conversation === "string" && conversation) {
-          for (const [id, entry] of activity)
-            if (entry.sessionId === hook.workspaceClient && entry.conversation === conversation)
-              activity.delete(id);
-          activity.set(input.bindingId, { sessionId: hook.workspaceClient, conversation, record });
-        }
+        const check = yield* agentDestination(input);
+        if (check.home.webhook?.id !== hook.id) return yield* unavailableHome();
+        for (const row of messages)
+          activity.set(row.id, {
+            bindingId: input.bindingId,
+            sessionId: hook.workspaceClient,
+            conversation: typeof conversation === "string" ? conversation : "",
+            record,
+          });
+        return { messages };
       }
+      if (messages.length && (yield* agentDestination(input)).home.webhook?.id !== hook?.id)
+        return yield* unavailableHome();
       return { messages };
-    }),
+    }).pipe(inboxReads.withPermits(1)),
   ),
   run_scheduled_task_now: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
@@ -769,13 +780,8 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           },
         })
         .pipe(Effect.mapError(unavailableHome));
-      if (
-        home.webhook?.workspaceClient &&
-        input.replyTo &&
-        !(yield* threads.getThreadShell(target.id).pipe(Effect.mapError(unavailable)))?.hermesHome
-          ?.waiting
-      )
-        (yield* BotPairings).activity.delete(input.bindingId);
+      if (home.webhook?.workspaceClient && input.replyTo)
+        (yield* BotPairings).activity.delete(input.replyTo);
       return { delivered: true as const, messageId };
     }),
   ),

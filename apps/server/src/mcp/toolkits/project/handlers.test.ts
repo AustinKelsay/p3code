@@ -865,7 +865,9 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "bot-project-" });
+      const repo = yield* fs.makeTempDirectoryScoped({ prefix: "bot-project-" });
+      const root = repo + "/nested";
+      yield* fs.makeDirectory(root);
       const threadId = ThreadId.make("thread:workspace");
       const bot = liveThreadShell(threadId);
       const { projectId, call, built } = yield* clientLaunchHarness({
@@ -899,10 +901,10 @@ it.effect(
       yield* Effect.promise(() => NodeFSP.symlink("ignored.txt", root + "/link"));
       for (const args of [
         ["init", "-b", "main"],
-        ["add", "note.txt", "link"],
+        ["add", "nested/note.txt", "nested/link"],
         ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "init"],
       ])
-        yield* git.execute({ operation: "test.setupRepo", cwd: root, args });
+        yield* git.execute({ operation: "test.setupRepo", cwd: repo, args });
       yield* fs.writeFileString(root + "/note.txt", "uncommitted");
       const read = (path?: string, id = threadId) =>
         call("t3_project_files", { threadId: id, projectId, ...(path ? { path } : {}) }).pipe(

@@ -33,6 +33,8 @@ import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { formatAssistantCitationHref } from "@t3tools/shared/assistantCitations";
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
+import { FencingService } from "../../fencing/FencingService.ts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -275,7 +277,9 @@ it.effect(
       let afterApproval: Effect.Effect<void> = Effect.void;
       const localClient = yield* HttpClient.HttpClient;
       let fixtureUrl = "";
+      const invalidated = yield* Deferred.make<void>();
       const messaging = yield* makeMessaging(
+        { verifyActive: () => Effect.void, awaitInvalidation: () => Deferred.await(invalidated) },
         {
           resolveThreadFence: () => {
             const run = beforeFence;
@@ -331,7 +335,7 @@ it.effect(
         ...client,
         requestMetadata: { "gen_ai.conversation.id": "routine-1" },
       };
-      const watch = (bindingId: string) =>
+      const watch = (bindingId: string, reader: typeof client = routineClient) =>
         server
           .callTool({ name: "t3_agent_inbox", arguments: { threadId, bindingId } })
           .pipe(
@@ -339,7 +343,7 @@ it.effect(
               McpInvocationContext.McpInvocationContext,
               clientScope("read-only"),
             ),
-            Effect.provideService(McpSchema.McpServerClient, routineClient),
+            Effect.provideService(McpSchema.McpServerClient, reader),
           );
       const send = (
         bindingId: string,
@@ -726,6 +730,12 @@ it.effect(
         "test-only",
       );
       const oldId = (yield* threads.getThreadShell(threadId))!.hermesHome!.webhook!.id;
+      yield* messaging.send({
+        ...ask,
+        bindingId: legacy.bindingId,
+        webhookId: oldId,
+        text: "Queued before upgrade",
+      });
       const workspace = yield* configureMcpHome({
         threadId,
         change: {
@@ -766,6 +776,27 @@ it.effect(
         routine: "grok",
         workspaceAccess: true,
       });
+      const fencedDuringRead = yield* watch(workspace.bindingId).pipe(
+        Effect.updateService(FencingService, (service) => ({
+          ...service,
+          assertCanAccessThread: (scope, thread) =>
+            service
+              .assertCanAccessThread(scope, thread)
+              .pipe(Effect.tap(() => service.setThreadFenced(threadId, true).pipe(Effect.orDie))),
+        })),
+        Effect.provide(FencingService.layerTest()),
+      );
+      expect(fencedDuringRead.isError).toBe(true);
+      expect(fencedDuringRead.structuredContent).toBeUndefined();
+      const queued = yield* decodeInbox((yield* watch(workspace.bindingId)).structuredContent);
+      expect(queued.messages.map((m) => m.text)).toEqual(["Queued before upgrade"]);
+      const secondRoutine = {
+        ...client,
+        requestMetadata: { "gen_ai.conversation.id": "routine-2" },
+      };
+      expect((yield* watch(workspace.bindingId, secondRoutine)).structuredContent).toEqual({
+        messages: [],
+      });
       const askWorkspace = {
         ...ask,
         bindingId: workspace.bindingId,
@@ -775,11 +806,11 @@ it.effect(
       yield* messaging.send(askWorkspace);
       expect(received.at(-1)).toEqual({ key: "Bearer test-only", body: { event: "message" } });
       const pendingWorkspace = yield* decodeInbox(
-        (yield* watch(workspace.bindingId)).structuredContent,
+        (yield* watch(workspace.bindingId, secondRoutine)).structuredContent,
       );
       expect(pendingWorkspace.messages.map((m) => m.text)).toEqual([askWorkspace.text]);
       const original = pendingWorkspace.messages[0]!.id;
-      expect((yield* threads.getThreadShell(threadId))?.hermesHome?.waiting?.count).toBe(1);
+      expect((yield* threads.getThreadShell(threadId))?.hermesHome?.waiting?.count).toBe(2);
       const list = (c: typeof client) =>
         server
           .callTool({ name: "t3_thread_list", arguments: { allProjects: true } })
@@ -792,6 +823,10 @@ it.effect(
           );
       yield* list(client);
       expect((yield* list(routineClient)).isError).not.toBe(true);
+      yield* send(workspace.bindingId, clientScope("approval-required"), queued.messages[0]!.id);
+      expect((yield* threads.getThreadShell(threadId))?.hermesHome?.waiting?.count).toBe(1);
+      yield* list(routineClient);
+      yield* list(secondRoutine);
       yield* TestClock.adjust("20 minutes");
       expect(
         (yield* send(workspace.bindingId, clientScope("approval-required", "other"), original))
@@ -811,8 +846,13 @@ it.effect(
           .map((item) => [item.toolName, item.input]),
       ).toEqual([
         ["t3_agent_inbox", {}],
+        ["t3_agent_inbox", {}],
+        ["t3_thread_list", {}],
         ["t3_thread_list", {}],
       ]);
+      yield* Deferred.succeed(invalidated, undefined);
+      yield* TestClock.adjust(0);
+      expect((yield* threads.getThreadShell(threadId))?.hermesHome?.webhook).toBeUndefined();
       expect(after.runs).toHaveLength(0);
       expect(after.messages.filter((row) => row.text === reply.text)).toHaveLength(1);
     }).pipe(

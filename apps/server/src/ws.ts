@@ -5368,9 +5368,10 @@ export const layer = Layer.unwrap(
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const sql = yield* SqlClient.SqlClient;
     const fencing = yield* Effect.serviceOption(FencingService.FencingService);
-    const messaging = yield* makeMessaging(Option.getOrUndefined(fencing)).pipe(
-      Effect.provide(ServerSecretStore.layer),
-    );
+    const messaging = yield* makeMessaging(
+      yield* SessionStore.SessionStore,
+      Option.getOrUndefined(fencing),
+    ).pipe(Effect.provide(ServerSecretStore.layer));
     const wsRoute = makeWsRoute((connection) =>
       RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
         Effect.provide(

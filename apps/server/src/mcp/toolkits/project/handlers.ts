@@ -1108,17 +1108,23 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         limits.runtimeMode !== "full-access"
       )
         return yield* unavailable();
-      const bot = yield* threads.getThreadShell(input.threadId).pipe(Effect.mapError(unavailable));
-      if (
-        !bot ||
-        bot.archivedAt ||
-        bot.deletedAt ||
-        bot.hermesHome?.webhook?.workspaceClient !== scope.client.sessionId ||
-        bot.hermesHome.instanceId !== bot.providerInstanceId
-      )
-        return yield* unavailable();
-      yield* assertCanAccessThreadIfConfigured(scope, bot);
-      yield* assertCanAccessProjectIfConfigured(scope, input.projectId);
+      const sessionId = scope.client.sessionId;
+      const checkAccess = Effect.gen(function* () {
+        const bot = yield* threads
+          .getThreadShell(input.threadId)
+          .pipe(Effect.mapError(unavailable));
+        if (
+          !bot ||
+          bot.archivedAt ||
+          bot.deletedAt ||
+          bot.hermesHome?.webhook?.workspaceClient !== sessionId ||
+          bot.hermesHome.instanceId !== bot.providerInstanceId
+        )
+          return yield* unavailable();
+        yield* assertCanAccessThreadIfConfigured(scope, bot);
+        yield* assertCanAccessProjectIfConfigured(scope, input.projectId);
+      });
+      yield* checkAccess;
       const projects = yield* Project.ProjectService;
       const { projects: all } = yield* projects.snapshot.pipe(Effect.mapError(unavailable));
       const project = all.find((p) => p.id === input.projectId);
@@ -1154,7 +1160,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       });
       const prefix = (yield* run(["rev-parse", "--show-prefix"])).replace(/\n$/, "");
       const directory = Effect.fn("mcp.projectFiles.directory")(function* (tree: string) {
-        const listing = yield* run(["ls-tree", "-z", tree]);
+        const listing = yield* run(["ls-tree", "--full-tree", "-z", tree]);
         return listing.split("\0").flatMap((row) => {
           const tab = row.indexOf("\t");
           const [mode, , oid] = row.slice(0, tab).split(" ");
@@ -1173,6 +1179,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       if (!entry) return yield* unavailable();
       if (entry.directory) {
         const items = yield* directory(entry.oid);
+        yield* checkAccess;
         return {
           entries: items
             .filter((item) => !hidden.has(item.name))
@@ -1180,6 +1187,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         };
       }
       const text = yield* run(["cat-file", "blob", entry.oid]);
+      yield* checkAccess;
       if (text.includes("\0")) return yield* unavailable();
       return { text };
     }),

@@ -20303,7 +20303,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const answered =
           action.type === "deliver" &&
           command.commandId.startsWith(`home:report:${effectiveBindingId}:reply:`);
-        const count = (previous?.count ?? 0) + (action.type === "send" ? 1 : answered ? -1 : 0);
+        let count = (previous?.count ?? 0) + (action.type === "send" ? 1 : answered ? -1 : 0);
+        // A reconnect can inherit work queued before workspace access existed.
+        if (action.type === "webhook" && webhook?.workspaceClient) {
+          const { messages } = yield* projectionStore
+            .getThreadRecords(threadId, ["messages"])
+            .pipe(mapDispatchError(command));
+          const ids = new Set<string>(messages.map((m) => m.id));
+          count = messages.filter(
+            (m) =>
+              m.role === "user" &&
+              m.id.startsWith(`home:message:${effectiveBindingId}:`) &&
+              !ids.has(`home:report:${effectiveBindingId}:reply:${m.id}`),
+          ).length;
+        }
         const hermesHome =
           action.type === "unbind"
             ? undefined

@@ -1,3 +1,5 @@
+import * as FiberMap from "effect/FiberMap";
+import type { SessionStore } from "../auth/SessionStore.ts";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
 import * as Clock from "effect/Clock";
@@ -14,7 +16,7 @@ import type { AgentHomeConfiguration, AgentHomeSend } from "@t3tools/contracts/r
 import { OrchestrationDispatchCommandError } from "@t3tools/contracts/orchestrationDispatch";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
-import { CommandId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { AuthSessionId, CommandId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -88,6 +90,7 @@ type Pairing = Destination & {
 
 // A replacement only takes over after the new routine calls back over its own MCP sign-in.
 type Activity = {
+  bindingId: string;
   sessionId: string;
   conversation: string;
   record: (name: string, id?: string) => Effect.Effect<void>;
@@ -117,6 +120,7 @@ export const BotRequest = Schema.Union([
 
 // Chat-only hooks exchange tickets. Workspace hooks wake an already authenticated MCP client.
 export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
+  sessions: Pick<SessionStore["Service"], "verifyActive" | "awaitInvalidation">,
   fencing?: Pick<FencingService["Service"], "resolveThreadFence">,
   makeTransport: typeof McpWebhookTransport.make = McpWebhookTransport.make,
 ) {
@@ -127,6 +131,7 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
   const sql = yield* SqlClient.SqlClient;
   const { pending: pairings, activity } = yield* BotPairings;
   const lifetime = yield* Effect.scope;
+  const watches = yield* FiberMap.make<string>();
   const setups = new Map<
     string,
     Destination & {
@@ -141,8 +146,10 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.mapError(failed),
     );
+  const release = (bindingId: string) => {
+    for (const [id, entry] of activity) if (entry.bindingId === bindingId) activity.delete(id);
+  };
   const revoke = (bindingId: string, now: number) => {
-    activity.delete(bindingId);
     for (const [challenge, pending] of pairings) {
       if (pending.bindingId === bindingId || pending.expires <= now) pairings.delete(challenge);
     }
@@ -243,6 +250,7 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
         )
           return { bindingId, delivery: "unconfirmed" as const };
       } else {
+        if (hook.workspaceClient) release(bindingId);
         if (hook.phase === "approve" || !(yield* wake(target, hook))) return yield* failed();
       }
       return { bindingId };
@@ -338,13 +346,51 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
           Effect.tapError(() => (webhook ? remove(id) : Effect.void)),
         );
     }
+    release(bindingId);
     revoke(bindingId, yield* Clock.currentTimeMillis);
     if (home.webhook) {
       for (const [token, receipt] of receipts)
         if (receipt.webhookId === home.webhook.id) receipts.delete(token);
       yield* remove(home.webhook.id);
     }
+    if (
+      home.webhook?.workspaceClient &&
+      !registration &&
+      Option.getOrUndefined(yield* FiberMap.get(watches, bindingId)) !== (yield* Effect.fiber)
+    )
+      yield* FiberMap.remove(watches, bindingId);
     return { bindingId };
+  });
+
+  const watchAccess = Effect.fn("AgentHome.watchAccess")(function* ({
+    threadId,
+    bindingId,
+  }: Destination) {
+    const thread = yield* orchestrator.getThreadShell(threadId).pipe(Effect.mapError(failed));
+    const hook = thread?.hermesHome?.webhook;
+    if (!hook?.workspaceClient || thread?.hermesHome?.bindingId !== bindingId) return;
+    yield* FiberMap.run(
+      watches,
+      bindingId,
+    )(
+      sessions.awaitInvalidation(AuthSessionId.make(hook.workspaceClient)).pipe(
+        Effect.andThen(() =>
+          configure({
+            threadId,
+            change: { type: "webhook", bindingId, previousId: hook.id, endpoint: null },
+          }),
+        ),
+        Effect.ignore,
+      ),
+    );
+  });
+  const connected = yield* sql<Destination>`
+    SELECT thread_id AS threadId, json_extract(payload_json,'$.hermesHome.bindingId') AS bindingId
+    FROM orchestration_v2_projection_threads
+    WHERE deleted_at IS NULL AND json_extract(payload_json,'$.hermesHome.webhook.workspaceClient') IS NOT NULL
+  `.pipe(Effect.orDie);
+  yield* Effect.forEach(connected, (target) => watchAccess(target).pipe(Effect.ignore), {
+    discard: true,
   });
 
   const register = Effect.fn("AgentHome.register")(function* (
@@ -392,7 +438,10 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
       if (setups.get(code) !== setup || setup.expires <= now) return yield* failed();
       for (const pair of pairings.values())
         if (pair.bindingId === setup.bindingId) return yield* failed();
-      pairings.set(challenge, { ...setup, finish: (id) => save(id).pipe(Effect.asVoid) });
+      pairings.set(challenge, {
+        ...setup,
+        finish: (id) => save(id).pipe(Effect.andThen(() => watchAccess(setup))),
+      });
       yield* Effect.sleep(setup.expires - now).pipe(
         Effect.andThen(
           Effect.sync(() => {
@@ -488,6 +537,8 @@ export const makeMessaging = Effect.fn("AgentHome.makeMessaging")(function* (
     const destination = yield* parseEndpoint(url);
     if (destination.host !== hook.host) return false;
     const client = yield* transport.prepare(destination);
+    if (hook.workspaceClient)
+      yield* sessions.verifyActive(AuthSessionId.make(hook.workspaceClient));
     // Address resolution can outlast a disconnect or a change to the thread fence.
     const latest = yield* orchestrator.getThreadShell(payload.threadId);
     if (

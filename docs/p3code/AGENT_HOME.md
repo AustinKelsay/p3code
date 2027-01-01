@@ -23,7 +23,7 @@ Rename an MCP bot in **Manage** or rename its chat. Both names update together. 
 
 The webhook wakes the bot without sending message text or an access ticket. Replies can take longer than 15 minutes. P3 shows elapsed time while you wait, records inbox reads, and shows successful P3 project, thread and worktree calls when Grok identifies the conversation. Private reasoning and work inside Grok stay in Grok.
 
-Use **Check for pending messages** to wake the bot again. **Disconnect Agent Home** stops this chat and preserves its history. To end workspace access for all bots using the sign-in, revoke it in **Sharing & access**. Disconnecting the chat alone leaves the shared sign-in available.
+Each wake picks up new work. If a routine stops before answering, use **Check for pending messages** to retry. Wait for the previous attempt to stop first, since a retry can repeat unfinished work. **Disconnect Agent Home** stops this chat and preserves its history. To end workspace access for all bots using the sign-in, revoke it in **Sharing & access**. Disconnecting the chat alone leaves the shared sign-in available.
 
 ### Keep replies limited to one chat
 
