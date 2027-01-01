@@ -3,6 +3,7 @@ import {
   canShareAgentHomeThreadWithGuest,
   getAgentHome,
   automaticRepliesOff,
+  botConnection,
   isAgentHomeThread,
   isAgentHomeUnread,
 } from "@t3tools/client-runtime/state/agent-home";
@@ -551,6 +552,7 @@ export function ThreadListAgentsSection(props: {
   readonly pane?: "screen" | "sidebar";
 }) {
   const gt = useGT();
+  const m = useMessages();
   const sidebarPane = props.pane === "sidebar";
   const textToneClassName = sidebarPane ? "text-drawer-foreground-muted" : "text-foreground-muted";
   const primaryTextClassName = sidebarPane ? "text-drawer-foreground" : "text-foreground";
@@ -610,7 +612,11 @@ export function ThreadListAgentsSection(props: {
                 accessibilityLabel={[
                   home.name,
                   envLabel,
-                  pending ? gt`Automatic replies off` : connected ? gt`Connected` : gt`Offline`,
+                  pending
+                    ? (botConnection(home, m)?.status ?? gt`Automatic replies off`)
+                    : connected
+                      ? gt`Connected`
+                      : gt`Offline`,
                 ]
                   .filter(Boolean)
                   .join(" · ")}

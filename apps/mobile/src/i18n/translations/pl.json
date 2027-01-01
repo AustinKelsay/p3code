@@ -696,7 +696,6 @@
   "456043a4c789ea52": "Wyślij raport testowy",
   "c5edb6529137bdec": "Uruchom raz na hoście P3",
   "eed397c6e1357001": "Podaj adres HTTPS tego komputera dostępny dla bota.",
-  "dc7def46d8d3039b": "Wklej wiadomość do Grok Bota w ciągu 15 minut. Zatwierdź nadzorowany dostęp i prywatną procedurę automatycznych odpowiedzi.",
   "87ff9b937b0a4ba8": "Adres URL serwera MCP",
   "7d009fba0b1fffbd": "Kopiuj wiadomość konfiguracyjną",
   "8884d120ed66f4da": "Wklej to do bota i zatwierdź dostęp. Dodaj webhook w opcji Zarządzaj Agent Home, aby powiadamiać bota o wiadomościach.",
@@ -8983,5 +8982,16 @@
   "d2686198cd39fd5c": "Wpisz nazwę bota.",
   "44d341907571bd4f": "Nie udało się zmienić nazwy wątku",
   "ff38d42bcd045a1b": "Nie udało się utworzyć czatu z botem.",
-  "9609af26d1f515ca": "Połącz bota, aby rozmawiać lub otrzymywać raporty."
+  "9609af26d1f515ca": "Połącz bota, aby rozmawiać lub otrzymywać raporty.",
+  "cbf21a192cdf9f78": "Wklej raz na prywatnym czacie z botem. Po teście zatwierdź ten czat w P3.",
+  "a894444ba1913ef0": "Czeka na zatwierdzenie",
+  "0325345a208bc875": "Aktywne",
+  "ac96ea66e02257ee": "Testowanie połączenia",
+  "3e8b20d340d517d7": ["Zezwolić ", ["host"], " na odczytywanie oczekujących wiadomości i odpowiadanie na nie tylko na tym czacie?"],
+  "20cb7d5a0196f6a5": "To połączenie pozwala tylko na odczyt oczekujących wiadomości tutaj i odpowiadanie na nie.",
+  "137c4c5ba13547f1": "Czekamy na odpowiedź bota na test. Nie udostępniono żadnych wiadomości.",
+  "2bc320020a2860cf": "Zatwierdź ten czat",
+  "5f9afeda75ee4aa6": "Sprawdź oczekujące wiadomości",
+  "67d92e327836ab5b": "Ponów test",
+  "9151d115f6635104": "Bot z webhookiem"
 }

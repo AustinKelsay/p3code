@@ -12443,7 +12443,6 @@
   "6ec1e90252895385": "Read messages",
   "1f3756c777d54ca3": "Connect with MCP",
   "eed397c6e1357001": "Enter this machine’s HTTPS address that your bot can reach.",
-  "dc7def46d8d3039b": "Paste into Grok Bot within 15 minutes. Approve Supervised access and the private routine for automatic replies.",
   "87ff9b937b0a4ba8": "MCP server URL",
   "7d009fba0b1fffbd": "Copy setup message",
   "b5d868df3a7cd716": "This window updates when the thread is linked.",
@@ -12794,5 +12793,18 @@
   "e1753bddcccb8351": ["P3 will create a new chat on ", ["machine"], "."],
   "d2686198cd39fd5c": "Enter a bot name.",
   "ff38d42bcd045a1b": "Could not create the bot chat.",
-  "9609af26d1f515ca": "Connect a bot for chat or reports."
+  "9609af26d1f515ca": "Connect a bot for chat or reports.",
+  "9151d115f6635104": "Webhook bot",
+  "161e6289c701ee68": "Chat only",
+  "de055208aa2d32c5": "Request sent",
+  "bb5aa6c87096f0e6": "Your bot needs access to this private network.",
+  "3e8b20d340d517d7": ["Allow ", ["host"], " to read and answer pending messages in this chat only?"],
+  "20cb7d5a0196f6a5": "This connection can only read and answer pending messages here.",
+  "137c4c5ba13547f1": "Waiting for the bot to answer a test. No messages have been shared.",
+  "2bc320020a2860cf": "Approve this chat",
+  "5f9afeda75ee4aa6": "Check for pending messages",
+  "67d92e327836ab5b": "Retry test",
+  "cbf21a192cdf9f78": "Paste once in your bot’s private chat. After the test, approve this chat in P3.",
+  "a894444ba1913ef0": "Ready to approve",
+  "80eea8bf570080ab": "Review"
 }

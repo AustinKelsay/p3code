@@ -12973,7 +12973,6 @@
   "6ec1e90252895385": "Leer mensajes",
   "1f3756c777d54ca3": "Conectar con MCP",
   "eed397c6e1357001": "Introduce la dirección HTTPS de este equipo a la que pueda acceder tu bot.",
-  "dc7def46d8d3039b": "Pega el mensaje en Grok Bot en 15 minutos. Aprueba el acceso supervisado y la rutina privada para las respuestas automáticas.",
   "87ff9b937b0a4ba8": "URL del servidor MCP",
   "7d009fba0b1fffbd": "Copiar mensaje de configuración",
   "b5d868df3a7cd716": "Esta ventana se actualizará cuando se vincule el hilo.",
@@ -13328,5 +13327,18 @@
   "e1753bddcccb8351": ["P3 creará un chat nuevo en ", ["machine"], "."],
   "d2686198cd39fd5c": "Introduce un nombre para el bot.",
   "ff38d42bcd045a1b": "No se pudo crear el chat del bot.",
-  "9609af26d1f515ca": "Conecta un bot para chatear o recibir informes."
+  "9609af26d1f515ca": "Conecta un bot para chatear o recibir informes.",
+  "9151d115f6635104": "Bot con webhook",
+  "161e6289c701ee68": "Solo chat",
+  "de055208aa2d32c5": "Solicitud enviada",
+  "bb5aa6c87096f0e6": "Tu bot necesita acceso a esta red privada.",
+  "3e8b20d340d517d7": ["¿Permitir que ", ["host"], " lea y responda mensajes pendientes solo en este chat?"],
+  "20cb7d5a0196f6a5": "Esta conexión solo permite leer y responder mensajes pendientes aquí.",
+  "137c4c5ba13547f1": "Esperando la respuesta del bot a la prueba. No se ha compartido ningún mensaje.",
+  "2bc320020a2860cf": "Aprobar este chat",
+  "5f9afeda75ee4aa6": "Buscar mensajes pendientes",
+  "67d92e327836ab5b": "Repetir prueba",
+  "cbf21a192cdf9f78": "Pégalo una vez en el chat privado del bot. Tras la prueba, aprueba este chat en P3.",
+  "a894444ba1913ef0": "Listo para aprobar",
+  "80eea8bf570080ab": "Revisar"
 }

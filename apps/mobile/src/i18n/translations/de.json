@@ -696,7 +696,6 @@
   "456043a4c789ea52": "Testbericht senden",
   "c5edb6529137bdec": "Einmal auf dem P3-Host ausführen",
   "eed397c6e1357001": "Gib die HTTPS-Adresse dieses Rechners ein, die dein Bot erreichen kann.",
-  "dc7def46d8d3039b": "Innerhalb von 15 Minuten in Grok Bot einfügen. Genehmige den beaufsichtigten Zugriff und die private Routine für automatische Antworten.",
   "87ff9b937b0a4ba8": "MCP-Server-URL",
   "7d009fba0b1fffbd": "Einrichtungsnachricht kopieren",
   "8884d120ed66f4da": "Füge dies beim Bot ein und genehmige den Zugriff. Füge unter „Agent Home verwalten“ einen Webhook hinzu, um ihn beim Senden zu benachrichtigen.",
@@ -8503,5 +8502,16 @@
   "d2686198cd39fd5c": "Gib einen Bot-Namen ein.",
   "44d341907571bd4f": "Thread konnte nicht umbenannt werden",
   "ff38d42bcd045a1b": "Der Bot-Chat konnte nicht erstellt werden.",
-  "9609af26d1f515ca": "Verbinde einen Bot für Chats oder Berichte."
+  "9609af26d1f515ca": "Verbinde einen Bot für Chats oder Berichte.",
+  "cbf21a192cdf9f78": "Einmal im privaten Chat deines Bots einfügen. Genehmige diesen Chat nach dem Test in P3.",
+  "a894444ba1913ef0": "Bereit zur Genehmigung",
+  "0325345a208bc875": "Aktiv",
+  "ac96ea66e02257ee": "Verbindung wird getestet",
+  "3e8b20d340d517d7": ["Darf ", ["host"], " ausstehende Nachrichten nur in diesem Chat lesen und beantworten?"],
+  "20cb7d5a0196f6a5": "Diese Verbindung kann nur hier ausstehende Nachrichten lesen und beantworten.",
+  "137c4c5ba13547f1": "Der Bot hat noch nicht auf den Test geantwortet. Es wurden keine Nachrichten geteilt.",
+  "2bc320020a2860cf": "Diesen Chat genehmigen",
+  "5f9afeda75ee4aa6": "Nach ausstehenden Nachrichten suchen",
+  "67d92e327836ab5b": "Test wiederholen",
+  "9151d115f6635104": "Webhook-Bot"
 }

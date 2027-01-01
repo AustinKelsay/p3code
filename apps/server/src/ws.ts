@@ -5441,6 +5441,6 @@ export const layer = Layer.unwrap(
         ),
       ),
     );
-    return Layer.merge(wsRoute, setupRoute(messaging.register));
+    return Layer.merge(wsRoute, setupRoute(messaging));
   }),
 ).pipe(Layer.provide(NpmRelease.layer));
