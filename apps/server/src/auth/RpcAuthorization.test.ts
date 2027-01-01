@@ -364,7 +364,7 @@ it.effect("pairs a client with a linked environment only for one that may hand o
   }).pipe(Effect.scoped),
 );
 
-it.effect("hands out a link code or a guest link only within what the session itself holds", () =>
+it.effect("grants links and bot access only within what the session itself holds", () =>
   Effect.gen(function* () {
     const group = WsRpcGroup.omit(
       ...[...WsRpcGroup.requests.keys()].filter(
@@ -372,8 +372,13 @@ it.effect("hands out a link code or a guest link only within what the session it
           tag,
         ): tag is Exclude<
           keyof typeof RPC_REQUIRED_SCOPES,
-          typeof WS_METHODS.peerLinksPairLink | typeof WS_METHODS.guestShareCreate
-        > => tag !== WS_METHODS.peerLinksPairLink && tag !== WS_METHODS.guestShareCreate,
+          | typeof WS_METHODS.peerLinksPairLink
+          | typeof WS_METHODS.guestShareCreate
+          | typeof WS_METHODS.agentHomeConfigure
+        > =>
+          tag !== WS_METHODS.peerLinksPairLink &&
+          tag !== WS_METHODS.guestShareCreate &&
+          tag !== WS_METHODS.agentHomeConfigure,
       ),
     );
     let handled = 0;
@@ -395,6 +400,12 @@ it.effect("hands out a link code or a guest link only within what the session it
       group.toLayerHandler(WS_METHODS.guestShareCreate, () =>
         Effect.sync(() => handled++).pipe(Effect.andThen(Effect.die("no share in this test"))),
       ),
+      group.toLayerHandler(WS_METHODS.agentHomeConfigure, () =>
+        Effect.sync(() => {
+          handled++;
+          return { bindingId: "11111111-1111-4111-8111-111111111111" };
+        }),
+      ),
     );
     const clientWith = (scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
       RpcTest.makeClient(group).pipe(
@@ -411,6 +422,19 @@ it.effect("hands out a link code or a guest link only within what the session it
     expect(
       yield* manager[WS_METHODS.guestShareCreate]({ threadId }).pipe(Effect.flip),
     ).toMatchObject({ requiredPermission: AuthOrchestrationReadScope });
+
+    const approve = {
+      threadId,
+      change: {
+        type: "approve" as const,
+        bindingId: "11111111-1111-4111-8111-111111111111",
+        webhookId: "22222222-2222-4222-8222-222222222222",
+      },
+    };
+    const operator = yield* clientWith([AuthAccessWriteScope, AuthOrchestrationOperateScope]);
+    expect(yield* operator[WS_METHODS.agentHomeConfigure](approve).pipe(Effect.flip)).toMatchObject(
+      { requiredPermission: AuthOrchestrationReadScope },
+    );
 
     const supervisor = yield* clientWith([
       AuthAccessWriteScope,
@@ -431,6 +455,8 @@ it.effect("hands out a link code or a guest link only within what the session it
     expect(handled).toBe(1);
     yield* supervisor[WS_METHODS.guestShareCreate]({ threadId }).pipe(Effect.exit);
     expect(handled).toBe(2);
+    yield* supervisor[WS_METHODS.agentHomeConfigure](approve);
+    expect(handled).toBe(3);
   }).pipe(Effect.scoped),
 );
 

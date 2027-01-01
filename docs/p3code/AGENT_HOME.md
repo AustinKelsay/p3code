@@ -16,13 +16,17 @@ Rename an MCP bot in **Manage** or rename its chat. Both names update together. 
 
 ### Connect Grok Bot or a webhook bot
 
+Use **Settings → Bots** to chat with Grok inside P3. This connection lets Grok reply to your messages in one unfenced chat. For unsolicited reports, use an MCP or local bot. To ask Grok to run coding agents from the Grok app, use **Use T3 Code in another app (MCP)** in the command palette. That separate sign-in covers the environment.
+
 1. Choose **Grok Bot** or **Webhook bot**, give the chat a name and choose **Copy setup message**. If P3 asks for an address, use the HTTPS address of this P3 server that your bot can reach.
 2. Paste the message once into a private bot chat within 15 minutes. Allow the bot to create a private routine if prompted. This setup needs no MCP sign-in or pairing link.
 3. After the bot answers a test, check the destination in P3 and choose **Approve this chat**. If you closed setup, go to **Settings → Bots** and open the bot marked **Ready to approve**.
 
 The bot needs a private webhook and the ability to make HTTPS requests from a routine. Grok Bot must submit its key securely. Other webhook bots can leave the key blank if the private URL itself grants access. A private P3 server must already be reachable from the bot. Choose **Other MCP bot** for a bot that only supports MCP.
 
-Until you approve, P3 holds your messages. A test contains no chat text. After approval, each notification lets the routine read and answer the pending messages for that delivery for up to 15 minutes. It grants no project access or chat history. P3 leaves the thread in **Supervised** mode. Older MCP permissions are separate. Revoke those in **Sharing & access** if you no longer need them.
+The test contains no chat text. **Approving shares unanswered messages already waiting in this bot chat**, including when you reconnect. Each notification lets the routine read and answer the pending messages for that delivery for up to 15 minutes. It grants no project access or chat history. P3 leaves the thread in **Supervised** mode.
+
+Existing MCP connections keep their permissions. Switching to chat only does not revoke those sign-ins. Revoke any you no longer need in **Sharing & access**.
 
 - If the code expires or P3 restarts before setup, copy a fresh message. Only the newest code works.
 - If the test stalls, check the network and routine, then choose **Retry test**. If a reply is missing, choose **Check for pending messages** to notify the bot again.
